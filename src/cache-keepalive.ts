@@ -353,10 +353,23 @@ async function fire(entry: KeepaliveEntry): Promise<void> {
     if (entries.get(entry.key) === entry) end(entry, "ping-failed", error)
     return
   }
-  // A new turn, an exit or a switch took the key while the ping was out; the
-  // ping still renewed the cache, and whatever replaced this entry owns it now.
-  if (entries.get(entry.key) !== entry) return
   sentCount += 1
+  // A new turn, an exit or a switch took the key while the ping was out. The
+  // ping still read (and renewed) the cache and was billed, so it is counted
+  // and logged; whatever replaced this entry owns the clock now.
+  if (entries.get(entry.key) !== entry) {
+    log.info("sent a cache keepalive ping", {
+      sessionKey: entry.key,
+      source: "keepalive",
+      ping: entry.pings + 1,
+      cap: entry.cap,
+      contextTokens: entry.contextTokens,
+      ttlMs: entry.ttlMs,
+      ms: nowOf(deps) - sentAt,
+      superseded: true,
+    })
+    return
+  }
   recordPing(entry, sentAt, "keepalive", nowOf(deps) - sentAt)
 }
 

@@ -14153,3 +14153,10 @@ next stretch's ping 1 went out on time at 22:10:27.601, 54.002 s after turn 3's
 
 Cost: turn 1's context crossed Haiku 5.5's 100,000-token line, so the CLI billed it at 5x ($0.110425 for the
 write) and each ping or warm turn at about $0.0057; the check came to about $0.15 by the CLI's running total.
+
+**Fixed after review: an overtaken ping is counted.** The run above showed the one gap in the record, not in the
+behaviour: ping 2 read and renewed the cache and was billed, yet the doctor's `sent` count and the plugin log never
+mentioned it, because `fire` returned before counting once a new turn had taken the entry. Now a ping answered
+after its entry was dropped is counted and logged as `sent a cache keepalive ping` with `superseded: true`, and
+still arms nothing after it (the new turn owns the clock). `test/cache-keepalive.test.ts`: "a ping a new turn
+overtook is still counted as sent", which fails with the old `fire`.

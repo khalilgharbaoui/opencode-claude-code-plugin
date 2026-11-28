@@ -151,6 +151,9 @@ function fakeWorld(start = 1_000_000) {
     child: false as boolean | undefined,
     limited: false,
     pingFails: false,
+    /** Hold each ping open until the test calls `releasePing`. */
+    holdPings: false,
+    releasePing: undefined as (() => void) | undefined,
     pings: [] as number[],
     timers,
     get now() {
@@ -183,6 +186,11 @@ function fakeWorld(start = 1_000_000) {
     isAccountLimited: () => world.limited,
     ping: async () => {
       world.pings.push(now)
+      if (world.holdPings) {
+        await new Promise<void>((resolve) => {
+          world.releasePing = resolve
+        })
+      }
       if (world.pingFails) throw new Error("Claude Code closed before answering /btw.")
     },
     now: () => now,
@@ -256,6 +264,23 @@ test("a new turn cancels the stretch, and its own result plans the next one", as
   await world.advance(54 * MINUTE)
   assert.deepEqual(world.pings, [restart + 54 * MINUTE])
   assert.equal(snapshotKeepalive().skipped.length, 0, "a cancel is not a skip")
+})
+
+test("a ping a new turn overtook is still counted as sent, and arms nothing after it", async () => {
+  const world = fakeWorld()
+  schedule(world)
+  world.holdPings = true
+  await world.advance(54 * MINUTE)
+  assert.equal(world.pings.length, 1, "the ping went out")
+  // The operator's next message starts a turn while the ping is still out.
+  cancelKeepaliveForProcess(world.process)
+  world.releasePing?.()
+  for (let spin = 0; spin < 5; spin++) await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(snapshotKeepalive().sent, 1, "it read and renewed the cache, so it counts")
+  assert.equal(snapshotKeepalive().skipped.length, 0, "an overtaken ping is not a skip")
+  assert.equal(isKeepaliveScheduled(KEY), false, "the new turn owns the clock")
+  await world.advance(3 * HOUR)
+  assert.equal(world.pings.length, 1, "nothing was armed after it")
 })
 
 test("cancelKeepalive and a compaction drop the entry", async () => {
