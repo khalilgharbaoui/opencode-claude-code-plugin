@@ -299,6 +299,16 @@ export interface TurnState {
    */
   lastCallUsage: ClaudeStreamMessage["usage"]
   /**
+   * When the request behind `lastCallUsage` was sent: the CLI's
+   * `system`/`status` `requesting` frame comes about 4 ms before each request
+   * (measured on 2.1.322, h #g323), so this is the earliest moment the call
+   * can have touched the prompt cache. The cache keepalive counts its TTL
+   * from here (h #g330), erring early, which is the safe direction.
+   */
+  lastCallAt: number | undefined
+  /** When the newest `requesting` frame arrived; see `lastCallAt`. */
+  requestStartedAt: number | undefined
+  /**
    * The transcript entry Claude's reply has reached so far: the uuid of the
    * newest `assistant` frame that was Claude's own (not the CLI's error
    * reply), the session it was written in, and whether it was a tool call.
@@ -552,6 +562,8 @@ export function createTurnState(init: TurnStateInit): TurnState {
 
     resultMeta: {},
     lastCallUsage: undefined,
+    lastCallAt: undefined,
+    requestStartedAt: undefined,
     lastReplyEntry: undefined,
     resultFailure: undefined,
     accountLimitHit: null,

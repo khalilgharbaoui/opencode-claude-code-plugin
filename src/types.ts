@@ -154,6 +154,8 @@ export interface ClaudeCodeConfig {
   budgetWarnAt?: number[]
   /** See `ClaudeCodeProviderSettings.maxBackgroundSubagents`. Resolved; unset is off. */
   maxBackgroundSubagents?: number
+  /** See `ClaudeCodeProviderSettings.cacheKeepalive`. Resolved pings per idle stretch; 0 is off. */
+  cacheKeepalive?: number
   /** See `ClaudeCodeProviderSettings.leanGenerate`. */
   leanGenerate?: boolean
   /** See `ClaudeCodeProviderSettings.titleModel`. Trimmed; unset keeps the synthetic title. */
@@ -391,6 +393,16 @@ export interface ClaudeCodeProviderSettings {
    * never capped. Unset (the default) is no cap.
    */
   maxBackgroundSubagents?: number
+  /**
+   * Keep an idle conversation's 1-hour prompt cache warm with a `side_question`
+   * on its live headless process at 0.9 of the TTL its last API call wrote
+   * (54 minutes), counted from that call and again after each ping. `true` is
+   * two pings per idle stretch, a whole number is the most pings (refused
+   * above 4), `false` or unset is off. Never on a busy process, a subagent's
+   * conversation, compaction, the interactive transport, a limited account, or
+   * once the cache has already expired. See docs/configuration/budgets.md.
+   */
+  cacheKeepalive?: boolean | number
   /**
    * Answer a detached generate call (opencode 2 `experimental.generate.text`:
    * no session, no agent; OpenChamber's AI rename and walkthroughs) with one

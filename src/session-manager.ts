@@ -46,6 +46,7 @@ import type { ReasoningEffort } from "./types.js"
 import { dispatchSideQuestionResponse, isSideQuestionPending } from "./side-question.js"
 import { dispatchControlResponse } from "./control-channel.js"
 import { noteRelayMemberServing } from "./session-event-relay.js"
+import { cancelKeepalive, cancelKeepaliveForProcess } from "./cache-keepalive.js"
 
 export interface ActiveProcess {
   proc: ChildProcess
@@ -559,6 +560,9 @@ export function noteTurnStarted(ap: ActiveProcess): void {
   // set there would never clear.
   if (ap.asideTransport?.interactive) return
   ap.turnInFlight = true
+  // A turn is starting, and its own `result` plans the next idle stretch
+  // (h #g330).
+  cancelKeepaliveForProcess(ap)
 }
 
 /**
@@ -678,6 +682,9 @@ export function processBelongsToAnotherAccount(
 
 export function setActiveProcess(key: string, ap: ActiveProcess): void {
   cancelIdleProcessEviction(key)
+  // A new child takes the key (a spawn, a respawn, a live switch moving one
+  // in): whatever the key's cache keepalive was timed against is not it.
+  cancelKeepalive(key)
   activeProcesses.set(key, ap)
   // This copy owns a `claude` process now, so it must hear opencode 2's
   // session events even after a reload disposes its own subscription (h #g268).
@@ -699,6 +706,7 @@ export function noteInteractiveProcessExit(
 ): void {
   if (activeProcesses.get(sessionKey) !== ap) return
   cancelIdleProcessEviction(sessionKey)
+  cancelKeepalive(sessionKey)
   activeProcesses.delete(sessionKey)
   // As for a headless child: nothing else could consume these calls' results.
   if (getPendingProxyCalls(sessionKey).length > 0) {
@@ -759,6 +767,7 @@ export function isIdleProcessEvictionScheduled(key: string): boolean {
 
 function detachActiveProcess(key: string): ActiveProcess | undefined {
   cancelIdleProcessEviction(key)
+  cancelKeepalive(key)
   const ap = activeProcesses.get(key)
   if (!ap) return undefined
   activeProcesses.delete(key)
@@ -1365,6 +1374,8 @@ export function moveActiveProcess(fromKey: string, toKey: string): boolean {
   const ap = activeProcesses.get(fromKey)
   if (!ap || fromKey === toKey || activeProcesses.has(toKey)) return false
   cancelIdleProcessEviction(fromKey)
+  // A live model or effort switch: the next turn on the new key plans its own.
+  cancelKeepalive(fromKey)
   activeProcesses.delete(fromKey)
   ap.sessionKey = toKey
   setActiveProcess(toKey, ap)
@@ -1569,6 +1580,7 @@ export function spawnClaudeProcess(
     const ownsSessionKey = activeProcesses.get(sessionKey) === ap
     if (ownsSessionKey) {
       cancelIdleProcessEviction(sessionKey)
+      cancelKeepalive(sessionKey)
       activeProcesses.delete(sessionKey)
       // The child is the only thing that could still consume these calls'
       // results. A turn that is attached rejects them from its own close

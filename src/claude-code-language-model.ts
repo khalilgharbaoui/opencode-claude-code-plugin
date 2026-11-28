@@ -176,6 +176,8 @@ import {
   plannedResume,
 } from "./session-manager.js"
 import { interactiveSpawnEnv, spawnInteractiveProcess } from "./claude-session-wrapper.js"
+import { cancelKeepalivesForSession, noteGenerateKeepalive } from "./cache-keepalive.js"
+import { scheduleCacheKeepaliveAfterTurn } from "./cache-keepalive-wiring.js"
 import {
   clearCompression,
   consumeCompressionRestart,
@@ -1415,6 +1417,9 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
     // (h #g317, below).
     let cwd = await resolveSpawnCwdForSession(this.config.cwd, affinity)
     const compactionMode = this.isCompactionCall(options)
+    // A compaction is a boundary in the conversation's idle stretches: the
+    // next real turn plans its own keepalive (h #g330).
+    if (compactionMode) cancelKeepalivesForSession(affinity)
     // What a dispatch form chose for THIS session, when it is a subagent one
     // chose for (h #g227). Resolved here because the model and the effort it
     // can carry are both part of the session key below, and the account it can
@@ -1662,6 +1667,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
         maxBudgetUsd: this.config.maxBudgetUsd,
         budgetWarnAt: this.config.budgetWarnAt,
         maxBackgroundSubagents: this.config.maxBackgroundSubagents,
+        cacheKeepalive: this.config.cacheKeepalive ?? 0,
       }
       const stream = new ReadableStream<LanguageModelV3StreamPart>({
         async start(controller) {
@@ -1762,11 +1768,15 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
       const answerGenerate = async (): Promise<string> => {
         if (!question) throw new Error(sessionGenerateRefusal("no-question"))
         if (!active) throw new Error(sessionGenerateRefusal("no-live-session"))
+        const sentAt = Date.now()
         const answer = await requestSideQuestion(active, question, {
           cliVersion: await detectCliVersion(cliPath),
           interactive: useInteractive,
           abortSignal: options.abortSignal,
         })
+        // opencode's warming read the cache exactly as a keepalive ping does,
+        // so it counts as one and restarts the clock (h #g330).
+        noteGenerateKeepalive(sk, active, sentAt)
         return answer.response
       }
       const stream = new ReadableStream<LanguageModelV3StreamPart>({
@@ -5011,6 +5021,18 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
               sk,
               resolveIdleProcessTimeoutMs(self.config.idleProcessTimeoutMs),
             )
+            // Keep this conversation's prompt cache warm while it sits idle,
+            // timed off the TTL its last call wrote (h #g330). Off unless set.
+            scheduleCacheKeepaliveAfterTurn({
+              cap: self.config.cacheKeepalive ?? 0,
+              sessionKey: sk,
+              affinity,
+              cliPath,
+              account: spawnedAccount,
+              failed: msg.is_error === true || state.resultFailure !== undefined,
+              lastCallUsage: state.lastCallUsage,
+              lastCallAt: state.lastCallAt,
+            })
           }
 
           try {

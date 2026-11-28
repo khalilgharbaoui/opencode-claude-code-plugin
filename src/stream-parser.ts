@@ -314,6 +314,7 @@ export function createLineHandler(
       if (msg.type === "system" && msg.subtype === "status" && (msg as { status?: unknown }).status === "requesting") {
         state.requestAwaitingReply = true
         state.replyStopReason = null
+        state.requestStartedAt = Date.now()
       }
       if (msg.type === "message_start" || msg.type === "assistant" || msg.type === "result") {
         state.requestAwaitingReply = false
@@ -862,6 +863,10 @@ export function createLineHandler(
           0
       ) {
         state.lastCallUsage = callUsage
+        // The request this usage belongs to, for the cache keepalive's TTL
+        // (h #g330); a CLI that sends no `requesting` frame is timed by its
+        // frame instead, which is later and only shortens the margin.
+        state.lastCallAt = state.requestStartedAt ?? Date.now()
       }
       // Where Claude's reply has reached in its transcript, for the turn's
       // checkpoint (h #g282): each `assistant` frame is one record and carries
