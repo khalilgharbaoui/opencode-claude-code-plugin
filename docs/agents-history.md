@@ -14113,3 +14113,43 @@ no turn or spawn from a ping, a held turn cancelling the due ping, a warming pin
 option off). With the `noteTurnStarted` cancel removed, the stream test fails on `busy`. Gate: typecheck, the
 full suite (2,464 tests, 0 failures), build, `npm run generate:log-messages` for the two WARNs, and `valueType`
 added to the bundle allowlist as an `enum`.
+
+### Live, the plugin's own timer
+
+Live, the plugin's own timer was first seen on 2026-11-28, by a second lane: in M3 opencode's warming pings had
+taken both slots, so `fire()` had only run against a fake CLI. opencode 2.4.2 `serve` under scratch XDG dirs and
+`TMPDIR`, started from an empty environment with `CLAUDE_CONFIG_DIR` set to the second login (a `team` plan,
+claude.ai OAuth; the default login was out of usage), the worktree's `dist` at `f3d4ecf`, Claude Code 2.1.322,
+Haiku 5.5, `cacheKeepalive: true`, `warming: false`, `CLAUDE_CODE_CACHE_KEEPALIVE_TTL_MS=60000`, debug logging to
+a scratch dir, both background probes off. opencode's warming is off unless set (its schema describes `warming`
+as "default: false", read out of the binary), so M3's defaults apply only once it is turned on. Turn 1 was an
+80,234-character unique ledger holding a codeword. **That login writes 1-hour caches without being told to**: 110,164
+tokens as `ephemeral_1h_input_tokens`, none as 5-minute, with no `CLAUDE_CODE_PROMPT_CACHE_TTL` set, so the option
+arms on it as shipped. The seam shortens only the plugin's clock: the cache was a real 1-hour one throughout, so
+this run proves the timer, the cap, the cancel and the reuse, and M1 stays the proof that a ping renews the cache.
+
+The turn's last call's `requesting` frame was at 22:03:55.967Z. The timer sent ping 1 at 22:04:49.968, 54.001 s
+later (`source: "keepalive"`, 1 of 2, 110,166 context tokens, answered in 1,529 ms), and ping 2 at 22:05:43.969,
+54.001 s after ping 1 (958 ms, `last: true`), and nothing by 22:07:01, a slot past the cap. One child the whole
+time (one `spawning new claude process` line, the same pid from turn 1 to the end), and the pings left nothing in
+the Claude transcript: the same record counts before and after them, and over the run 3 `user` records for 3
+turns, none holding the keep-alive text. Turn 2 (`reusing active process`, the same Claude session id,
+`includeHistoryContext: false`, no rewound, missed or replay line) answered with the codeword and Entry 0003's
+amount, reading 110,164 and writing 144. Its prologue logged `replaying stdout the child emitted between turns` (3
+lines, 0 dropped): the pings' own frames, which render nothing, so the reply was one text part with no
+between-turns block (h #g189, h #g253). The CLI's running total shows what the pings read: after turn 2 the
+session's `modelUsage` had read 330,596, which is turn 2's 110,164 plus 110,216 for each ping (439 uncached
+input, about 52 written and 30 output each), and `total_cost_usd` rose $0.017365 for the two pings and the turn.
+
+**A turn started while a ping was out.** A script read the next stretch's ping 1 off the log (sent 22:08:39.122)
+and posted turn 3 100 ms after ping 2 was due: ping 2 was due at 22:09:33.122 and the turn wrote its envelope at
+22:09:33.304. The turn reused the process and the session, answered `DONE` and ended `end_turn`. Ping 2 logged
+neither a send nor a skip, because `noteTurnStarted` had dropped its entry and `fire` returns on the answer. It
+did go out before the turn (a cancel before the send would have disarmed it) and it was answered rather than left
+pending: the session's reads rose 330,941 by turn 3's result (turn 3's 110,308 plus two pings, not one), and the
+next stretch's ping 1 went out on time at 22:10:27.601, 54.002 s after turn 3's
+`requesting` frame, where a pending side question would have held it back 15 s. That stretch counted from
+`ping: 1`.
+
+Cost: turn 1's context crossed Haiku 5.5's 100,000-token line, so the CLI billed it at 5x ($0.110425 for the
+write) and each ping or warm turn at about $0.0057; the check came to about $0.15 by the CLI's running total.
