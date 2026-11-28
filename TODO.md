@@ -244,7 +244,12 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-Nothing in progress.
+- 2026-11-28: cache keepalive (Future Features, decided "build it" 2026-11-10, h #g304's numbers). Maintainer
+  picked it from the next-up list ("Cache keepalive (Recommended)"). Implementor lane, branch
+  `feat/cache-keepalive`: measure first (a ping renews a 1-hour cache; what a ping costs in the 5-hour window;
+  opencode 2.4.2's own `warming` still reaches the plugin's side-question path), then build it opt-in with a
+  cap of 2 pings per idle stretch, timed off each conversation's real cache TTL, never on a busy process and
+  never after the cache has expired.
 
 ## Done
 
