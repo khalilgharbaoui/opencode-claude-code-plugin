@@ -14013,3 +14013,150 @@ Shipped as v0.79.1 on 2026-11-28 (PR #201), a patch release: CI green on Linux a
 the merge commit `bd75e4c` before the tag and on the release commit `85d8aef`, the publish confirmed by the
 `Publish package` step's tail and the version document's shasum (`83a8d1a0`), with a GitHub Release. The
 release was tagged from a lane worktree detached at the merge commit, not from the shared main checkout.
+
+## The prompt-cache keepalive (2026-11-28)
+
+h #g330. The maintainer picked "Cache keepalive (Recommended)" from the next-up list on 2026-11-28; it was
+decided "build it" on 2026-11-10 on the numbers in h #g304 ("The keepalive question, with numbers"): 253 calls
+after an hour's idle in 30 days, a median context of 307,773 tokens, $708.78 rewritten at API prices, and a
+replay that put the best cap at two pings per idle stretch.
+
+### Measured first
+
+Every probe ran Claude Code 2.1.322 headless the way the plugin spawns it (`--print`, stream-json both ways,
+`--include-partial-messages`, `--verbose`, `--dangerously-skip-permissions`, the plugin's hygiene variables), on
+the default login, Haiku 5.5, `CLAUDE_CODE_PROMPT_CACHE_TTL=1h`, each conversation in its own scratch cwd with a
+first message holding a unique seeded ledger of 130,000 characters, so the conversations shared only the
+`scope: "global"` tools prefix. The probe logged usage, rate-limit events and control responses, never text
+(`cache-keepalive-probe.mjs`, saved in the toolbox). Total spend about $0.11 at API prices.
+
+**M1, does a `side_question` renew a 1-hour cache?** Yes. Two conversations; turn 1 wrote 84,226 and 82,024
+tokens as `cache_creation.ephemeral_1h_input_tokens` (read 11,162, the shared prefix). Conversation A got a side
+question 54:00 after its turn 1's result (answered in 1,523 ms); B got nothing. Both got a turn at 66:00:
+
+| | turn 2 read | turn 2 wrote | spend after turn 1 |
+|---|---|---|---|
+| A, pinged at 54:00 | 95,388 | 76 | $0.00198 (ping and turn) |
+| B, nothing | 11,162 | 82,040 | $0.01652 |
+
+A's ping, from the session's cumulative `modelUsage` less both turns: 95,388 read, 63 written, 439 uncached
+input, 4 output, so it read the whole context. The side question's `control_response` carries no usage
+(`{response, synthetic}` only), but `total_cost_usd` on the next result includes it, and it did carry a
+`rate_limit_event` when the window's rounded percent had moved.
+
+**M2, what a ping costs.** A third conversation (93.9K tokens): a ping 5 s after turn 1, a turn, ten pings back
+to back, a turn. In steady state each ping read 93,814, wrote about 33, with 439 uncached input and about 14
+output; the warm turn after them read 93,521 and wrote 339. `total_cost_usd` rose $0.0109351 across those ten
+pings and one turn, which is what their usage prices to, so every ping is in the running total. At list prices a
+ping costs what a warm turn on the same context costs, about 5% of the 1-hour rewrite it avoids (a cache read is
+0.1x input, a 1-hour write 2x). **The 5-hour window cannot resolve it**: `unifiedWindows` reports whole percents
+(0.79 before; no `rate_limit_event` arrived during eleven pings and three turns, which the CLI emits only when
+the rounded percent moves), and the account is shared: it went from 62% to 78% in 18 minutes and to 87% by the
+end of M1 on other sessions' work. So the window cost is inferred, not measured: if the window weighs usage the
+way list prices do, a ping weighs what a warm turn of the same context weighs. The first request after turn 1
+there (the ping, 7 s later, and the turn after it) each read only 73,522 of the 91,255 tokens turn 1 had cached
+and rewrote about 18,000 to 20,000; the turn did it too, so it is not the ping's doing, and in M1 a ping 54
+minutes later read everything. Not traced. The CLI's own `api-request` records (2.1.322 writes them into the
+transcript) show the breakpoints every request carries: `system[1]` (1-hour, `scope: "global"`), `system[2]`
+(1-hour) and the last block of the newest message (1-hour), with `context_management` edit
+`clear_thinking_20251015` (`keep: "all"`).
+
+**M3, opencode 2.4.2's warming.** Read out of the binary (`WarmingPlugin.decide`): the defaults are a 30-minute
+duration and `interval: "auto"`, which is 0.9 of the model's `settings.cache.ttl` and 4 minutes when the model
+declares none (`Soe = vc(4)`); an `auto` interval longer than the duration is refused ("not warming: the prompt
+cache outlives the warming window"), so a declared one-hour TTL turns warming OFF at the default duration. Child
+sessions are skipped, and it stops after a ping whose usage reads less than it writes (the plugin reports none,
+so that never trips). That is why a TTL declared on the model is not the fix: the real one is per account and
+setting (an hour on this subscription, five minutes on an API key), and the plugin reads it off each call. Live
+on 2.4.2 (a password-protected `serve` under scratch XDG dirs, the worktree's `dist`, `warming: {interval: "30
+seconds", duration: "2 minutes"}`, `cacheKeepalive: true`): every ping arrived as `kind: "generate"` and was
+answered off the conversation by the side-question path (h #g299) in 1.4 to 1.5 s, with no spawn and no fork;
+the first two were counted as keepalive pings (`source: "generate"`, 2 of 2), and the next prompt reused the
+process and recalled the codeword.
+
+### What was built
+
+`cacheKeepalive` (off unless set; `true` is 2, a whole number 1 to 4 is itself, more is 4 with one WARN,
+anything else off with one WARN). `src/cache-keepalive.ts` holds the decisions as pure functions on an injected
+clock and one entry per session key; `src/cache-keepalive-wiring.ts` supplies the world (the process,
+`claudeSessionIsWriting`, `watchChildSession`, `isAccountKnownUnavailable` or a rejected reading, and the ping as
+`requestSideQuestion` with opencode's own keep-alive prompt and a 60 s timeout). After a served turn
+(`completeResult`'s final branch, next to `scheduleIdleProcessEviction`) it reads the TTL the turn's last call
+wrote off `usage.cache_creation` (a 5-minute write wins; a call that wrote nothing keeps the process's last TTL)
+and times the ping from that call's `requesting` frame (`TurnState.lastCallAt`, from `requestStartedAt`), at 0.9
+of the TTL. Each ping restarts the clock up to the cap. Refusals are kebab tokens the doctor counts:
+`interactive-transport`, `default-affinity`, `failed-turn`, `no-usage`, `ttl-unknown`, `ttl-5m`,
+`account-limited`, `child-session`, `parent-unknown`, `process-gone`, `busy`, `cache-expired`, `ping-failed`. A
+fire with less than `min(60 s, 5% of the TTL)` left, which is where a sleep (h #g316) lands, is
+`cache-expired` and never pings. Another side question in flight is waited out 15 s at a time. The session
+manager cancels a key's entry in `setActiveProcess`, `detachActiveProcess` (delete, eviction, a deleted session,
+an account switch's kill), the exit handler and `moveActiveProcess` (a live model or effort switch), and
+`noteTurnStarted` cancels by process; a compaction cancels its session's entries in the prologue. The
+`session.generate` branch calls `noteGenerateKeepalive`, so an opencode warming ping counts as a ping and
+restarts the clock. One INFO per ping (`sent a cache keepalive ping`: source, ping n of cap, context tokens,
+TTL, ms, when the next is due), one per skip at fire time; the doctor's `Cache keepalive` section has the option, pings sent,
+warming pings counted, skips by reason and each scheduled conversation's next ping and expiry. No note is written
+into the conversation. `maxBudgetUsd` needed nothing: a ping's cost reaches the ledger in the next result's
+running total, and that turn's `turnStats` footer includes it.
+
+Not done, each on purpose: 5-minute caches (a ping every 4.5 minutes, and no measurement says it pays); the
+interactive transport (no control channel, and its TUI has an idle compaction of its own, h #g304); a `/btw`
+restarting the clock (it reads the cache too, but a ping right after one costs one ping at most, under the cap).
+
+### Tests
+
+`test/cache-keepalive.test.ts` (the option, the TTL read, the seam, every plan and fire refusal, the cap, and the
+scheduler on a fake clock including a sleep past the expiry and warming pings) and
+`test/cache-keepalive-stream.test.ts` (a fake CLI writing a 1-hour cache, through a real `doStream`, with
+`CLAUDE_CODE_CACHE_KEEPALIVE_TTL_MS=1500`: two `side_question` control requests at 0.9 of the TTL and none after,
+no turn or spawn from a ping, a held turn cancelling the due ping, a warming ping reaching a cap of one, the
+option off). With the `noteTurnStarted` cancel removed, the stream test fails on `busy`. Gate: typecheck, the
+full suite (2,464 tests, 0 failures), build, `npm run generate:log-messages` for the two WARNs, and `valueType`
+added to the bundle allowlist as an `enum`.
+
+### Live, the plugin's own timer
+
+Live, the plugin's own timer was first seen on 2026-11-28, by a second lane: in M3 opencode's warming pings had
+taken both slots, so `fire()` had only run against a fake CLI. opencode 2.4.2 `serve` under scratch XDG dirs and
+`TMPDIR`, started from an empty environment with `CLAUDE_CONFIG_DIR` set to the second login (a `team` plan,
+claude.ai OAuth; the default login was out of usage), the worktree's `dist` at `f3d4ecf`, Claude Code 2.1.322,
+Haiku 5.5, `cacheKeepalive: true`, `warming: false`, `CLAUDE_CODE_CACHE_KEEPALIVE_TTL_MS=60000`, debug logging to
+a scratch dir, both background probes off. opencode's warming is off unless set (its schema describes `warming`
+as "default: false", read out of the binary), so M3's defaults apply only once it is turned on. Turn 1 was an
+80,234-character unique ledger holding a codeword. **That login writes 1-hour caches without being told to**: 110,164
+tokens as `ephemeral_1h_input_tokens`, none as 5-minute, with no `CLAUDE_CODE_PROMPT_CACHE_TTL` set, so the option
+arms on it as shipped. The seam shortens only the plugin's clock: the cache was a real 1-hour one throughout, so
+this run proves the timer, the cap, the cancel and the reuse, and M1 stays the proof that a ping renews the cache.
+
+The turn's last call's `requesting` frame was at 22:03:55.967Z. The timer sent ping 1 at 22:04:49.968, 54.001 s
+later (`source: "keepalive"`, 1 of 2, 110,166 context tokens, answered in 1,529 ms), and ping 2 at 22:05:43.969,
+54.001 s after ping 1 (958 ms, `last: true`), and nothing by 22:07:01, a slot past the cap. One child the whole
+time (one `spawning new claude process` line, the same pid from turn 1 to the end), and the pings left nothing in
+the Claude transcript: the same record counts before and after them, and over the run 3 `user` records for 3
+turns, none holding the keep-alive text. Turn 2 (`reusing active process`, the same Claude session id,
+`includeHistoryContext: false`, no rewound, missed or replay line) answered with the codeword and Entry 0003's
+amount, reading 110,164 and writing 144. Its prologue logged `replaying stdout the child emitted between turns` (3
+lines, 0 dropped): the pings' own frames, which render nothing, so the reply was one text part with no
+between-turns block (h #g189, h #g253). The CLI's running total shows what the pings read: after turn 2 the
+session's `modelUsage` had read 330,596, which is turn 2's 110,164 plus 110,216 for each ping (439 uncached
+input, about 52 written and 30 output each), and `total_cost_usd` rose $0.017365 for the two pings and the turn.
+
+**A turn started while a ping was out.** A script read the next stretch's ping 1 off the log (sent 22:08:39.122)
+and posted turn 3 100 ms after ping 2 was due: ping 2 was due at 22:09:33.122 and the turn wrote its envelope at
+22:09:33.304. The turn reused the process and the session, answered `DONE` and ended `end_turn`. Ping 2 logged
+neither a send nor a skip, because `noteTurnStarted` had dropped its entry and `fire` returns on the answer. It
+did go out before the turn (a cancel before the send would have disarmed it) and it was answered rather than left
+pending: the session's reads rose 330,941 by turn 3's result (turn 3's 110,308 plus two pings, not one), and the
+next stretch's ping 1 went out on time at 22:10:27.601, 54.002 s after turn 3's
+`requesting` frame, where a pending side question would have held it back 15 s. That stretch counted from
+`ping: 1`.
+
+Cost: turn 1's context crossed Haiku 5.5's 100,000-token line, so the CLI billed it at 5x ($0.110425 for the
+write) and each ping or warm turn at about $0.0057; the check came to about $0.15 by the CLI's running total.
+
+**Fixed after review: an overtaken ping is counted.** The run above showed the one gap in the record, not in the
+behaviour: ping 2 read and renewed the cache and was billed, yet the doctor's `sent` count and the plugin log never
+mentioned it, because `fire` returned before counting once a new turn had taken the entry. Now a ping answered
+after its entry was dropped is counted and logged as `sent a cache keepalive ping` with `superseded: true`, and
+still arms nothing after it (the new turn owns the clock). `test/cache-keepalive.test.ts`: "a ping a new turn
+overtook is still counted as sent", which fails with the old `fire`.

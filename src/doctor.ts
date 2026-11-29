@@ -1,5 +1,6 @@
 import { getDefaultSubagentCliCaps, type AgentCliCaps } from "./agent-models.js"
 import { formatUsd, snapshotBudgets, type BudgetSessionSnapshot } from "./budget-ledger.js"
+import { snapshotKeepalive, type KeepaliveSnapshot } from "./cache-keepalive.js"
 import {
   countRunningBackgroundTasks,
   snapshotBackgroundSubagentGate,
@@ -269,6 +270,12 @@ export interface DoctorReport {
   }
   /** `maxBudgetUsd` and the per-agent CLI caps (h #g245). */
   budgets: DoctorBudgets
+  /**
+   * The prompt-cache keepalive (h #g330): this provider's resolved cap (0 is
+   * off) and what this process has done. Optional so a report built by hand
+   * renders without it.
+   */
+  cacheKeepalive?: { cap: number; interactive: boolean; snapshot: KeepaliveSnapshot }
 }
 
 export interface DoctorBudgets {
@@ -573,6 +580,13 @@ export function formatDoctorReport(report: DoctorReport): string {
   lines.push("**Budgets and caps**")
   lines.push("")
   lines.push(...formatBudgets(report.budgets))
+
+  if (report.cacheKeepalive) {
+    lines.push("")
+    lines.push("**Cache keepalive**")
+    lines.push("")
+    lines.push(...formatCacheKeepalive(report.cacheKeepalive))
+  }
 
   lines.push("")
   lines.push("**Plan usage**")
@@ -1060,6 +1074,61 @@ function formatBudgets(budgets: DoctorBudgets): string[] {
   return lines
 }
 
+/**
+ * `cacheKeepalive` (h #g330): whether it is on for this provider, what this
+ * process sent and skipped, and when each conversation's next ping is due.
+ * The counters are process-wide, so a provider with it off can still show
+ * another provider's pings.
+ */
+export function formatCacheKeepalive(
+  state: { cap: number; interactive: boolean; snapshot: KeepaliveSnapshot },
+  now: number = Date.now(),
+): string[] {
+  const lines: string[] = []
+  const { cap, snapshot } = state
+  lines.push("| Field | Value |")
+  lines.push("|---|---|")
+  lines.push(
+    `| cacheKeepalive | ${cap > 0 ? `on, at most ${cap} ping${cap === 1 ? "" : "s"} per idle stretch` : "off"} |`,
+  )
+  lines.push(`| pings sent | ${snapshot.sent} |`)
+  lines.push(`| opencode warming pings counted as pings | ${snapshot.generate} |`)
+  lines.push(
+    `| skipped | ${
+      snapshot.skipped.length
+        ? snapshot.skipped.map((row) => `${row.reason} ${row.count}`).join(", ")
+        : "none"
+    } |`,
+  )
+  if (state.interactive) {
+    lines.push("")
+    lines.push(
+      "The interactive transport gets no keepalive pings: it has no control channel for a " +
+        "`side_question`, and Claude Code's TUI has an idle compaction of its own for a large context.",
+    )
+  }
+  lines.push("")
+  if (snapshot.scheduled.length === 0) {
+    lines.push("No ping is scheduled.")
+  } else {
+    lines.push("| session | next ping | pings so far | cache expires |")
+    lines.push("|---|---|---|---|")
+    for (const row of snapshot.scheduled) {
+      lines.push(
+        `| ${describeSessionKey(row.sessionKey).session} | in ${formatAge(Math.max(0, row.nextAt - now))} | ` +
+          `${row.pings} of ${row.cap} | in ${formatAge(Math.max(0, row.expiresAt - now))} |`,
+      )
+    }
+  }
+  lines.push("")
+  lines.push(
+    "A ping is a `side_question` on the conversation's live headless process at 0.9 of the TTL " +
+      "its last call wrote (1-hour caches only), restarted by each ping. A ping's cost arrives in " +
+      "the next result's running total, so `maxBudgetUsd` counts it there.",
+  )
+  return lines
+}
+
 /** The one sentence that explains the gate's answer on this major. */
 function describeBackgroundGateSource(gate: BackgroundSubagentGate): string {
   if (gate.hostApi === "v2") {
@@ -1142,6 +1211,8 @@ export interface GatherDoctorOptions {
   budgetWarnAt?: number[]
   /** This provider's resolved `maxBackgroundSubagents`. */
   maxBackgroundSubagents?: number
+  /** This provider's resolved `cacheKeepalive` (0 is off). */
+  cacheKeepalive?: number
 }
 
 /** Assemble the live report. Never throws: a broken field reads as unknown. */
@@ -1232,6 +1303,11 @@ export async function gatherDoctorReport(
       warnAt: options.budgetWarnAt ?? [],
       subagentDefaults: getDefaultSubagentCliCaps(),
       sessions: snapshotBudgets(),
+    },
+    cacheKeepalive: {
+      cap: options.cacheKeepalive ?? 0,
+      interactive: options.interactive,
+      snapshot: snapshotKeepalive(),
     },
   }
 }

@@ -44,6 +44,8 @@ export const PLUGIN_LOG_MESSAGES: ReadonlySet<string> = new Set([
   "btw: the early aside failed; sending the /btw message as it is",
   "budget option refused: not a positive number of dollars",
   "budgetWarnAt refused: expected percentages between 0 and 100",
+  "cacheKeepalive asks for more pings than the cap; using the cap",
+  "cacheKeepalive is not true, false or a whole number; keepalive is off",
   "cannot interrupt this transport; waiting for the turn to end",
   "cap option refused: not a positive whole number",
   "carried this conversation's claude transcript to the other account",

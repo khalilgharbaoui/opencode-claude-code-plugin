@@ -74,6 +74,7 @@ import {
   ensureProcessExitCleanup,
 } from "./session-manager.js"
 import { getOpencodeClient } from "./runtime-status.js"
+import { resolveCacheKeepalive } from "./cache-keepalive.js"
 import {
   getOpencodeProjectDirectory,
   isUsableDirectory,
@@ -376,6 +377,7 @@ export function createClaudeCode(
       compactionModel: settings.compactionModel,
       ignoreAnthropicApiKey: settings.ignoreAnthropicApiKey,
       idleProcessTimeoutMs: settings.idleProcessTimeoutMs,
+      cacheKeepalive: resolveCacheKeepalive(settings.cacheKeepalive),
       bridgeOpencodeSkills: settings.bridgeOpencodeSkills === true,
       bridgeSkipNativeSkills: settings.bridgeSkipNativeSkills !== false,
       turnStats: settings.turnStats === true,
