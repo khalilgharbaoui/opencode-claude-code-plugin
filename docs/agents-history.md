@@ -14160,3 +14160,8 @@ mentioned it, because `fire` returned before counting once a new turn had taken 
 after its entry was dropped is counted and logged as `sent a cache keepalive ping` with `superseded: true`, and
 still arms nothing after it (the new turn owns the clock). `test/cache-keepalive.test.ts`: "a ping a new turn
 overtook is still counted as sent", which fails with the old `fire`.
+
+Shipped as v0.80.0 on 2026-11-29 (PR #202), a minor release: CI green on Linux and Windows on the PR head, on the
+merge commit `d0bf247` before the tag and on the release commit `ad88c32`, the publish confirmed by the `Publish
+package` step's tail and the version document's shasum (`19fb8628`), with a GitHub Release. The live check above
+ran on the appical login because the default account was out of usage at the time.

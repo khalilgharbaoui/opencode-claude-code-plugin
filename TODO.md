@@ -244,15 +244,11 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-- 2026-11-28: cache keepalive (Future Features, decided "build it" 2026-11-10, h #g304's numbers). Maintainer
-  picked it from the next-up list ("Cache keepalive (Recommended)"). Implementor lane, branch
-  `feat/cache-keepalive`: measure first (a ping renews a 1-hour cache; what a ping costs in the 5-hour window;
-  opencode 2.4.2's own `warming` still reaches the plugin's side-question path), then build it opt-in with a
-  cap of 2 pings per idle stretch, timed off each conversation's real cache TTL, never on a busy process and
-  never after the cache has expired.
+Nothing in progress.
 
 ## Done
 
+- 2026-11-29: **done** (v0.80.0, PR [#202](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/202), h #g330): the cache keepalive. Maintainer, verbatim: "Cache keepalive (Recommended)". New option `cacheKeepalive` (off by default): a `side_question` on an idle conversation's live `claude` 54 minutes after its last API call, at most 2 pings per idle stretch, 1-hour caches only, never on a busy process or after the cache expired; opencode 2's own warming pings count toward the cap. Measured: a ping renews a 1-hour cache at about a warm turn's cost (5% of a rebuild); live on opencode 2.4.2 the plugin's own timer pinged twice and stopped, and the next turn kept its session and cache.
 - 2026-11-28: **done** (v0.79.1, PR [#201](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/201), h #g329): the sidebar's hover highlight shows on opencode 2. Maintainer, verbatim: "fix it now". A clickable row or nested line lights up at `background.raised.high` (rgb(32,32,32) on the default theme) instead of the panel's own `raised.base` (rgb(20,20,20)); measured live on 2.4.2 under SGR motion events, and the highlight clears when the pointer leaves.
 - 2026-11-28: **done** (v0.79.0, PR [#200](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/200), h #g328): a click on a nested sidebar line shows what that work is doing. Maintainer, verbatim: "clicking a subagent shows us what it does but clicking those beneath it does not show us what they are doing can we make it so?" Measured on opencode 2.4.2 first: a nested subagent line already opened its session; every shell line did nothing. A running shell (top-level row or nested line, any depth) now opens opencode's own shell output view inside the session that started it, through that session's composer Shell tab (`keymap.dispatch`), with the tab's remembered selection walked to the top first because stepping from it opened the wrong shell live; an ended nested shell opens its subagent's session; `+N more` opens nothing. Live on 2.4.2 with real SGR clicks in a scratch TUI.
 
