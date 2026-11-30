@@ -64,17 +64,34 @@ Subagents
    └ ⠋ shell sleep 75; echo g… 8s bg
 ```
 
-That is opencode 2.4.1 with both subagents idle, waiting on the shell at the bottom. When it ended, its line read `   └ ✓ shell slee… exit 0 · 1m15s bg` while the subagent it woke up reported, and the whole row then turned into a single `✓ nester Nested parent  bg` row. Sibling lines are joined with `├` and `│`, and past three lines the rest fold into one ` └ +2 more` line.
+That is opencode 2.4.1 with both subagents idle, waiting on the shell at the bottom. When it ended, its line read `   └ ✓ shell slee… exit 0 · 1m15s bg` while the subagent it woke up reported, and the whole row then turned into a single `✓ nester Nested parent  bg` row. Sibling lines are joined with `├` and `│`, and past three lines the rest fold into one ` └ ▾ +2 more` line, which you can click to see them all (below).
 
 - **Each line** is a background shell the subagent started (`shell` and its command) or a subagent it dispatched (its agent type and task), with how long it has run and the `bg` marker. A subagent of a subagent has its own work under it one step further in, at any depth.
 - **Only while something runs.** A finished shell or subagent shows how it ended for a minute (`✓ shell ffmpeg … exit 0 · 19m50s bg`) while the row is still running, then folds away. When nothing under the row runs and the subagent has reported, the row is a finished row again: one row, no lines under it.
-- **At most three lines** under a row, then one `+N more` line for the rest, so a subagent with a dozen jobs does not push the other rows off the sidebar. Lines are set in two cells per level, at most three levels, so the 36-cell row keeps room for what runs.
+- **Three lines** under a row, then one `▾ +N more` line for the rest, so a subagent with a dozen jobs does not push the other rows off the sidebar. **Click `▾ +N more`** and the row lists everything under it right there; click the last line, `▴ show less`, to fold it back:
+
+  ```
+  ⠙ nester Nested parent            bg
+   haiku-5.5 · <$0.01
+   ├ ⠙ shell sleep 900; echo… 1m48s bg
+   ├ ⠙ shell sleep 901; echo… 1m46s bg
+   ├ ⠙ shell sleep 902; echo… 1m44s bg
+   ├ ⠙ shell sleep 903; echo… 1m42s bg
+   ├ ⠙ shell sleep 904; echo… 1m39s bg
+   ├ ⠙ general Nested child   1m34s bg
+   │ └ ⠙ shell sleep 880; ec… 1m27s bg
+   └ ▴ show less
+  ```
+
+  An unfolded row lists at most twenty lines. Past that its second-to-last line says how many are left, ` ├ ▸ +3 more · open session`, and opens the subagent, whose own Shell and Subagents tabs list all of its work. A row stays unfolded while it runs with work under it, also when you switch to another session or tab and back; once it finishes, or nothing runs under it any more, it starts folded again the next time. Each session you look at keeps its own choice. Lines are set in two cells per level, at most three levels; deeper work is listed beside its parent at the third level, so the 36-cell row keeps room for what runs.
 - **A row running only for its work** (the subagent is idle) has no progress line: it has no turn to measure, and the lines under it say what runs. A finished row never counts work under it toward the three finished rows kept.
-- **Click a nested line** to see what that work is doing. A nested subagent opens its session, as a row does. A nested shell opens its output: opencode opens the subagent that started it, on its Shell tab, with that shell's output view on top, the same view as for a shell of your own session. A nested shell that has ended opens the subagent that started it, where its call and its report are. The `+N more` line opens nothing; open the subagent above it to see the rest in its own Shell and Subagents tabs.
+- **Click a nested line** to see what that work is doing. A nested subagent opens its session, as a row does. A nested shell opens its output: opencode opens the subagent that started it, on its Shell tab, with that shell's output view on top, the same view as for a shell of your own session. A nested shell that has ended opens the subagent that started it, where its call and its report are. The `▾ +N more` and `▴ show less` lines unfold and fold the row, as above.
 
 Every row and line you can click lights up under the pointer, one shade above the sidebar (on opencode 2 the theme's `background.raised.high`, the shade opencode's dialogs hover with); a line that opens nothing does not.
 
 opencode's Shell tab keeps whichever row was picked last, so a click first moves that pick to the top on the session you are looking at, and you may see its composer panel open and close for a moment. On opencode 2.2.6 to 2.3 a click on a nested shell opens the subagent that started it; the output view there is not measured.
+
+**Session tabs** (opencode 2.4's `tabs.mode`, `auto` by default, which turns tabs off inside herdr and on elsewhere) change nothing here. opencode gives each top-level session one tab, and a subagent at any depth opens inside its top-level session's tab, whether you click it in the sidebar or pick it in opencode's own subagent list. opencode 2.4.3 shows the sidebar only on a top-level session, never on a subagent's, so whatever you click is in the tab you are looking at, and switching tabs shows that tab's subagents. Measured with `tabs.mode` set to `auto`, `on` and `off`, with the tabs along the top and down the side.
 
 On opencode 2.4 and later this comes from opencode's own list of running background jobs, the one its footer counts: every job of the session you are looking at and of every session below it, whatever directory each runs in. On opencode 2.2.6 to 2.3 the plugin reads each subagent's shells from its own directory's shell list instead, and lists a shell under a subagent once the subagent is idle (a running shell of an idle session is always a background one), or earlier when the subagent's own messages say which of its calls is in the foreground. opencode 1.x hands a TUI plugin no shell list, and its rows stay as they were.
 

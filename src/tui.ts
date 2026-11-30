@@ -6,7 +6,8 @@
  * as with its spend so far (`sonnet-5.5 · high · alpha · $0.42`), and
  * while it runs a progress line (`▰▰▰▱▱▱▱▱▱▱  45s/~2m10s · read`).
  * Clicking a row opens that subagent's session; opencode's own `up` key goes
- * back to the parent.
+ * back to the parent. Under a row that runs work of its own, a click on
+ * `▾ +N more` lists all of it in place and `▴ show less` folds it (h #g333).
  *
  * Above it, under a `Main Progress` heading, the same line for the session on
  * screen while its turn runs and for a moment after it ends (h #g246). The
@@ -51,10 +52,12 @@ import {
   clickTarget,
   collapsedSummary,
   completionsIn,
+  createNestedExpansion,
   createShellMemory,
   deriveSubagentRows,
   layoutNestedLine,
   layoutRow,
+  nestedLineClick,
   nestedLines,
   partChildID,
   shellsFromJobs,
@@ -63,6 +66,7 @@ import {
   type ChildSessionInput,
   type CompletionInput,
   type JobInput,
+  type LineClick,
   type NestedLine,
   type NestedSessionInput,
   type ObservedShell,
@@ -191,6 +195,8 @@ const ROLE_COLOR: Record<Segment["role"], keyof SidebarColors> = {
   cost: "cost",
   tier: "tier",
   reset: "reset",
+  // What a nested control line does: the accent the spinner takes, so it reads apart from the muted words.
+  toggle: "spinner",
 }
 
 /** What one major has to supply; the renderer below does everything else. */
@@ -317,6 +323,11 @@ function createSidebar(host: SidebarHost) {
   const [known, setKnown] = createSignal<KnownAccounts>(attempt(() => usageReader.known(), new Map()))
   const [logins, setLogins] = createSignal<LoginExpiries>(attempt(() => usageReader.logins(), new Map()))
   const [usageNow, setUsageNow] = createSignal(Date.now())
+  // Which rows' nested lists are unfolded (h #g333), per session drawn for,
+  // and the signal a click bumps so the section redraws at once rather than
+  // on the next tick.
+  const expansion = createNestedExpansion()
+  const [expansionVersion, setExpansionVersion] = createSignal(0)
 
   // One spinner clock and one refresh clock for every mounted section, each
   // running only while something needs it: nothing ticks while no subagent is
@@ -415,6 +426,7 @@ function createSidebar(host: SidebarHost) {
 
   const deriveView = (sessionID: string): SidebarView => {
     recordVersion()
+    expansionVersion()
     // The clock signal is what re-runs this every second; the time itself is
     // read fresh, because a change in the host's store re-runs it between
     // ticks too, when the signal can be a tick stale.
@@ -427,10 +439,14 @@ function createSidebar(host: SidebarHost) {
       sessionID,
       now: clock,
     })
+    // A row that finished, folded back to one row or left the list starts
+    // folded if it ever has work under it again.
+    attempt(() => expansion.prune(sessionID, rows), undefined)
     const lines = new Map<string, ProgressView>()
     const nested = new Map<SubagentRow, NestedLine[]>()
     for (const row of rows) {
-      const under = attempt(() => nestedLines(row, clock), [] as NestedLine[])
+      const expanded = row.sessionID ? expansion.expanded(sessionID, row.sessionID) : false
+      const under = attempt(() => nestedLines(row, clock, { expanded }), [] as NestedLine[])
       if (under.length > 0) nested.set(row, under)
     }
     // The running foreground children's lines: the session's turn waits in
@@ -495,13 +511,33 @@ function createSidebar(host: SidebarHost) {
   }
 
   /**
-   * Makes a box open its target when clicked (h #g328), and light up under
-   * the pointer. Nothing for no target, so a line that opens nothing does not
-   * look as if it would.
+   * What a click does (h #g328, h #g333): open a session or a shell's output
+   * through the host, or unfold or fold a row's nested list, which is this
+   * sidebar's own state. The fold is applied once the click has been handled,
+   * because it replaces the very line that was clicked.
    */
-  const clickable = (box: OpentuiNode, target: ClickTarget | undefined) => {
-    if (!target) return
-    setProp(box, "onMouseDown", () => attempt(() => host.open(target), undefined))
+  const act = (click: LineClick, viewed: string | undefined) => {
+    if (click.kind === "expand" || click.kind === "fold") {
+      if (!viewed) return
+      queueMicrotask(() =>
+        attempt(() => {
+          expansion.set(viewed, click.rowID, click.kind === "expand")
+          setExpansionVersion((value) => value + 1)
+        }, undefined),
+      )
+      return
+    }
+    host.open(click)
+  }
+
+  /**
+   * Makes a box do its click when clicked, and light up under the pointer.
+   * Nothing for no click, so a line that does nothing does not look as if it
+   * would.
+   */
+  const clickable = (box: OpentuiNode, click: LineClick | undefined, viewed: string | undefined) => {
+    if (!click) return
+    setProp(box, "onMouseDown", () => attempt(() => act(click, viewed), undefined))
     setProp(box, "onMouseOver", () =>
       attempt(() => setProp(box, "backgroundColor", host.colors().hover), undefined),
     )
@@ -512,9 +548,10 @@ function createSidebar(host: SidebarHost) {
 
   /**
    * One line under a row (h #g327), in a box of its own: a nested subagent
-   * opens its session, a nested shell its output (h #g328).
+   * opens its session, a nested shell its output (h #g328), and a control
+   * line unfolds, folds or opens the row it is under (h #g333).
    */
-  const buildNestedLine = (line: NestedLine, viewed: string | undefined): OpentuiNode => {
+  const buildNestedLine = (line: NestedLine, row: SubagentRow, viewed: string | undefined): OpentuiNode => {
     const box = createElement("box")
     const text = createElement("text")
     setProp(text, "wrapMode", "none")
@@ -524,7 +561,7 @@ function createSidebar(host: SidebarHost) {
       else insertNode(text, styled(segment))
     })
     insertNode(box, text)
-    clickable(box, clickTarget(line.row, viewed))
+    clickable(box, nestedLineClick(line, row, viewed), viewed)
     return box
   }
 
@@ -558,13 +595,13 @@ function createSidebar(host: SidebarHost) {
       insertNode(box, second)
     }
     if (progress) insertNode(box, attempt(() => buildProgressLine(progress, "indent"), createElement("box")))
-    clickable(box, clickTarget(row, viewed))
+    clickable(box, clickTarget(row, viewed), viewed)
     if (nested.length === 0) return box
     // The nested lines sit beside the row's box, not in it, so a click on a
     // nested line opens what that line names and never the row's as well.
     const group = createElement("box")
     insertNode(group, box)
-    for (const line of nested) insertNode(group, attempt(() => buildNestedLine(line, viewed), createElement("box")))
+    for (const line of nested) insertNode(group, attempt(() => buildNestedLine(line, row, viewed), createElement("box")))
     return group
   }
 

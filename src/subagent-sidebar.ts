@@ -81,6 +81,17 @@
  *     which lists that session's running shells in store order. It holds no
  *     ended shell, so an ended shell opens the session that started it, where
  *     its call and its report are.
+ *
+ * Read out of the opencode 2.4.3 binary and measured there (h #g333), and each
+ * one shapes the lines that stand for the rest of a row's work:
+ *
+ *   - A session tab is keyed by its ROOT session, and 2.4.3 draws no sidebar on
+ *     a session with a parent, so every line here belongs to the tab on screen
+ *     and opening one never chooses a tab.
+ *   - A click on the row already opens its session, so `▾ +N more` unfolds the
+ *     row's list in place instead (`nestedLines`' `expanded`, kept per session
+ *     drawn for by `createNestedExpansion`), and only an unfolded list past its
+ *     ceiling ends on a line that opens the session.
  */
 
 export type SubagentState = "running" | "done" | "error"
@@ -205,14 +216,25 @@ export interface SubagentRow {
   under?: SubagentRow[]
 }
 
-/** One line under a row (h #g327): a nested shell or subagent, or the `+N more` that stands for the rest. */
+/**
+ * What a line that is not a shell or a subagent does when clicked (h #g333):
+ * `expand` unfolds the row's list in place (the collapsed `▾ +N more`), `fold`
+ * folds it back (`▴ show less`), and `open` opens the row's own session, whose
+ * view lists all of its work (the line an expanded list ends on past
+ * `NESTED_LINES_EXPANDED`).
+ */
+export type NestedLineAction = "expand" | "fold" | "open"
+
+/** One line under a row (h #g327): a nested shell or subagent, or a line that stands for the rest. */
 export interface NestedLine {
   /** The tree in front of the glyph: `ROW_INDENT`, a rail per level and a branch, ` │ └ `. */
   lead: string
-  /** The shell or subagent; absent on the `+N more` line. */
+  /** The shell or subagent; absent on a control line. */
   row?: SubagentRow
-  /** How many lines the cap left out, on the `+N more` line. */
+  /** How many lines are left out, on the `expand` and `open` lines. */
   more?: number
+  /** On a control line, what a click on it does (h #g333). */
+  action?: NestedLineAction
   /** The muted tail: how long it has run, or how it ended. */
   tail: string
 }
@@ -241,6 +263,18 @@ export const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", 
  */
 export const NESTED_LINES_KEEP = 3
 /**
+ * How many lines an expanded row lists at most (h #g333). Past it the list
+ * ends on a line that opens the row's own session, whose view lists all of
+ * its work, so one runaway row cannot take the sidebar over.
+ */
+export const NESTED_LINES_EXPANDED = 20
+/**
+ * How many rows the sidebar remembers as expanded, across every session it
+ * has drawn. A row is forgotten once it stops running with work under it, so
+ * this bounds only rows left expanded in sessions no longer on screen.
+ */
+export const NESTED_EXPANSION_CAP = 64
+/**
  * How long a finished shell or subagent stays under a row that is still
  * running: long enough to read how it ended, short enough that a long-lived
  * subagent does not collect a history under it.
@@ -248,7 +282,10 @@ export const NESTED_LINES_KEEP = 3
 export const NESTED_FINISHED_TTL_MS = 60_000
 /**
  * Levels of indentation drawn under a row. Deeper lines are drawn at this
- * depth, so a deep tree still leaves room on a 36-cell line for what runs.
+ * depth, as siblings of their ancestor there and right after it (the walk is
+ * depth first), so a deep tree still leaves room on a 36-cell line for what
+ * runs and every rail still joins what it shows. Reached only by an expanded
+ * row: three collapsed lines reach level three at most.
  */
 export const NESTED_INDENT_CAP = 3
 /** How far down the session tree is walked at all, a bound on a cycle the host should never have. */
@@ -678,11 +715,34 @@ function shellRow(shell: ShellInput, now: number, owner: string | undefined): Su
  * What a click on a row or a nested line opens (h #g328): a subagent's own
  * session, or the output of a running shell in opencode's own shell view,
  * which lives in the session that started the shell. Nothing for a dispatch
- * with no session yet or the `+N more` line.
+ * with no session yet.
  */
 export type ClickTarget =
   | { kind: "session"; sessionID: string }
   | { kind: "shell"; sessionID: string; shellID: string }
+
+/**
+ * What a click on a nested line does (h #g333): open what its work is, as
+ * `clickTarget` decides, or unfold or fold the list of the row it is under,
+ * which is the TUI's own state and opens nothing.
+ */
+export type LineClick = ClickTarget | { kind: "expand"; rowID: string } | { kind: "fold"; rowID: string }
+
+/**
+ * The click of a nested line under `row`, for the session the sidebar is
+ * drawn for. A shell or subagent line opens what `clickTarget` names; `▾ +N
+ * more` unfolds the row's list and `▴ show less` folds it; the line an
+ * expanded list ends on past its ceiling opens the row's own session.
+ */
+export function nestedLineClick(line: NestedLine, row: SubagentRow, viewedID?: string): LineClick | undefined {
+  if (line.row) return clickTarget(line.row, viewedID)
+  const rowID = row.sessionID
+  if (!rowID) return undefined
+  if (line.action === "expand") return { kind: "expand", rowID }
+  if (line.action === "fold") return { kind: "fold", rowID }
+  if (line.action === "open") return { kind: "session", sessionID: rowID }
+  return undefined
+}
 
 /**
  * The click target of a row or a nested line's row, for the session the
@@ -892,7 +952,10 @@ export function createShellMemory(): ShellMemory {
  * through `cost` are the progress line's and the spend (`src/progress-line.ts`,
  * h #g246), `bar-likely` and `bar-band` the estimate's band on the bar
  * (h #g251); `tier`, `reset` and `ok` are the `Accounts` line's plan tier,
- * reset time and under-threshold level (`src/account-sidebar.ts`, h #g248).
+ * reset time and under-threshold level (`src/account-sidebar.ts`, h #g248);
+ * `toggle` is what a nested control line does when clicked, the `▾` and `▴`
+ * that unfold and fold a row's list and the `open session` past its ceiling
+ * (h #g333).
  */
 export interface Segment {
   text: string
@@ -918,6 +981,7 @@ export interface Segment {
     | "tier"
     | "reset"
     | "ok"
+    | "toggle"
 }
 
 /**
@@ -999,28 +1063,60 @@ export function layoutRow(
   return { first, second }
 }
 
+/** The glyph on the line that unfolds a row's list, and on the one that folds it (h #g333). */
+export const EXPAND_GLYPH = "▾"
+export const FOLD_GLYPH = "▴"
+/** The glyph on the line an expanded list ends on past its ceiling, which opens the row's session. */
+export const OPEN_GLYPH = "▸"
+
+export interface NestedLinesOptions {
+  /**
+   * The row's list is unfolded (h #g333): every line up to
+   * `NESTED_LINES_EXPANDED`, then the line that opens the row's session if
+   * any are left, and last the line that folds it back.
+   */
+  expanded?: boolean
+}
+
 /**
  * The lines under a running row (h #g327), its tree walked depth first: each
  * shell or subagent on one line, a subagent's own work under it one level in.
- * At most `NESTED_LINES_KEEP` lines, then one `+N more` for the rest; the tree
- * glyphs are drawn over what is shown, so the last line shown at each level
- * closes it. Lines deeper than `NESTED_INDENT_CAP` are drawn at that depth.
- * Empty for a row with nothing under it, which is every finished row.
+ * Collapsed, at most `NESTED_LINES_KEEP` lines, then one `▾ +N more` that
+ * unfolds the rest. Expanded (h #g333), up to `NESTED_LINES_EXPANDED` lines,
+ * then `▸ +N more · open session` when more are left, then `▴ show less`. The
+ * tree glyphs are drawn over what is shown, so the last line shown at each
+ * level closes it. Past `NESTED_INDENT_CAP` a line's own work is drawn beside
+ * it rather than under it, so the indentation stops there and the rails stay
+ * whole. Empty for a row with nothing under it, which is every finished row.
  */
-export function nestedLines(row: SubagentRow, now: number): NestedLine[] {
+export function nestedLines(row: SubagentRow, now: number, options: NestedLinesOptions = {}): NestedLine[] {
   if (row.state !== "running" || !row.under?.length) return []
-  // Every line with its parent line, -1 for the row itself.
-  const flat: Array<{ row?: SubagentRow; parent: number; more?: number }> = []
-  const walk = (rows: SubagentRow[], parent: number) => {
+  // Every line with the line it is drawn under, -1 for the row itself.
+  type Entry = { row?: SubagentRow; parent: number; more?: number; action?: NestedLineAction }
+  const flat: Entry[] = []
+  const walk = (rows: SubagentRow[], parent: number, depth: number) => {
     for (const child of rows) {
       const index = flat.length
       flat.push({ row: child, parent })
-      if (child.under?.length) walk(child.under, index)
+      if (!child.under?.length) continue
+      // At the cap, its work is drawn right after it at the same level, under the same line.
+      if (depth < NESTED_INDENT_CAP) walk(child.under, index, depth + 1)
+      else walk(child.under, parent, depth)
     }
   }
-  walk(row.under, -1)
-  const shown = flat.length > NESTED_LINES_KEEP ? flat.slice(0, NESTED_LINES_KEEP) : flat
-  if (shown.length < flat.length) shown.push({ parent: -1, more: flat.length - shown.length })
+  walk(row.under, -1, 1)
+  // A prefix of a depth-first walk keeps every shown line's parent shown.
+  let shown: Entry[] = flat
+  if (flat.length > NESTED_LINES_KEEP) {
+    if (!options.expanded) {
+      shown = flat.slice(0, NESTED_LINES_KEEP)
+      shown.push({ parent: -1, more: flat.length - NESTED_LINES_KEEP, action: "expand" })
+    } else {
+      shown = flat.slice(0, NESTED_LINES_EXPANDED)
+      if (shown.length < flat.length) shown.push({ parent: -1, more: flat.length - shown.length, action: "open" })
+      shown.push({ parent: -1, action: "fold" })
+    }
+  }
   const followed = (index: number) =>
     shown.some((line, other) => other > index && line.parent === shown[index].parent)
   return shown.map((line, index) => {
@@ -1028,11 +1124,61 @@ export function nestedLines(row: SubagentRow, now: number): NestedLine[] {
     for (let ancestor = line.parent; ancestor >= 0; ancestor = shown[ancestor].parent) {
       rails.unshift(followed(ancestor) ? "│ " : "  ")
     }
-    const kept = rails.slice(Math.max(0, rails.length - (NESTED_INDENT_CAP - 1)))
-    const lead = `${ROW_INDENT}${kept.join("")}${followed(index) ? "├ " : "└ "}`
-    if (line.more !== undefined) return { lead, more: line.more, tail: "" }
+    const lead = `${ROW_INDENT}${rails.join("")}${followed(index) ? "├ " : "└ "}`
+    if (line.action) {
+      return { lead, action: line.action, ...(line.more !== undefined ? { more: line.more } : {}), tail: "" }
+    }
     return { lead, row: line.row, tail: nestedTail(line.row!, now) }
   })
+}
+
+/**
+ * Which rows the sidebar has unfolded (h #g333), per session it is drawn for:
+ * the state a click on `▾ +N more` sets and `▴ show less` clears. In memory
+ * only. A row is forgotten once it stops running with work under it, so a
+ * row run again later starts folded, and an expansion never reaches the
+ * sidebar of another session.
+ */
+export interface NestedExpansion {
+  /** Whether `rowID` is unfolded in the sidebar drawn for `viewedID`. */
+  expanded(viewedID: string, rowID: string): boolean
+  set(viewedID: string, rowID: string, expanded: boolean): void
+  /**
+   * Forgets every row of `viewedID` that no longer runs with work under it:
+   * finished, folded back to one row, or gone from the list.
+   */
+  prune(viewedID: string, rows: readonly SubagentRow[]): void
+}
+
+export function createNestedExpansion(cap: number = NESTED_EXPANSION_CAP): NestedExpansion {
+  // Oldest first, so the cap drops the row expanded longest ago.
+  const entries = new Map<string, { viewedID: string; rowID: string }>()
+  const key = (viewedID: string, rowID: string) => `${viewedID}\u0000${rowID}`
+  return {
+    expanded(viewedID, rowID) {
+      return entries.has(key(viewedID, rowID))
+    },
+    set(viewedID, rowID, expanded) {
+      const id = key(viewedID, rowID)
+      entries.delete(id)
+      if (!expanded) return
+      entries.set(id, { viewedID, rowID })
+      while (entries.size > Math.max(0, cap)) {
+        const oldest = entries.keys().next().value
+        if (oldest === undefined) break
+        entries.delete(oldest)
+      }
+    },
+    prune(viewedID, rows) {
+      const live = new Set<string>()
+      for (const row of rows) {
+        if (row.sessionID && row.state === "running" && row.under?.length) live.add(row.sessionID)
+      }
+      for (const [id, entry] of entries) {
+        if (entry.viewedID === viewedID && !live.has(entry.rowID)) entries.delete(id)
+      }
+    },
+  }
 }
 
 /** A shell's own label (`12m03s`, `exit 0 · 40s`); a subagent's time running, or the time it ran. */
@@ -1050,10 +1196,18 @@ function nestedTail(row: SubagentRow, now: number): string {
  * The tree lead and the tail are muted, the glyph and the name keep their
  * row's colours, and the description takes what is left. A finished line is
  * muted throughout apart from its glyph, as a finished row is.
+ *
+ * A control line (h #g333) puts its glyph where a line's glyph goes, in the
+ * `toggle` role, and its words muted, apart from `open session`, which is
+ * what that line does:
+ *
+ *      └ ▾ +4 more
+ *      ├ ▸ +12 more · open session
+ *      └ ▴ show less
  */
 export function layoutNestedLine(line: NestedLine, width: number = SIDEBAR_ROW_WIDTH, frame = 0): Segment[] {
   const lead: Segment = { text: line.lead, role: "muted" }
-  if (!line.row) return [lead, { text: truncate(`+${line.more ?? 0} more`, width - Array.from(line.lead).length), role: "muted" }]
+  if (!line.row) return layoutControlLine(line, lead, width)
   const row = line.row
   const finished = row.state !== "running"
   const glyph =
@@ -1079,6 +1233,37 @@ export function layoutNestedLine(line: NestedLine, width: number = SIDEBAR_ROW_W
   if (tail) {
     segments.push({ text: " ".repeat(Math.max(1, width - used - Array.from(tail).length)), role: "muted" })
     segments.push({ text: tail, role: "muted" })
+  }
+  return segments
+}
+
+/** `▾ +4 more`, `▸ +12 more · open session` and `▴ show less`, cut to what the row has left. */
+function layoutControlLine(line: NestedLine, lead: Segment, width: number): Segment[] {
+  let room = width - Array.from(lead.text).length
+  const segments: Segment[] = [lead]
+  const add = (text: string, role: Segment["role"]) => {
+    if (room <= 0) return
+    // Whole when it fits: `truncate` folds and trims spaces, which a separator is.
+    const cut = Array.from(text).length <= room ? text : truncate(text, room)
+    if (!cut) return
+    segments.push({ text: cut, role })
+    room -= Array.from(cut).length
+  }
+  const more = `+${line.more ?? 0} more`
+  if (line.action === "fold") {
+    add(FOLD_GLYPH, "toggle")
+    add(" ", "muted")
+    add("show less", "muted")
+  } else if (line.action === "open") {
+    add(OPEN_GLYPH, "toggle")
+    add(" ", "muted")
+    add(more, "muted")
+    add(" · ", "muted")
+    add("open session", "toggle")
+  } else {
+    add(EXPAND_GLYPH, "toggle")
+    add(" ", "muted")
+    add(more, "muted")
   }
   return segments
 }

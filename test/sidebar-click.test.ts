@@ -24,8 +24,10 @@ import {
   type ShellViewHost,
 } from "../src/sidebar-click.js"
 import {
+  NESTED_LINES_EXPANDED,
   clickTarget,
   deriveSubagentRows,
+  nestedLineClick,
   nestedLines,
   shellTabIndex,
   type ChildRunState,
@@ -158,13 +160,64 @@ test("an ended shell has left opencode's store: its own session opens, or nothin
   assert.equal(clickTarget(own, ROOT), undefined)
 })
 
-test("a dispatch with no session yet and the `+N more` line open nothing", () => {
+test("a dispatch with no session yet opens nothing", () => {
   const [pending] = deriveSubagentRows(
     sidebar({ parts: [{ status: "running", input: { agent: "general", description: "Not yet", prompt: "x" }, start: NOW }] }),
   )
   assert.equal(pending.sessionID, undefined)
   assert.equal(clickTarget(pending, ROOT), undefined)
   assert.equal(clickTarget(undefined, ROOT), undefined)
+})
+
+/** `nester` with five background shells of its own: three lines, then `▾ +2 more` (h #g333). */
+function busyNester(count = 5): SubagentRow {
+  const shells = Array.from({ length: count }, (_, index) =>
+    running(`sh_n${index}`, `sleep ${600 + index}`, NOW - (count - index) * 1000),
+  )
+  const [row] = deriveSubagentRows(
+    sidebar({
+      children: [child(NESTER, "Nested parent", NOW - 60_000, "nester")],
+      parts: [part(NESTER, "Nested parent", NOW - 60_000, "nester")],
+      below: { [NESTER]: level({ shells }) },
+    }),
+  )
+  return row
+}
+
+test("a click on `▾ +N more` unfolds the row it is under, and `▴ show less` folds it", () => {
+  const row = busyNester()
+  const collapsed = nestedLines(row, NOW)
+  const more = collapsed.at(-1)!
+  assert.equal(more.action, "expand")
+  assert.deepEqual(nestedLineClick(more, row, ROOT), { kind: "expand", rowID: NESTER })
+  const expanded = nestedLines(row, NOW, { expanded: true })
+  const fold = expanded.at(-1)!
+  assert.equal(fold.action, "fold")
+  assert.deepEqual(nestedLineClick(fold, row, ROOT), { kind: "fold", rowID: NESTER })
+  // Every work line still opens what it is, collapsed or expanded.
+  for (const line of [...collapsed, ...expanded].filter((entry) => entry.row)) {
+    assert.deepEqual(nestedLineClick(line, row, ROOT), clickTarget(line.row, ROOT))
+    assert.deepEqual(nestedLineClick(line, row, ROOT), { kind: "shell", sessionID: NESTER, shellID: line.row!.shellID! })
+  }
+})
+
+test("past the expanded ceiling the line that says how many are left opens the row's session", () => {
+  const row = busyNester(NESTED_LINES_EXPANDED + 4)
+  const lines = nestedLines(row, NOW, { expanded: true })
+  const open = lines.find((line) => line.action === "open")!
+  assert.equal(open.more, 4)
+  assert.deepEqual(nestedLineClick(open, row, ROOT), { kind: "session", sessionID: NESTER })
+  // The fold line is still there, last.
+  assert.deepEqual(nestedLineClick(lines.at(-1)!, row, ROOT), { kind: "fold", rowID: NESTER })
+})
+
+test("a control line under a row with no session does nothing, and the toggle is for the row, not the session drawn for", () => {
+  const row = busyNester()
+  const more = nestedLines(row, NOW).at(-1)!
+  assert.equal(nestedLineClick(more, { ...row, sessionID: undefined }, ROOT), undefined)
+  // The same row seen from a sidebar drawn for another session toggles the same row id;
+  // the expansion memory keys it by the session drawn for (test/sidebar-nested.test.ts).
+  assert.deepEqual(nestedLineClick(more, row, GENERAL), { kind: "expand", rowID: NESTER })
 })
 
 test("the tab index counts only that session's running shells, in store order", () => {

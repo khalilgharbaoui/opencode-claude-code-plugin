@@ -14629,3 +14629,106 @@ Shipped as v0.80.1 on 2026-11-30 (PR #204), a patch release: CI green on Linux a
 the merge commit `0a6861a` before the tag and on the release commit `f6ac769`, the publish confirmed by the
 `Publish package` step's tail and the version document's shasum (`a05c2180`), with a GitHub Release. The
 image-placeholder follow-up was deferred by the maintainer ("Later (Recommended)").
+
+## `+N more` unfolds in place, and opencode 2.4's session tabs (2026-11-30)
+
+h #g333. Left over from h #g328 in `TODO.md` (2026-11-28): "Still unmeasured from that run: opencode 2.4's
+session tabs (`tabs.mode`, default `auto`), and whether a click on `+N more` should open the row's subagent."
+The maintainer, on both: "yes do them most recommended with the most awesome and very very good UX/TUI developer
+experiance i think". One lane, one PR.
+
+### `▾ +N more` unfolds the row
+
+**Decided, not opened.** A click on the row already opens its subagent, so the line that stands for the rest
+now shows the rest: ` └ ▾ +4 more` unfolds that row's list in place and ` └ ▴ show less`, its new last line,
+folds it. Expanded, a row lists up to `NESTED_LINES_EXPANDED` (20) lines; past that the list ends on
+` ├ ▸ +N more · open session`, which opens the row's session (whose own Shell and Subagents tabs list all of
+it), with the fold line still last, so one runaway row cannot take the sidebar over. The glyphs (`▾` `▴` `▸`,
+all East Asian Width N, one cell everywhere) and the words `open session` take a new `toggle` role, mapped to
+the spinner's accent; the rest of a control line stays muted, like the old `+N more`.
+
+**The state** is the TUI's, in memory (`createNestedExpansion`): keyed by (session the sidebar is drawn for,
+the row's session id), bounded at `NESTED_EXPANSION_CAP` (64, oldest expansion dropped), and pruned on every
+derive of that session's view: a row that is not running with work under it (finished, folded back to one row,
+or gone from the list) is forgotten, so it starts folded if it runs again, and an expansion never shows in
+another session's sidebar. Only a top-level row owns nested lines (`nestedLines` flattens the whole tree under
+it), so `+N more` never appears below depth 1 and a nested subagent needs no state of its own. With nothing
+hidden an expanded row draws exactly as a collapsed one (no fold line for nothing folded).
+
+**The redraw** is immediate: a click sets the state on a microtask (it replaces the very line that was
+clicked, so it waits for OpenTUI's handler to return) and bumps a signal `deriveView` reads. The control lines
+are clickable, so they take h #g329's hover highlight; the Accounts lines still take none.
+
+**The indent cap had to change, because expanding is the first thing that reaches it.** Three collapsed lines
+reach level three at most, so `NESTED_INDENT_CAP` had never been hit. Its old rule kept the LAST two rails of a
+deeper line, which drops the outermost: on a depth-4 line the row's own `│` (the rail down to its later
+siblings and the fold line) went missing, a visible break. Now the walk re-parents at the cap: a line at level
+three draws its own work beside it, right after it and under the same line, so the indentation stops at three
+and every rail joins what it shows:
+
+```
+ ├ ⠋ a Level one
+ │ └ ⠋ b Level 2
+ │   ├ ⠋ b Level 3
+ │   ├ ⠋ b Level 4
+ │   ├ ⠋ b Level 5
+ │   └ ⠋ shell sleep 5
+ ├ ⠋ shell sleep 90
+ └ ▴ show less
+```
+
+opencode 1.x passes no nested input, so it draws none of this; `nestedLines` returns nothing there exactly as
+before.
+
+### opencode 2.4.3's session tabs need nothing
+
+Read out of the 2.4.3 binary (`~/.opencode/bin/opencode`):
+
+- **When tabs are on** (`Uq`): `tabs.mode` is `on`, `off` or `auto` (the default; the settings dialog lists
+  them under Tabs, beside `scope` `cwd`/`global`, `layout` `horizontal`/`vertical` and `indicators`), stored in
+  the CLI config `cli.json`. `on` is on, `off` is off, and `auto` is on unless `HERDR_ENV` is `"1"` or
+  `HC_TERMINAL_ID` is set. The bar is drawn while tabs are enabled, at least one tab is open and the page is not
+  a plugin route; `vertical` is used only when the terminal is at least 64 columns wider than the tab column.
+- **What a tab is** (`SessionTabs`): every tab entry is keyed by `session.root(id)`, and the effect that adds a
+  tab on navigation adds the ROOT of the session on screen. So a subagent at any depth never gets a tab: opening
+  it replaces the view inside its root's tab. `select`, `cycle` and `selectIndex` navigate to the tab's root.
+  opencode's own subagent picker (`composer.subagent.select`) does a plain `navigate({type: "session"})`, which
+  is exactly what the sidebar does. Plugins are handed a `ui.tabs` API (`enabled`, `list`, `open`, `focus`,
+  `move`, `close`); nothing here needs it.
+- **Where the sidebar is drawn**: the session view's `sidebar` visibility returns false for any session with a
+  `parentID`, and `auto` otherwise needs more than 120 columns besides a vertical tab column. So on 2.4.3 the
+  plugin's sidebar is only ever drawn for a root, every row and line it shows is a descendant, and every click
+  lands in the tab on screen: "the target already open in another tab" cannot happen.
+- **Why h #g328 saw no tabs**: its scratch TUI was started from a shell in a tmux server spawned from a herdr
+  pane, which carries `HERDR_ENV=1`, so `auto` meant off. The maintainer's own `cli.json` has `mode: auto`, so
+  inside herdr their tabs are off and in any other terminal they are on.
+
+**Live, opencode 2.4.3 + Claude Code 2.1.332 + Haiku 5.5**, by h #g328's method with one change: the scratch
+`--standalone` TUI (tmux socket of its own, 210x60, every XDG dir and `TMPDIR` under a scratch dir, the plugin
+from the worktree's `dist`, both CLI probes off, a `mode: all` `nester` agent, `experimental.subagent_depth: 2`)
+was launched under `env -i` (keeping `USER` and `LOGNAME`), so `auto` gave tabs. Real SGR clicks and motion.
+
+- `nester` with five background shells and a `general` child with one: collapsed ` └ ▾ +4 more`; hovering it
+  drew the line at rgb(32,32,32) on the rgb(20,20,20) panel with `▾` in the accent (147,162,183); a click
+  expanded it within 250 ms to the seven lines, rails intact (`general`'s shell one level in), and ` └ ▴ show
+  less`; it stayed expanded across the clock's ticks; the fold line hovered and folded the same way.
+- Tabs on: a click on the top-level `nester` row, on the nested `general` line, and opencode's own picker each
+  replaced the view inside the root's tab (the bar kept its tabs); a second root session opened a second tab;
+  `ctrl+x 2` and `ctrl+x 1` switched the sidebar between that session's own shell row and the first root's rows,
+  and the first root's expansion survived the round trip. The Shell-tab walk: with `nester`'s Shell tab left on
+  its third row, then (after the root got two running shells of its own) with the root's left on its second row
+  and a tab round trip between, clicks on `nester-1`, `nester-2` and the root's own `top-2` each opened that
+  shell's output.
+- The ceiling: a `nester` with 23 background shells (in the second tab) drew ` └ ▾ +20 more`; expanded, twenty
+  lines, ` ├ ▸ +3 more · open session` (the `▸` and `open session` in the accent, hover lit) and ` └ ▴ show less`;
+  a click on the ceiling line opened that subagent inside its tab.
+- `tabs.mode` both ways, at the home screen with two tabs persisted: `auto` under `HERDR_ENV=1` drew no bar,
+  `auto` with a clean environment drew it, `on` under `HERDR_ENV=1` drew it, `off` drew none. With `off`, a
+  fresh `nester` (four shells) unfolded, folded and opened `off-2`'s output on click; with `on` and
+  `layout: vertical` the tab column took the left edge and the sidebar kept its width and place.
+
+Not run live: a row forgetting its expansion when it finishes (the shells ran for 15 minutes; unit-tested), a
+light theme, opencode 2.2.6 to 2.3 (whose sidebar rule for subagent sessions was not read). The harness is saved
+in the toolbox as `oc2-tui-probe.sh` (`env -i`, cell-accurate `cap` and `find`, `colors` for a hover, `typefile`
+for a long prompt). Gate: typecheck, the full suite (2,480 passing), build, and `dist/tui.js` free of the logger's
+marker. PR #205, not yet merged or released.

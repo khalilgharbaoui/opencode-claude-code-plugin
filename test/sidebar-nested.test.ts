@@ -16,13 +16,16 @@ import { test } from "node:test"
 import {
   FINISHED_KEEP,
   FINISHED_TTL_MS,
+  NESTED_EXPANSION_CAP,
   NESTED_FINISHED_TTL_MS,
   NESTED_INDENT_CAP,
+  NESTED_LINES_EXPANDED,
   NESTED_LINES_KEEP,
   SIDEBAR_ROW_WIDTH,
   STARTING_GRACE_MS,
   childrenFromJobs,
   completionsIn,
+  createNestedExpansion,
   createShellMemory,
   deriveSubagentRows,
   layoutNestedLine,
@@ -354,7 +357,51 @@ test("the tree is drawn with rails, running first, and a deep tree is set in no 
   assert.equal(lines[3].more, 4, "d4, d5, d5's shell and CHILD's own shell are folded")
   for (const line of lines) assert.ok(Array.from(line.lead).length <= 1 + 2 * NESTED_INDENT_CAP, line.lead)
   for (const text of shown(row)) assert.ok(Array.from(text).length <= SIDEBAR_ROW_WIDTH, text)
-  assert.equal(shown(row)[3], " └ +4 more")
+  assert.equal(shown(row)[3], " └ ▾ +4 more")
+})
+
+test("expanded, the same deep tree draws every line, set in no further than the cap, with whole rails", () => {
+  const ids = ["ses_d1", "ses_d2", "ses_d3", "ses_d4", "ses_d5"]
+  const below: Record<string, NestedSessionInput> = {}
+  below[CHILD] = level({
+    children: [child(ids[0], "Level one", NOW - 50_000, "a")],
+    shells: [runningShell("sh_top", "sleep 90", NOW - 40_000)],
+  })
+  ids.forEach((id, index) => {
+    below[id] = level({
+      children: index + 1 < ids.length ? [child(ids[index + 1], `Level ${index + 2}`, NOW - 30_000 + index, "b")] : [],
+      shells: index + 1 === ids.length ? [runningShell("sh_deep", "sleep 5", NOW - 1000)] : [],
+    })
+  })
+  const [row] = deriveSubagentRows(
+    sidebar({
+      children: [child(CHILD, "Render the promo", NOW - 60_000)],
+      parts: [part(CHILD, "Render the promo", NOW - 60_000)],
+      statuses: Object.fromEntries(ids.map((id) => [id, "busy" as ChildRunState])),
+      below,
+    }),
+  )
+  const lines = nestedLines(row, NOW, { expanded: true })
+  // Past level three a line's own work is drawn beside it: d4, d5 and d5's
+  // shell sit under d2 with d3, and the rail from the row runs past all of
+  // them down to CHILD's own shell and the line that folds the list.
+  assert.deepEqual(
+    lines.map((line) => [line.lead, line.row?.sessionID ?? line.row?.shellID ?? line.action]),
+    [
+      [" ├ ", "ses_d1"],
+      [" │ └ ", "ses_d2"],
+      [" │   ├ ", "ses_d3"],
+      [" │   ├ ", "ses_d4"],
+      [" │   ├ ", "ses_d5"],
+      [" │   └ ", "sh_deep"],
+      [" ├ ", "sh_top"],
+      [" └ ", "fold"],
+    ],
+  )
+  for (const line of lines) assert.ok(Array.from(line.lead).length <= 1 + 2 * NESTED_INDENT_CAP, line.lead)
+  const texts = lines.map((line) => layoutNestedLine(line).map((segment) => segment.text).join(""))
+  for (const text of texts) assert.ok(Array.from(text).length <= SIDEBAR_ROW_WIDTH, text)
+  assert.equal(texts.at(-1), " └ ▴ show less")
 })
 
 test("a deep chain shows its first three levels and folds the rest, so no line is set in past the cap", () => {
@@ -422,8 +469,11 @@ test("at most three nested lines, then one +N more line that closes the tree", (
   // Oldest running first.
   assert.deepEqual(lines.slice(0, 3).map((line) => line.row?.description), ["render part 5", "render part 4", "render part 3"])
   assert.equal(lines[3].more, 2)
+  assert.equal(lines[3].action, "expand")
   assert.deepEqual(layoutNestedLine(lines[3]), [
     { text: " └ ", role: "muted" },
+    { text: "▾", role: "toggle" },
+    { text: " ", role: "muted" },
     { text: "+2 more", role: "muted" },
   ])
   // Four lines fit without a +N line only up to the cap itself.
@@ -436,6 +486,142 @@ test("at most three nested lines, then one +N more line that closes the tree", (
   )
   assert.equal(nestedLines(three, NOW).length, 3)
   assert.equal(nestedLines(three, NOW).at(-1)?.lead, " └ ")
+})
+
+// --- h #g333: a click on `+N more` unfolds the list in place -----------------
+
+/** A running subagent with `count` background shells, the oldest first. */
+function rowWithShells(count: number): SubagentRow {
+  const shells = Array.from({ length: count }, (_, index) =>
+    runningShell(`sh_${index + 1}`, `render part ${index + 1}`, NOW - (count - index) * 60_000),
+  )
+  const [row] = deriveSubagentRows(
+    sidebar({
+      children: [child(CHILD, "Render the promo", NOW - 3 * 3_600_000)],
+      parts: [part(CHILD, "Render the promo", NOW - 3 * 3_600_000)],
+      below: { [CHILD]: level({ shells }) },
+    }),
+  )
+  return row
+}
+
+const texts = (lines: ReturnType<typeof nestedLines>) =>
+  lines.map((line) => layoutNestedLine(line).map((segment) => segment.text).join(""))
+
+test("expanded, a row lists every line and ends on one that folds it back", () => {
+  const row = rowWithShells(6)
+  const lines = nestedLines(row, NOW, { expanded: true })
+  assert.equal(lines.length, 7)
+  assert.deepEqual(
+    lines.slice(0, 6).map((line) => line.row?.description),
+    [1, 2, 3, 4, 5, 6].map((n) => `render part ${n}`),
+  )
+  assert.deepEqual(lines.map((line) => line.lead), [" ├ ", " ├ ", " ├ ", " ├ ", " ├ ", " ├ ", " └ "])
+  const fold = lines.at(-1)!
+  assert.equal(fold.action, "fold")
+  assert.equal(fold.row, undefined)
+  assert.deepEqual(layoutNestedLine(fold), [
+    { text: " └ ", role: "muted" },
+    { text: "▴", role: "toggle" },
+    { text: " ", role: "muted" },
+    { text: "show less", role: "muted" },
+  ])
+  // Folded again, the same row keeps its count.
+  const collapsed = nestedLines(row, NOW, { expanded: false })
+  assert.deepEqual(texts(collapsed).at(-1), " └ ▾ +3 more")
+  assert.deepEqual(nestedLines(row, NOW), collapsed)
+})
+
+test("expanded past its ceiling, the list ends on a line that opens the row's session, and the fold line stays", () => {
+  const row = rowWithShells(NESTED_LINES_EXPANDED + 7)
+  const lines = nestedLines(row, NOW, { expanded: true })
+  assert.equal(lines.length, NESTED_LINES_EXPANDED + 2)
+  assert.ok(lines.slice(0, NESTED_LINES_EXPANDED).every((line) => line.row?.kind === "shell"))
+  const [open, fold] = lines.slice(-2)
+  assert.equal(open.action, "open")
+  assert.equal(open.more, 7)
+  assert.equal(open.lead, " ├ ")
+  assert.equal(fold.action, "fold")
+  assert.equal(fold.lead, " └ ")
+  assert.deepEqual(layoutNestedLine(open), [
+    { text: " ├ ", role: "muted" },
+    { text: "▸", role: "toggle" },
+    { text: " ", role: "muted" },
+    { text: "+7 more", role: "muted" },
+    { text: " · ", role: "muted" },
+    { text: "open session", role: "toggle" },
+  ])
+  for (const text of texts(lines)) assert.ok(Array.from(text).length <= SIDEBAR_ROW_WIDTH, text)
+  // Exactly at the ceiling nothing is left over: no line to open the session.
+  const full = nestedLines(rowWithShells(NESTED_LINES_EXPANDED), NOW, { expanded: true })
+  assert.equal(full.length, NESTED_LINES_EXPANDED + 1)
+  assert.equal(full.some((line) => line.action === "open"), false)
+})
+
+test("expanded with nothing hidden, a row draws as it would collapsed: no line folds what is not folded", () => {
+  const row = rowWithShells(NESTED_LINES_KEEP)
+  assert.deepEqual(nestedLines(row, NOW, { expanded: true }), nestedLines(row, NOW))
+  assert.equal(nestedLines(row, NOW, { expanded: true }).some((line) => line.action), false)
+})
+
+test("a control line is cut to the row, and a narrow one never overruns it", () => {
+  const row = rowWithShells(NESTED_LINES_EXPANDED + 120)
+  for (const width of [SIDEBAR_ROW_WIDTH, 20, 8]) {
+    for (const line of nestedLines(row, NOW, { expanded: true }).slice(-2)) {
+      const cells = layoutNestedLine(line, width).reduce((sum, segment) => sum + Array.from(segment.text).length, 0)
+      assert.ok(cells <= width, `${width}: ${layoutNestedLine(line, width).map((s) => s.text).join("")}`)
+    }
+  }
+})
+
+test("the expansion is per session drawn for and per row, forgotten once the row stops running with work under it", () => {
+  const expansion = createNestedExpansion()
+  const running = rowWithShells(5)
+  assert.equal(expansion.expanded(PARENT, CHILD), false)
+  expansion.set(PARENT, CHILD, true)
+  assert.equal(expansion.expanded(PARENT, CHILD), true)
+  // Another session's sidebar never sees it, even for the same row id.
+  assert.equal(expansion.expanded(GRANDCHILD, CHILD), false)
+  // Still running with work under it: kept.
+  expansion.prune(PARENT, [running])
+  assert.equal(expansion.expanded(PARENT, CHILD), true)
+  // Pruning another session's sidebar leaves this one alone.
+  expansion.prune(GRANDCHILD, [])
+  assert.equal(expansion.expanded(PARENT, CHILD), true)
+  // Folded by hand.
+  expansion.set(PARENT, CHILD, false)
+  assert.equal(expansion.expanded(PARENT, CHILD), false)
+  // Finished, which folds the row back to one row: forgotten, so it starts folded if it runs again.
+  expansion.set(PARENT, CHILD, true)
+  const finished: SubagentRow = { ...running, state: "done", under: undefined }
+  expansion.prune(PARENT, [finished])
+  assert.equal(expansion.expanded(PARENT, CHILD), false)
+  // Running with nothing under it any more: forgotten too.
+  expansion.set(PARENT, CHILD, true)
+  expansion.prune(PARENT, [{ ...running, under: undefined }])
+  assert.equal(expansion.expanded(PARENT, CHILD), false)
+  // Gone from the list: forgotten.
+  expansion.set(PARENT, CHILD, true)
+  expansion.prune(PARENT, [])
+  assert.equal(expansion.expanded(PARENT, CHILD), false)
+})
+
+test("the expansion memory is bounded, dropping the row expanded longest ago", () => {
+  const expansion = createNestedExpansion()
+  for (let index = 0; index < NESTED_EXPANSION_CAP + 5; index++) expansion.set(`ses_view${index}`, CHILD, true)
+  assert.equal(expansion.expanded("ses_view0", CHILD), false)
+  assert.equal(expansion.expanded("ses_view4", CHILD), false)
+  assert.equal(expansion.expanded("ses_view5", CHILD), true)
+  assert.equal(expansion.expanded(`ses_view${NESTED_EXPANSION_CAP + 4}`, CHILD), true)
+  // Expanding again refreshes a row's place.
+  const small = createNestedExpansion(2)
+  small.set(PARENT, "ses_a", true)
+  small.set(PARENT, "ses_b", true)
+  small.set(PARENT, "ses_a", true)
+  small.set(PARENT, "ses_c", true)
+  assert.equal(small.expanded(PARENT, "ses_a"), true)
+  assert.equal(small.expanded(PARENT, "ses_b"), false)
+  assert.equal(small.expanded(PARENT, "ses_c"), true)
 })
 
 test("a row running only for the work under it never counts toward the finished cap", () => {

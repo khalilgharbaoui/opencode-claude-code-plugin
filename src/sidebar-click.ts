@@ -29,6 +29,11 @@
  *   - Opening a session syncs it and redraws the session view, and the panel's
  *     commands exist only once it is drawn, so each step waits until the
  *     command it runs is reachable, for at most `SHELL_VIEW_WAIT_MS`.
+ *   - opencode 2.4's session tabs change none of it (2.4.3, h #g333): a tab is
+ *     keyed by its root session, a subagent opens inside its root's tab, and
+ *     the sidebar is drawn only on a root, so the session the walk runs on and
+ *     the target are always in the tab on screen. Measured with tabs on, after
+ *     a tab round trip, with both sessions' Shell tabs left off their top row.
  *
  * Pure apart from the host it is handed, and it never throws: a step the host
  * refuses leaves the screen where the last step put it (the session, or its
