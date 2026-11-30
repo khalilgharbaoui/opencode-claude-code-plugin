@@ -100,7 +100,7 @@
   screens read unchanged in the binary) and fixtures under `test/fixtures/interactive/2.1.332/`. Check then what
   "pasted text marked for Claude as pasted" (2.1.328, feature flags off) does to the message the transport pastes,
   which calls in bypass mode now raise a dialog (2.1.326), and the Fable usage-credits menu (2.1.323).
-- 2026-11-30, from h #g332 (opencode 2.4.3 and 1.19.6): opencode bounds the images a request carries. Past
+- 2026-11-30, from h #g332 (opencode 2.4.3 and 1.19.6): deferred by the maintainer, 2026-11-30, verbatim: "Later (Recommended)", to be fixed after a live measurement.opencode bounds the images a request carries. Past
   25 MiB of inline images the oldest are replaced with one text part ("[This image was removed to reduce the
   request size ...]") until the rest fit 15 MiB; opencode 2 since 2026-07-31 (#39929, cut made stable in #56983),
   opencode 1 from 1.19.6. That rewrites a message already in the history, and the plugin's message digest holds an
@@ -292,7 +292,7 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## Done
 
-- 2026-11-30: **done** (fix, PR [#204](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/204), h #g332): opencode 2.4.3 and 1.19.6 checked. Maintainer, verbatim:
+- 2026-11-30: **done** (v0.80.1, PR [#204](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/204), h #g332): opencode 2.4.3 and 1.19.6 checked. Maintainer, verbatim:
   "Check now (Recommended)". 1.19.6's plugin API is identical to 1.19.5's; 2.4.3 read as source by tag (Aikido
   blocks the fresh tarballs) and in the binary. One break, fixed: from 2.4.3 an agent file's `name:` is the agent's
   id, and the plugin keyed agents by file name only, so such an agent's `forceModel` and other keys were ignored

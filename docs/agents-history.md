@@ -14624,3 +14624,8 @@ ended on the plugin's not-logged-in note. Earlier probes inherited the operator'
 Not run on 2.4.3: the interactive transport, the account and dispatch forms, `/btw`, the doctor, compaction.
 1.19.6 is not installed here, so it was diffed only. Gate: typecheck, the full suite (2,470 passing) and the
 build. PR #204, not yet merged or released.
+
+Shipped as v0.80.1 on 2026-11-30 (PR #204), a patch release: CI green on Linux and Windows on the PR head, on
+the merge commit `0a6861a` before the tag and on the release commit `f6ac769`, the publish confirmed by the
+`Publish package` step's tail and the version document's shasum (`a05c2180`), with a GitHub Release. The
+image-placeholder follow-up was deferred by the maintainer ("Later (Recommended)").
