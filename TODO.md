@@ -250,7 +250,14 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-Nothing in progress.
+- 2026-11-30: read Claude Code 2.1.323 to 2.1.332 for plugin impact (a lane, on the appical login). The
+  maintainer picked "Read Claude Code 2.1.323-2.1.332" together with the weekly report. Read-only: a ranked
+  report of what touches the plugin, then a history entry and any follow-ups.
+- 2026-11-30: a weekly upkeep report. Maintainer, verbatim: "Weekly upkeep report (Recommended)". A local
+  script on a Monday-morning LaunchAgent, no model calls, writing one vault note and notifying only when
+  something is new: forks pushed since the last sweep and their new commits, open PRs and issues, new Claude
+  Code releases and the CHANGELOG lines that touch the plugin, Anthropic's models and deprecation pages
+  against `src/models.ts`, and new opencode releases.
 
 ## Done
 
