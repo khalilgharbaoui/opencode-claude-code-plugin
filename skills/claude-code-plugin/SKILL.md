@@ -1249,13 +1249,19 @@ background shells or its own subagents run, even after the subagent itself went 
 case that used to show no row at all while a director's renders ran), and that work is
 listed under the row as a tree: one line each (` ├ ⠋ shell ffmpeg … 12m03s bg`,
 ` └ ⠋ writer Write the … 2m10s bg`), a subagent's own work one level further in, a
-finished line kept for a minute while the row still runs, at most three lines then
-` └ +N more`, two cells per level and at most three levels. A finished row folds back to
+finished line kept for a minute while the row still runs, three lines then
+` └ ▾ +N more`, two cells per level and at most three levels. A click on `▾ +N more`
+lists everything under that row in place (up to twenty lines, then
+` ├ ▸ +N more · open session`, which opens the subagent) and ` └ ▴ show less` folds it
+back; the choice is per viewed session, in memory, and dropped once the row stops running
+with work under it. A finished row folds back to
 its single row; a row running only for its work has no progress line and never counts
 toward the three finished rows. A click on a nested line shows what it is doing: a nested
 subagent opens its session; a nested running shell opens the subagent that started it on
-its Shell tab with that shell's output view on top (opencode 2.4; measured on 2.4.2); an
-ended nested shell opens that subagent; `+N more` opens nothing.
+its Shell tab with that shell's output view on top (opencode 2.4; measured on 2.4.2 and
+2.4.3); an ended nested shell opens that subagent. opencode 2.4's session tabs
+(`tabs.mode`, `auto` is off inside herdr) change nothing: a subagent opens inside its
+top-level session's tab, and 2.4.3 draws the sidebar only on top-level sessions.
 On opencode 2.4.0+ it reads opencode's own running background jobs (`data.job.list`,
 owner `sessionID` on each) for the viewed session and every session below it, in any
 directory; on 2.2.6 to 2.3 each subagent's shells come from its own directory's shell
