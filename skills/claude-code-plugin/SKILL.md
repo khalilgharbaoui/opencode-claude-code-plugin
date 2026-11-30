@@ -721,7 +721,9 @@ opencode's agent config cannot say "inherit the account, change the model", beca
 account is the provider and the model is only a `--model` flag. The plugin closes that gap.
 
 Per agent, in `~/.config/opencode/agents/<name>.md` or `.opencode/agents/<name>.md`
-(`agent/` singular also works), no `model:` key:
+(`agent/` singular also works; subfolders are not read by the plugin). From opencode
+2.4.3 a `name:` in the frontmatter names the agent instead of the file, and the plugin
+applies the file's keys under both names. No `model:` key:
 
 ```yaml
 ---

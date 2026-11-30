@@ -630,14 +630,57 @@ export function parseFallbackModelList(value: unknown): string[] {
 }
 
 /**
+ * Unquoted YAML scalars that do not read as a string. opencode parses agent
+ * frontmatter with gray-matter (js-yaml) and takes `name:` only when its value
+ * is a string, so `name: 7`, `name: true` or `name: 2026-01-01` names nothing.
+ */
+const NON_STRING_YAML_SCALAR =
+  /^(?:true|false|null|~|[-+]?(?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?|[-+]?\.inf|\.nan|0x[0-9a-f]+|0o[0-7]+|\d{4}-\d\d-\d\d(?:[Tt ].*)?)$/i
+
+/**
+ * The `name:` an agent file's frontmatter declares, or undefined when it
+ * declares none (top level only, like `parseAgentFrontmatter`).
+ *
+ * opencode 2.4.3 and later take it as the agent's id: its loader
+ * (`config/plugin/agent.ts`) uses `name` when it is a string and the file's
+ * path otherwise, so `alias-file.md` holding `name: probe-alias` is the agent
+ * `probe-alias` there, and that is the name a turn arrives with (h #g332).
+ * opencode 1 and opencode 2 before 2.4.3 still name it after the file.
+ */
+export function declaredAgentName(text: string): string | undefined {
+  if (!text.startsWith("---")) return undefined
+  const lines = text.split(/\r?\n/)
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i]
+    if (line.trim() === "---") return undefined
+    const match = /^name:[ \t]*(.*)$/.exec(line)
+    if (!match) continue
+    const raw = match[1].trim()
+    const quoted = /^(["']).*\1$/.test(raw)
+    const value = quoted ? raw.slice(1, -1).trim() : raw
+    if (!value || (!quoted && NON_STRING_YAML_SCALAR.test(value))) return undefined
+    return value
+  }
+  return undefined
+}
+
+/**
  * Discover agents from markdown on disk. opencode merges these into its own
  * registry, but whether they reach a plugin's config hook is not documented,
  * so they are read directly rather than assumed.
+ *
+ * A record is keyed by its file's name, and ALSO by the `name:` its
+ * frontmatter declares when that differs (`declaredAgentName`): opencode
+ * 2.4.3 and later name the agent after `name:`, the older hosts after the
+ * file, and keying by both is what lets one registry answer either. A file's
+ * own name is never displaced by another file's `name:`, because opencode 1
+ * never reads `name:` and the file IS the agent there.
  */
 export async function readAgentMarkdownRecords(
   directories: string[],
 ): Promise<Record<string, AgentRecord>> {
   const records: Record<string, AgentRecord> = {}
+  const declaredNames: Array<{ declared: string; file: string }> = []
 
   for (const directory of directories) {
     let entries: string[]
@@ -658,6 +701,8 @@ export async function readAgentMarkdownRecords(
         records[name] = parseAgentFrontmatter(text)
         const prompt = agentMarkdownBody(text)
         if (prompt) records[name].prompt = prompt
+        const declared = declaredAgentName(text)
+        if (declared && declared !== name) declaredNames.push({ declared, file: name })
       } catch (err) {
         log.debug("failed to read agent markdown", {
           file: path.join(directory, entry),
@@ -665,6 +710,10 @@ export async function readAgentMarkdownRecords(
         })
       }
     }
+  }
+
+  for (const { declared, file } of declaredNames) {
+    if (!records[declared]) records[declared] = { ...records[file] }
   }
 
   return records

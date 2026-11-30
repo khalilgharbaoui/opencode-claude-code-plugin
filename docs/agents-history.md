@@ -14480,3 +14480,147 @@ with no warning, the dialogs the interactive transport reads keep their wording,
 is off unless an operator sets `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`, which this machine does not. Two fixes are
 reasons to update: MCP tools with a root `anyOf` reach Claude again with flags off, and long hooks keep the
 watchdog fed. `INTERACTIVE_MEASURED_CLI` stays 2.1.314 until a live run on 2.1.332.
+
+## opencode 2.4.3 and 1.19.6, checked (2026-11-30)
+
+h #g332. The maintainer picked "Check now (Recommended)" on 2026-11-30, for opencode 2.4.3 (which this machine
+already ran; it updated itself on 2026-11-29) and 1.19.6. The plugin was last verified on 2.4.2 (h #g328 to
+h #g330) and 1.19.5 (h #g287). Claude Code here was 2.1.332, updated the same day after the read in h #g331, so the
+live run below is also 2.1.332's first headless run with the plugin.
+
+### How it was read
+
+- `@opencode-ai/plugin` and `@opencode-ai/sdk` 1.19.5 against 1.19.6, by tarball fetched with `curl` from
+  registry.npmjs.org: identical apart from the version fields. The 1.19.6 source (the tags below) changes one file
+  that reaches a provider, `session/message-v2.ts` (item 7), plus two more provider-error patterns.
+- `@opencode/plugin`, `schema`, `core` and `client` 2.4.3: the package documents list no 2.4.3 (`latest` is 2.4.2
+  there), and the tarball URL answers 403 with "Install blocked by Aikido Device Protection. This package was
+  published too recently to be vetted", while the 2.4.3 version document itself answers (Aikido's minimum-age
+  filter, see the release rules). 2.4.1 and 2.4.2 are published and fetchable now, which h #g327 could not say. So
+  2.4.2 -> 2.4.3 was diffed as SOURCE: a blob-less, depth-1 fetch of the tags `v2.4.2`, `v2.4.3`, `v1.19.5` and
+  `v1.19.6` from anomalyco/opencode into a scratch directory, then `git diff` between them, because the GitHub
+  compare API stops at 300 files and 2.4.3 touched 747 under `packages/`. Every verdict about runtime behaviour was
+  then checked in the installed 2.4.3 binary with `rg -a`: `<background-result ${` (1), the dispatch sentence
+  "You will receive a <background-result kind="subagent"> message when it goes idle" (3),
+  `session.execution.started` (10) and `.interrupted` (13), `"session.child.first"` (6), `"composer.shell.select"`
+  (2), and the agent-name expression of item 1.
+
+### What changed, and what it means for the plugin
+
+1. **An agent markdown file's `name:` is the agent's id from 2.4.3** (opencode #67051, "Markdown agent files ... now
+   support an optional `name` frontmatter field to set the agent ID"). `config/plugin/agent.ts` became
+   `typeof markdown.data.name === "string" ? markdown.data.name : <path relative to the agent dir, minus .md>`, and
+   the binary holds the same expression (`let c=typeof r.data.name==="string"?r.data.name:Ch.relative(...)`). In
+   2.4.2 `name` was an unsupported key and the agent was named after its file, as opencode 1 (1.19.6 included)
+   still does. The plugin keyed its agent registry by file name only (`readAgentMarkdownRecords`), so on 2.4.3 an
+   agent whose `name:` differs from its file name arrives with a name the registry does not have, and every plugin
+   key in that file (`forceModel`, `reasoningEffort`, `cacheTtl`, `maxTurns`, `maxBudgetUsd`, `fallbackModels`, and
+   `mode: subagent` for `defaultSubagentModel`) was ignored. Measured live below, then fixed: `declaredAgentName`
+   reads a top-level `name:` where gray-matter (which opencode parses agent files with) would read a string, quoted
+   or an unquoted scalar that is not a number, boolean, null or date, and `readAgentMarkdownRecords` keys the record
+   under that name as well as the file name. A file's own name is never displaced by another file's `name:`,
+   because opencode 1 never reads `name:` and the file IS the agent there. The refresh (h #g313) reads through the
+   same function, so an edit applies under both names, and its NOTICE lists the change once per name.
+
+2. **The report form, the dispatch answer and the run-state events are unchanged.** `session/background-result.ts`,
+   `session/subagent-completion.ts` and the subagent tool's answer are identical; the tool's diff is a refactor
+   (`resolveModelRef` exported for Code Mode). `@opencode/schema`'s `session-event`, `session`, `shell`, `job` and
+   `config/mcp` files are untouched, so the `session.*` events, `Session.Info`, the shell and job shapes and the MCP
+   config the plugin reads are 2.4.2's. The runner and inbox were refactored (`SessionRunner.Position`,
+   `SessionInbox.boundary`) without a change in what a provider is handed.
+
+3. **`session.generate` grew options a plugin can be asked to serve, behind an opt-in flag.** For Code Mode's new
+   `agent()` and `llm()` (`codemode_agents`, opencode #66278): `history: false` sends only `system` and the prompt
+   and skips the session's instructions and messages, `model` serves the request on another model, and `output`
+   offers one `respond` tool with a forced `toolChoice` (falling back to `auto` when a provider refuses that). The
+   request is still `kind: "generate"` with the session's own affinity, so the plugin's `session.generate` branch
+   (h #g299) would answer a history-less `llm()` call as a side question on the conversation's live `claude`: with
+   the context the caller asked to leave out, without the caller's system prompt, and with no way to make the
+   forced tool call. `agent()` with a schema also ends a turn on a `respond` call (`endsTurnTool`), a tool the
+   plugin does not proxy. Off unless the flag is on, and unmeasured. Backlog.
+
+4. **A regenerated title names the current one.** The title prompt now ends `Current title: <title>\nReply with only
+   a different title.` after the `<message>` or `<conversation>` element (opencode #67135). `titleSubject`
+   (h #g296) reads only the element, so the synthetic title is unchanged, which also means a regenerate gives the
+   same synthetic title back; `titleModel` gets the request as written. No change.
+
+5. **Schema and plugin API, all additive.** `@opencode/plugin`: two GUI slots on the side panel's New tab, a `clock`
+   icon, and `experimental.space.*` events kept from plugins' event subscriptions; `SessionDomain` unchanged.
+   `@opencode/schema`: `Model.Compatibility.supportsSystemUpdates` (read by the Anthropic Messages route only; an
+   `aisdk:` provider still gets later system messages as `<system-update>` user messages,
+   `packages/ai/src/protocols/shared.ts` unchanged there, h #g303), `Model.Type` gained `realtime`, `embedding` and
+   `transcription` (an unset type is still chat), `Tool.Context.tool.call` (a tool calling another tool), a default
+   `skill *@sha256:*` ask rule for versioned MCP skills, new flags `codemode_agents` and `browser_stream_tunnel`,
+   and `machine` and `space` schemas. None reaches the plugin.
+
+6. **TUI.** The commands the sidebar's click drives (`session.child.first`, `composer.shell.down`, `.up`,
+   `.select`, h #g328) and the `background.raised.*` tokens (h #g329) are unchanged. The theme gained
+   `text.selection`, `background.selection` and `find`, and a slot placement's path is now validated
+   (`sidebar.content` passes).
+
+7. **opencode 1.19.6 bounds image history, as opencode 2 has since 2026-07-31.** `boundImages` (1.x
+   `session/message-v2.ts`, 2.x `session/model-request.ts`, opencode #39929 and #56983): once the inline images a
+   request carries pass 25 MiB, the oldest are replaced with one text part, "[This image was removed to reduce the
+   request size and is no longer visible. ...]", until the rest fit 15 MiB. That rewrites a message already in the
+   history, and the plugin's message digest includes an image's bytes (on purpose: h #g187's review), so the
+   conversation chain changes under a live session. Checked against the classifier with a scratch script: a served
+   thread whose first image is then replaced reads `rewound` (`sharedMessages: 2, removedMessages: 4,
+   removedUserMessages: 2`), which ends the live `claude`, drops its session and replays the bounded thread, and
+   would again at each later cut; no checkpoint can match, because the digest up to every later anchor changed too.
+   A restart's resume compares the strict chain and is refused the same way. Not fixed here: it predates 2.4.3 on
+   opencode 2, only a session past 25 MiB of inline images meets it, and the fix is a digest change (an image part
+   and that exact placeholder digesting alike in the shape chain, a `DIGEST_VERSION` bump with old records compared
+   as before) the maintainer should decide. Backlog.
+
+8. Also in 1.19.6: `request body too large` and `multimodal data size is too large` now start a compaction and a
+   retry instead of failing the turn. No error text the plugin writes matches either.
+
+Not plugin-facing: opencode's own Claude Agent provider now stops a subagent's process once it goes idle (the
+plugin keeps its children until LRU or `idleProcessTimeoutMs`, h #g62, h #g60), gzip request bodies to opencode's
+own endpoints, MCP client rework (pooling, OAuth scopes), Desktop automations and themes.
+
+### Live, opencode 2.4.3 + Claude Code 2.1.332 + Haiku 5.5
+
+A private `serve` (foreground, never `--service`) under scratch XDG dirs and `TMPDIR`, started with `env -i`, the
+plugin from the worktree's `dist`, debug logging to a scratch dir, both background probes off, the probe agent in
+the project's `.opencode/agents` (the plugin reads the global agent dir from `HOME`, not `XDG_CONFIG_HOME`).
+**`env -i` must pass `USER` and `LOGNAME`**: without them Claude Code could not read its login from the keychain
+(`claude auth status` said `loggedIn: false` under `env -i HOME PATH`, true with the two added), and the first turn
+ended on the plugin's not-logged-in note. Earlier probes inherited the operator's environment and never met it.
+
+- Ready block: plugin 0.80.0, `opencode: 2.4.3`; `background subagent gate {"mode":"always","reports":
+  "background-result","hostVersion":"2.4.3"}`; `task model gate {"supported":true}`.
+- Turn 1, text: `PING-ONE`, with the login note (the default login ends at 15:43 that day, h #g301).
+- Turn 2, a proxied `shell` (`wc -c note.txt`) and Claude's own `read`: answered `43 bytes; codeword: MAPLE-7`,
+  `reusing active process`, one spawn for the session.
+- Turn 3, one `subagent` dispatch of `probe-alias`, an agent from `alias-file.md` holding `name: probe-alias` and
+  `forceModel: claude-haiku-4-5`: the parent got `<background-result kind="subagent" sessionID="ses_..."
+  state="completed" description="Probe alias reply">\nALIAS-OK\n</background-result>` and answered from it. The
+  spawn record shows the child arrived as `probe-alias`, and it spawned `--model claude-haiku-5-5`, the session's
+  model, not its `forceModel`: item 1's break. (Haiku's first call left out the `subagent` tool's required
+  `description`, which opencode refused with "Invalid arguments ... description: Missing key"; its retry passed.
+  The plugin's `task` def already lists it as required, so this was the model, not the schema.)
+- The fix built, a fresh `serve`, a fresh session, the same dispatch: the child spawned with
+  `--model claude-haiku-4-5`, and the report arrived as before.
+- Sidebar, by h #g307's method (a scratch `--standalone` TUI in its own tmux socket, 210x60, read with
+  `capture-pane`): a `general` subagent told to start `sleep 45; echo nested-done` in the background drew
+
+  ```
+  Subagents
+  ⠧ general Background sleep        bg
+   haiku-5.5 · <$0.01
+   └ ⠧ shell sleep 45; echo ne… 11s bg
+  Accounts
+  default · 5h 48% left · resets 14:50
+            7d 56% left · 12-02 13:00
+            login ends by 15:43
+  ```
+
+  and once the shell ended and the child reported, the row folded back to one row (`✓ general Background sleep
+  bg` / ` haiku-5.5 · <$0.01`).
+- No WARN but the account's own MCP needs-auth lines (Stripe and Linear in the operator's Claude Code config).
+  Spend: six Claude sessions, $0.14 by their running totals.
+
+Not run on 2.4.3: the interactive transport, the account and dispatch forms, `/btw`, the doctor, compaction.
+1.19.6 is not installed here, so it was diffed only. Gate: typecheck, the full suite (2,470 passing) and the
+build. PR #204, not yet merged or released.

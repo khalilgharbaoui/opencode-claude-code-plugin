@@ -51,6 +51,8 @@ Two things worth knowing. The overridden model is part of the Claude session key
 
 **An edited agent file applies from the next turn, without a restart.** The plugin looks at its agent directories (a `stat` per file, at most every two seconds) at the start of each turn, and re-reads them when one changed, so a new `forceModel`, `reasoningEffort`, `cacheTtl`, `maxTurns`, `maxBudgetUsd` or `fallbackModels` is what the agent's next `claude` spawns with. The plugin's log says which agent and which key changed. Three things stay as they were until opencode sets the plugin up again (a restart on opencode 1): `mode`, `model` and the agent's prompt, because opencode itself reads those at startup and keeps running the agent with them. A value the `agent` block of `opencode.json` sets for the same agent still wins over the file, and the log says so when the file's value is not used. A `forceModel` this install does not have is warned about as soon as the file is read, and the agent keeps the model opencode asked for.
 
+**An agent file may name its agent with `name:`.** From opencode 2.4.3 a `name:` in the frontmatter is the agent's name, so `reviewer.md` holding `name: code-reviewer` is `@code-reviewer`; opencode 1 and earlier opencode 2 releases still name it after the file. The plugin reads the file's settings under both names, so `forceModel` and the other keys apply whichever name the agent runs under. If two files claim one name, a file's own name wins over another file's `name:`. Agent files in subfolders of `agents/` are not read by the plugin yet.
+
 ## The effort an agent runs at
 
 The same file can state its own thinking budget:

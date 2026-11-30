@@ -100,6 +100,26 @@
   screens read unchanged in the binary) and fixtures under `test/fixtures/interactive/2.1.332/`. Check then what
   "pasted text marked for Claude as pasted" (2.1.328, feature flags off) does to the message the transport pastes,
   which calls in bypass mode now raise a dialog (2.1.326), and the Fable usage-credits menu (2.1.323).
+- 2026-11-30, from h #g332 (opencode 2.4.3 and 1.19.6): opencode bounds the images a request carries. Past
+  25 MiB of inline images the oldest are replaced with one text part ("[This image was removed to reduce the
+  request size ...]") until the rest fit 15 MiB; opencode 2 since 2026-07-31 (#39929, cut made stable in #56983),
+  opencode 1 from 1.19.6. That rewrites a message already in the history, and the plugin's message digest holds an
+  image's bytes, so `classifyConversationChange` reads `rewound` (checked: `sharedMessages: 2, removedMessages: 4,
+  removedUserMessages: 2` when the first image was replaced), ends a healthy `claude`, drops its session and
+  replays, again at each later cut; a restart's resume (strict chain) is refused the same way. Proposed: digest an
+  image part and that exact placeholder alike in the shape chain (and the checkpoint anchor), a `DIGEST_VERSION`
+  bump with old records compared as before. Needs the maintainer's call, then a live session past 25 MiB.
+- 2026-11-30, from h #g332: opencode 2.4.3's `session.generate` takes `history: false`, `system`, `model` and a
+  forced `output` tool (`respond`, by `toolChoice`), for Code Mode's `agent()` and `llm()` behind the
+  `codemode_agents` flag. Such a request still arrives as `kind: "generate"` with the session's affinity, so the
+  plugin answers it as a side question on the conversation's live `claude` (h #g299): with the conversation it was
+  told to leave out, without its own system prompt, and with no way to make the forced tool call. Off unless the
+  flag is on; measure with it on, then route a history-less or tool-forcing generate elsewhere (`leanGenerate`'s
+  lean `claude -p`, or a refusal) or serve it.
+- 2026-11-30, from h #g332, low: opencode reads agent files recursively (`{agent,agents}/**/*.md`, an agent in a
+  subfolder is `team/reviewer`) and primary agents from `{mode,modes}/*.md`; the plugin reads only the top level
+  of `agents/` and `agent/`, so such an agent gets none of its plugin keys (`forceModel` and the rest).
+  Pre-existing on both majors.
 
 - 2026-11-30: retire `claude-opus-4-5` (and `claude-opus-4-5-20251101`) before 2027-01-22. Anthropic
   deprecated it on 2026-11-23 (the model-deprecations page; replacement `claude-opus-5-5`), and the plugin
@@ -270,12 +290,17 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-- 2026-11-30: check opencode 2.4.3 and 1.19.6 (a lane). Maintainer, verbatim: "Check now (Recommended)".
-  The plugin was verified through 2.4.2 and 1.19.5, and this machine already runs 2.4.3. Diff the plugin
-  API and event schema, run a short live check on 2.4.3, report; ask before merging anything. When done:
-  `upkeep-report.py --mark-read opencode2 2.4.3 --mark-read opencode1 1.19.6` (toolbox).
-
 ## Done
+
+- 2026-11-30: **done** (fix, PR [#204](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/204), h #g332): opencode 2.4.3 and 1.19.6 checked. Maintainer, verbatim:
+  "Check now (Recommended)". 1.19.6's plugin API is identical to 1.19.5's; 2.4.3 read as source by tag (Aikido
+  blocks the fresh tarballs) and in the binary. One break, fixed: from 2.4.3 an agent file's `name:` is the agent's
+  id, and the plugin keyed agents by file name only, so such an agent's `forceModel` and other keys were ignored
+  (measured live, then fixed and measured again). Live on 2.4.3 with Claude Code 2.1.332: text, proxied `shell` with
+  a CLI-native `read`, reuse, a subagent dispatch and its `<background-result>` report, the sidebar. Follow-ups in
+  the Backlog: the image-history bound reading as `rewound`, Code Mode `llm()`/`agent()` generate requests, nested
+  agent folders. After the merge: `upkeep-report.py --mark-read opencode2 2.4.3 --mark-read opencode1 1.19.6`
+  (toolbox).
 
 - 2026-11-30: **done** (toolbox `5d59fd4`, no plugin release): the weekly upkeep report. Maintainer, verbatim:
   "Weekly upkeep report (Recommended)". `projects/opencode-claude-code-plugin/upkeep-report.py`, LaunchAgent
