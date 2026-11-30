@@ -14729,4 +14729,6 @@ was launched under `env -i` (keeping `USER` and `LOGNAME`), so `auto` gave tabs.
 
 Not run live: a row forgetting its expansion when it finishes (the shells ran for 15 minutes; unit-tested), a
 light theme, opencode 2.2.6 to 2.3 (whose sidebar rule for subagent sessions was not read). The harness is saved
-in the toolbox as `oc2-tui-probe.sh` (`env -i`, cell-accurate `cap` and `find`, `typefile` for a long prompt).
+in the toolbox as `oc2-tui-probe.sh` (`env -i`, cell-accurate `cap` and `find`, `colors` for a hover, `typefile`
+for a long prompt). Gate: typecheck, the full suite (2,480 passing), build, and `dist/tui.js` free of the logger's
+marker. PR #205, not yet merged or released.
