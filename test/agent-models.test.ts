@@ -9,6 +9,7 @@ import {
   AGENT_REGISTRY_RECHECK_MS,
   _resetAgentRegistryForTests,
   agentDirectories,
+  declaredAgentName,
   getAgentRegistry,
   installAgentRegistry,
   mergeAgentRecords,
@@ -194,6 +195,72 @@ test("readAgentMarkdownRecords reads a directory, project before global", async 
     const found = await readAgentMarkdownRecords([project, global])
     assert.deepEqual(Object.keys(found), ["designer"])
     assert.equal(found.designer.forceModel, "claude-haiku-4-5")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+// --- an agent file's own `name:` (opencode 2.4.3, h #g332) --------------------
+
+test("declaredAgentName reads a top-level name, quoted or not", () => {
+  assert.equal(declaredAgentName("---\nname: probe-alias\nmode: subagent\n---\nbody"), "probe-alias")
+  assert.equal(declaredAgentName('---\nname: "Code Reviewer"\n---\n'), "Code Reviewer")
+  assert.equal(declaredAgentName("---\r\nname: 'quoted'\r\n---\r\n"), "quoted")
+})
+
+test("declaredAgentName names nothing opencode would not take as a string", () => {
+  // No frontmatter, no `name:`, one nested under another key, one in the body.
+  assert.equal(declaredAgentName("name: body-only\n"), undefined)
+  assert.equal(declaredAgentName("---\nmode: subagent\n---\nname: after-fence\n"), undefined)
+  assert.equal(declaredAgentName("---\nmeta:\n  name: nested\n---\n"), undefined)
+  // gray-matter reads these as a number, a boolean, null and a date, and
+  // opencode then names the agent after its file.
+  for (const value of ["7", "1.5", "true", "False", "null", "~", "2026-01-01", ""]) {
+    assert.equal(declaredAgentName(`---\nname: ${value}\n---\n`), undefined, value)
+  }
+  assert.equal(declaredAgentName('---\nname: "7"\n---\n'), "7")
+})
+
+test("readAgentMarkdownRecords keys a file under its declared name as well", async () => {
+  const root = mkdtempSync(join(tmpdir(), "agent-models-"))
+  try {
+    writeFileSync(
+      join(root, "alias-file.md"),
+      "---\nname: probe-alias\nmode: subagent\nforceModel: claude-haiku-4-5\n---\nTerse probe.\n",
+    )
+    writeFileSync(join(root, "same.md"), "---\nname: same\nmode: subagent\n---\n")
+
+    const found = await readAgentMarkdownRecords([root])
+    assert.deepEqual(Object.keys(found).sort(), ["alias-file", "probe-alias", "same"])
+    assert.deepEqual(found["probe-alias"], found["alias-file"])
+    assert.notEqual(found["probe-alias"], found["alias-file"])
+    assert.equal(found["probe-alias"].forceModel, "claude-haiku-4-5")
+    assert.equal(found["probe-alias"].prompt, "Terse probe.")
+
+    // What the turn arrives with on opencode 2.4.3 (the declared name) and on
+    // opencode 1 (the file name) both get the file's settings.
+    const override = { records: found }
+    assert.equal(resolveAgentModel("probe-alias", "claude-haiku-5-5", override), "claude-haiku-4-5")
+    assert.equal(resolveAgentModel("alias-file", "claude-haiku-5-5", override), "claude-haiku-4-5")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("another file's declared name never displaces a file's own name", async () => {
+  const root = mkdtempSync(join(tmpdir(), "agent-models-"))
+  try {
+    const project = join(root, "project")
+    const global = join(root, "global")
+    mkdirSync(project, { recursive: true })
+    mkdirSync(global, { recursive: true })
+    // Read first, and it claims the name another file has.
+    writeFileSync(join(project, "a.md"), "---\nname: reviewer\nmode: subagent\nforceModel: claude-haiku-4-5\n---\n")
+    writeFileSync(join(global, "reviewer.md"), "---\nmode: subagent\nforceModel: claude-opus-5\n---\n")
+
+    const found = await readAgentMarkdownRecords([project, global])
+    assert.equal(found.reviewer.forceModel, "claude-opus-5")
+    assert.equal(found.a.forceModel, "claude-haiku-4-5")
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -471,6 +538,28 @@ test("an edited agent file applies on the next look, and not before the recheck 
       false,
       "a look that finds nothing new changes nothing",
     )
+  } finally {
+    cleanup()
+    _resetAgentRegistryForTests()
+  }
+})
+
+test("an edited agent file that declares its own name applies under that name too", async () => {
+  // opencode 2.4.3 names this agent `probe-alias`, so that is the name the
+  // turn arrives with, and an edit must reach it there (h #g332).
+  _resetAgentRegistryForTests()
+  const { dir, cleanup } = scratchAgents()
+  try {
+    const file = join(dir, "alias-file.md")
+    writeAgent(file, agentFile(["name: probe-alias", "mode: subagent", "forceModel: claude-haiku-4-5"]))
+    const start = Date.now()
+    await installAgentRegistry({ directories: [dir], overlay: {}, now: start })
+    assert.equal(resolveAgentModel("probe-alias", "claude-opus-5-5"), "claude-haiku-4-5")
+
+    writeAgent(file, agentFile(["name: probe-alias", "mode: subagent", "forceModel: claude-fable-5-2"]))
+    assert.equal(await refreshAgentRegistry(start + AGENT_REGISTRY_RECHECK_MS), true)
+    assert.equal(resolveAgentModel("probe-alias", "claude-opus-5-5"), "claude-fable-5-2")
+    assert.equal(resolveAgentModel("alias-file", "claude-opus-5-5"), "claude-fable-5-2")
   } finally {
     cleanup()
     _resetAgentRegistryForTests()
