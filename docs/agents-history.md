@@ -14732,3 +14732,7 @@ light theme, opencode 2.2.6 to 2.3 (whose sidebar rule for subagent sessions was
 in the toolbox as `oc2-tui-probe.sh` (`env -i`, cell-accurate `cap` and `find`, `colors` for a hover, `typefile`
 for a long prompt). Gate: typecheck, the full suite (2,480 passing), build, and `dist/tui.js` free of the logger's
 marker. PR #205, not yet merged or released.
+
+Shipped as v0.81.0 on 2026-11-30 (PR #205), a minor release: CI green on Linux and Windows on the PR head, on
+the merge commit `d639a70` before the tag and on the release commit `dee3d6a`, the publish confirmed by the
+`Publish package` step's tail and the version document's shasum (`b3969d33`), with a GitHub Release.

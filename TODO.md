@@ -129,15 +129,6 @@
   near its date (h #g302 shipped 20 days ahead). Claude Code 2.1.332's deprecation list has it (first party
   January 22, 2027) with no remap (h #g331).
 
-- 2026-11-28, found while building h #g328: the invisible hover highlight is done (h #g329, below). Done
-  2026-11-30 in h #g333 (PR [#205](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/205); the maintainer: "yes do them most recommended with the most awesome and very very good
-  UX/TUI developer experiance i think"): a click on `▾ +N more` unfolds the row in place and `▴ show less`
-  folds it (past twenty lines the list ends on `▸ +N more · open session`), and opencode 2.4.3's session tabs
-  were measured with `tabs.mode` `auto`, `on` and `off` and need nothing (a tab is keyed by its root session,
-  a subagent opens inside it, and 2.4.3 draws the sidebar only on a root). Left open: a row forgetting its
-  expansion when it finishes is unit-tested only, and opencode 2.2.6 to 2.3's sidebar on subagent sessions was
-  not read.
-
 - 2026-11-16, from the h #g320 diagnosis: (1) done 2026-11-23: `▌ **stream timeout:**` closes in opencode.db,
   deduplicated by message time: 24 in the 30 days before v0.73.4 (tagged 2026-11-15 01:45 UTC), 2 since,
   both the 2026-11-19 subagent whose API requests got no answer, which v0.76.0 now resends; the sleep fix holds; (2) partly done in h #g323
@@ -297,6 +288,14 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## Done
 
+- 2026-11-30: **done** (v0.81.0, PR [#205](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/205), h #g333): the two questions h #g328 left. Maintainer, verbatim:
+  "yes do them most recommended with the most awesome and very very good UX/TUI developer experiance i
+  think", then "Merge and release v0.81.0 (Recommended)". A click on `▾ +N more` unfolds the row in place and
+  `▴ show less` folds it (past twenty lines the list ends on `▸ +N more · open session`); opencode 2.4.3's
+  session tabs were measured with `tabs.mode` `auto`, `on` and `off` and need nothing (a tab is keyed by its
+  root session, a subagent opens inside it, and 2.4.3 draws the sidebar only on a root). Left open: a row
+  forgetting its expansion when it finishes is unit-tested only, and opencode 2.2.6 to 2.3's sidebar on
+  subagent sessions was not read.
 - 2026-11-30: **done** (v0.80.1, PR [#204](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/204), h #g332): opencode 2.4.3 and 1.19.6 checked. Maintainer, verbatim:
   "Check now (Recommended)". 1.19.6's plugin API is identical to 1.19.5's; 2.4.3 read as source by tag (Aikido
   blocks the fresh tarballs) and in the binary. One break, fixed: from 2.4.3 an agent file's `name:` is the agent's
