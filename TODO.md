@@ -231,6 +231,9 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 - Live checks owed by v0.55.0: `accountFailover: "auto"` (PR #115) and PR #115's v0.60.2 fixes against
   two real logins hitting real limits (needs the second login under Parked), and the #114 agent-switch
   gap replay on opencode 2.
+- 2026-11-30, from the first upkeep report: opencode 2.4.3 (installed here, it updated itself) and opencode
+  1.19.6 are out; the plugin was verified through 2.4.2 and 1.19.5. After checking them, record it with
+  `upkeep-report.py --mark-read opencode2 2.4.3 --mark-read opencode1 1.19.6` (toolbox).
 - With the next compatibility sweep, still not measured on opencode 2.2.x (h #g287 ran the headless and
   interactive lists only): the account-switch and dispatch forms, the MCP bridge with a real server and
   background subagents.
