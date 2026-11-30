@@ -80,6 +80,13 @@
 
 ## Backlog
 
+- 2026-11-30: retire `claude-opus-4-5` (and `claude-opus-4-5-20251101`) before 2027-01-22. Anthropic
+  deprecated it on 2026-11-23 (the model-deprecations page; replacement `claude-opus-5-5`), and the plugin
+  still registers it. Same treatment as Sonnet 4.5 (h #g302): `RETIRED_MODELS`, so it runs as the
+  replacement with one WARN naming both prices, and check then what Claude Code remaps itself (2.1.322
+  remapped only Opus 4.0 and 4.1). Target early January, a week or two ahead, so it stays usable until
+  near its date (h #g302 shipped 20 days ahead).
+
 - 2026-11-28, found while building h #g328: the invisible hover highlight is done (h #g329, below). Still
   unmeasured from that run: opencode 2.4's session tabs (`tabs.mode`, default `auto`), and whether a click on
   `+N more` should open the row's subagent.
@@ -230,14 +237,13 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 - From v0.69.0 (PR #168, h #g293): the Windows account switch off `default` has not run on a real
   Windows machine with two logins. Its four `doStream` tests use POSIX fakes, so the Windows CI job
   skips them.
-- Next fork sweep: late November.
+- Claude Code releases after 2.1.322 are not read for plugin impact yet: 2.1.323 to 2.1.332 were out by
+  2026-11-30. Their CHANGELOG adds no model (checked 2026-11-30).
+- Next fork sweep: mid-December. The last ran 2026-11-24; a 2026-11-30 spot check found one push,
+  already in master (AGENTS.md, Fork sweeps).
 
 ## Parked
 
-- 2026-11-13: a cache keep-alive for headless sessions (h #g304), opt-in and capped at 2 pings per
-  idle stretch. Maintainer: hold (2026-11-13, "do the most recommended"). Measured: all 253 headless calls
-  after an hour's idle in 30 days rewrote the cache; capped at 2 pings it nets at most about $166 at API
-  prices, 8+ pings loses money, and every ping uses the usage window.
 - 2026-10-08: optional, needs the maintainer: a second non-work Claude login, only to live-test a
   switch between two real logins and an expired-login switch. Every failure path falls back to the
   replay, so normal use answers it too. MCP elicitation as a form is parked in Future Features.
