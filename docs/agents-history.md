@@ -14165,3 +14165,318 @@ Shipped as v0.80.0 on 2026-11-29 (PR #202), a minor release: CI green on Linux a
 merge commit `d0bf247` before the tag and on the release commit `ad88c32`, the publish confirmed by the `Publish
 package` step's tail and the version document's shasum (`19fb8628`), with a GitHub Release. The live check above
 ran on the appical login because the default account was out of usage at the time.
+
+## Claude Code 2.1.323 to 2.1.332, read for plugin impact (2026-11-30)
+
+h #g331. The maintainer picked "Read Claude Code 2.1.323-2.1.332" on 2026-11-30, beside the weekly upkeep report.
+The plugin was last measured on Claude Code 2.1.322, which is also the CLI installed here; 2.1.323 to 2.1.332 were
+out (there is no 2.1.324). None of them adds a model: the CHANGELOG names none, and Anthropic's models page lists
+Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5, all registered. Docs only: no code changed.
+
+### How it was read
+
+- The CHANGELOG's ten entries (lines 3 to 1703 of `main` on 2026-11-30, about 1,700 lines), every line, the VS Code,
+  web, Remote Control, self-hosted runner and Claude Tag ones included. About 60 touch something the plugin drives;
+  they are quoted below, one verdict each.
+- The 2.1.332 darwin-arm64 binary, downloaded from `downloads.claude.ai/claude-code-releases/2.1.332/` into a scratch
+  directory, its SHA-256 checked against that release's `manifest.json` (`5b8214f8...`), never installed:
+  `~/.local/bin/claude` and `~/.local/share/claude/versions` were not touched. Read with `rg -a` beside 2.1.322's.
+- Mechanical diffs between the two binaries. Every flag the plugin passes, every Claude Code variable it sets or
+  reads, and every `--settings` key it writes (`fastMode`, `claudeMdExcludes`, `skipDangerousModePermissionPrompt`,
+  `disableAllHooks`, `idleCompaction`) is in 2.1.332. Of the `CLAUDE_CODE_*` names, 105 were added and 15 removed,
+  none of them one the plugin uses. The model ids are the same set. The pricing table (`pricing_tiers`, its first
+  6,000 characters) is byte-identical, so `test/interactive-usage.test.ts`'s pinned table holds (h #g298). The
+  assistant-error kind enum is the same 13 kinds (h #g161). The usage window names are the same eight, still with
+  no Fable or Haiku weekly window, so h #g326's rule holds. Every stream field the parser reads
+  (`credential_expires_at`, `unifiedWindows`, `prompt_submit_outcome`, `model_refusal_fallback`,
+  `compact_boundary`, `api_retry` and `retry_delay_ms`, `fast_mode_state`, `mcp_server_errors`, `plugin_errors`,
+  `terminal_reason`, `api_message_id`, `is_api_error_message`) and every control request it sends or answers
+  (`interrupt`, `side_question`, `set_model`, `apply_flag_settings`, `get_context_usage`, `initialize`,
+  `can_use_tool`, `elicitation`) is still there. `client_composed`'s schema description is word for word
+  2.1.322's (h #g276); `text_not_typed`'s gained a sentence on Workflows and one on auto mode. Twelve `subtype`
+  values are new: three are `system` frames on the stream (`late_allow_not_run`, `shell_cwd`,
+  `task_list_statuses`); the other nine belong to control requests a host sends.
+- One free probe of each binary, logged out (an empty scratch `CLAUDE_CONFIG_DIR`, `ANTHROPIC_API_KEY` unset),
+  with the plugin's headless argv (`--print`, stream-json both ways, `--include-partial-messages`, `--verbose`,
+  `--model claude-haiku-5-5 --effort low`, `--strict-mcp-config`, `--disallowedTools Bash Edit Write WebFetch Task
+  'Read(*.env)'`, `--thinking-display summarized`, `--settings`, `--max-turns 3`, `--no-session-persistence`,
+  `--dangerously-skip-permissions`) and its hygiene variables, sending `/cost`. Both exited 0 with nothing on
+  stderr, the same 18 tools in `system`/`init` and the same `result` keys. 2.1.332's `init` adds
+  `sandbox_enabled` and `served_by_anthropic`, and its `/cost` opens `Estimated cost:` where 2.1.322 said
+  `Total cost:` (`parsePlanUsage` quotes the text and keys on neither). No model call was made. The same probe
+  with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` listed no `REPL` tool, which says nothing: Code Mode is gated on the
+  account, and the probe was logged out.
+
+### Verdicts, most urgent first
+
+1. **Needs a measurement, and likely a change before anyone turns it on: Code Mode.**
+
+   > Added Code Mode, an experimental opt-in in which Claude writes JavaScript to call its tools; see https://code.claude.com/docs/en/code-mode to turn it on, or to turn it off for an organization (2.1.323)
+
+   > Changed Code Mode to also start when telemetry, nonessential traffic or feature flags are turned off; an administrator can keep it off in managed settings (2.1.329)
+
+   > Fixed Code Mode sessions in the Agent SDK and `claude -p` sometimes losing Claude's last reply on resume after being stopped while a script was running (2.1.332)
+
+   From the docs page: it is on with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` in the shell or in user settings'
+   `env` (project settings are ignored), asks for a confirmation before the first session, and then Claude calls
+   one `REPL` tool whose script makes the tool calls (their OpenTelemetry ids start `repl_` or `toolu_cc_`). A
+   Code Mode session resumes only with Code Mode on. A `0` in the shell, user settings or a `--settings` file keeps
+   it off whatever sets `1` elsewhere, and `--restricted` keeps it off ("this launch's tool options"), so the
+   read-only preset is out of reach. Models: Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2. The docs name an
+   interactive terminal as the surface, but the 2.1.332 line above names `claude -p` and the Agent SDK, and the
+   binary carries `isHeadlessCodeModeOptIn` and `confirmHeadlessCodeModeOptIn`. Until 2.1.329 the plugin's own
+   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (h #g48) kept it off as a side effect; from 2.1.329 nothing in the
+   plugin does. What breaks is unmeasured; the likely places: `REPL` is not in `CLAUDE_INTERNAL_TOOLS`, and
+   `mapTool` forwards an unknown name as a provider-executed tool under that name, which opencode shows as an
+   unavailable tool (the comment beside `WebSearch`'s mapping); a proxied call made from a script may reach the
+   proxy with no `tool_use` block of its own; and the interactive transport would meet the confirmation as a screen
+   it does not know. No impact today: it is off unless set, and
+   neither `~/.claude/settings.json` nor `~/.claude-appical/settings.json` names the variable, nor does the
+   environment (counted, not printed). Backlog: measure a logged-in Code Mode spawn, then either fill
+   `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0` on every spawn (by the docs' rule a `0` anywhere wins over a user's `1`)
+   or serve `REPL`.
+
+2. **Worth adopting, needs a measurement: mid-turn messages now count as the user's.**
+
+   > Changed SDK and `claude -p` mid-turn messages to count as the user's where feature flags aren't fetched, as on clouds or with telemetry off, from Opus 4.8 on; mark relayed text `isSynthetic: true` (2.1.332)
+
+   Every plugin spawn is one "where feature flags aren't fetched": Claude Code's env-vars page says
+   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` also turns flag fetching off. The plugin writes a mid-turn user
+   envelope for each message opencode promoted beside a proxied tool result (`getTrailingUserMessages`, h #g204).
+   Some are the operator steering the turn, which this change now credits to the user, an improvement on 2.1.322.
+   Others are opencode's own notices (a background shell or a mail watch), which it would credit to the user too
+   unless marked `isSynthetic: true`; the user envelope schema has `isSynthetic` as an optional boolean in both
+   binaries. Backlog: measure on 2.1.332 with Opus 5.5 how a forwarded message is framed with and without the mark,
+   and whether the prompt the plugin is handed says which promoted messages opencode composed.
+
+3. **Fixed in the plugin's favour, a reason to update: MCP tools with a root `anyOf` were missing.**
+
+   > Fixed MCP tools whose input schema starts with `anyOf`, `oneOf` or `allOf` going missing on third-party providers or with telemetry or feature flags turned off (2.1.328)
+
+   > Fixed an MCP tool with an invalid input schema failing requests on third-party providers or with telemetry or feature flags turned off; the tool is now left out and Claude is told why (2.1.328)
+
+   Flags are off on every spawn again. The plugin's own proxy defs have no root `anyOf`, `oneOf` or `allOf` (`rg`
+   over `src/`), but a bridged server's tool, or one forwarded by `proxyOpencodeMcpTools` or `proxyOpencodeTools`,
+   can, and on 2.1.322 such a tool was silently missing from Claude's list. Nothing to change.
+
+4. **No change needed, and good: long hooks now send a heartbeat.**
+
+   > Added a progress heartbeat every 30 seconds while hooks run long in `claude -p` and SDK sessions, so a host such as Claude Desktop won't end the turn as hung (once it includes this version) (2.1.323)
+
+   Read out of 2.1.332: a `tool_progress` frame with `tool_use_id` `hook-<event>-<id>-heartbeat-<n>`, `tool_name`
+   the hook event, `parent_tool_use_id` the call and `heartbeat: true` (interval
+   `CLAUDE_CODE_HOOK_HEARTBEAT_INTERVAL_MS`, new). The line handler resets the wire-inactivity watchdog on every
+   line and `reportToolProgress` logs the frame at INFO (h #g184, h #g185), so a `UserPromptSubmit` or
+   `PreToolUse` hook that runs past 90 s no longer reads as a dead stream (h #g318). Nothing counts it as model
+   progress (h #g324).
+
+5. **Low, backlog: a mapped read deny holding a comma.**
+
+   > Added a startup warning when an `--allowedTools`, `--disallowedTools` or `--tools` value has an entry that doesn't look like a complete rule (2.1.326)
+
+   > Fixed some `--disallowedTools` rules with parentheses in their content (2.1.327)
+
+   2.1.332's check flags a rule that parses as malformed, or one holding a comma with unbalanced parentheses, and
+   its message says the list "may have split there". `mapReadRules` (h #g243) passes each `Read(<pattern>)` as its
+   own argument with opencode's pattern as written, so a deny whose pattern holds a comma reaches Claude Code split
+   in two, as it did on 2.1.322, now with a warning. A default install maps nothing (h #g243). Backlog: refuse such
+   a pattern with a kebab reason, or carry it in `--settings`' `permissions.deny`.
+
+6. **Low, backlog: a status frame the todo ledger could read.**
+
+   No CHANGELOG line; in the 2.1.332 binary, `system`/`task_list_statuses` is `@internal`: "The statuses of tasks
+   on the task list, in a session where Claude Code sets them itself and no TaskUpdate call shows the change. Sent
+   during turns and after their results, when a status changes." The ledger (h #g85) reads only `TaskCreate` and
+   `TaskUpdate` calls, and only where the CLI offers that family (`enableTodoTools`, h #g259, h #g260). When Claude
+   Code sets a status itself is unmeasured. Beside it, in the ledger's favour:
+
+   > Fixed task ids being reused and deleted tasks coming back when several tasks were deleted or updated at once, and TaskGet listing completed tasks as blockers (2.1.332)
+
+7. **Needs a live run before `INTERACTIVE_MEASURED_CLI` moves: the interactive transport.**
+
+   > Added a trust dialog warning that says where a folder's hooks are declared (2.1.329)
+
+   > Improved the folder trust prompt, at launch and in `/cd`, to name the project settings files Claude Code will load; at launch it also marks files that run commands (2.1.326)
+
+   > Improved the folder trust prompts in short terminals: fullscreen `/cd` and `/add-dir` show their choices in fewer rows, and the prompt at launch keeps the folder path in view when it has many warnings (2.1.331)
+
+   > Fixed Up then Enter answering Yes at the folder trust prompt shown under an already trusted parent folder (2.1.326)
+
+   > Changed the arrow keys on most permission prompts to stop at No instead of wrapping around; a number past the last answer moves to No (2.1.327)
+
+   > Changed the card for approving a subagent's plan to two choices, "Yes, and switch to default (ask each time) for this session" and "No", chosen with the arrow keys and Enter (typed text moves to No) (2.1.326)
+
+   > Changed pasted text to be marked for Claude as pasted, on third-party providers or with telemetry or feature flags turned off (2.1.328)
+
+   > Changed some tool calls in bypass permissions mode to ask for approval, or be denied where no one can be asked (2.1.326)
+
+   > Fixed idle compaction being skipped for subscribers still well under their weekly limit (2.1.332)
+
+   > Added an options menu (stop, switch to usage credits, upgrade) when a model needs usage credits that are turned off or used up (2.1.323)
+
+   Read in 2.1.332: every string the screen classifier matches is still drawn ("Is this a project you created or
+   one you trust?", "Yes, I trust this folder", "Would you like to proceed?", "Tell Claude what to change", "No,
+   keep planning", "Claude wants to exit plan mode", "Resume this conversation?", "Start a new conversation", the
+   login and onboarding lines). The trust dialog still lists "No, exit" first with the focus on it, so the one Down
+   the session sends still lands on "Yes" with no wrap. The empty-plan dialog hides its numbers only for a request
+   marked `yesOrNoOnly` (the subagent card of the 2.1.326 line), so the main dialog's "1. Yes" and "2. No" that
+   `planApprovalKeys` reads are unchanged, and the plan dialog is answered by number, never by arrows. The resume
+   dialog's two rows are unchanged (h #g291). Unmeasured: what "marked for Claude as pasted" does to the message the
+   transport pastes (every spawn has flags off), which calls in bypass mode now raise a dialog that the session
+   answers with Esc (ending the turn), and the Fable usage-credits menu (its consent dialog, `model_fable_consent`,
+   was already in 2.1.322). Idle compaction firing more often is already handled: the transport announces a
+   between-turns `compact_boundary` (h #g304).
+
+8. **Supports an open backlog item: Opus 4.5 is on 2.1.332's deprecation list.**
+
+   No CHANGELOG line. 2.1.332's deprecation map lists `claude-opus-4-5` with a first-party retirement of
+   "January 22, 2027" and no `remappedTo` (Opus 4.0 and 4.1 carry "the latest Opus"); 2.1.322's map had no entry
+   for it. So Claude Code will not remap it, the same as Sonnet 4.5 (h #g302), and the 2026-11-30 backlog item to
+   retire it stands.
+
+### No impact
+
+Each line was checked against the code or rule named after it. Most are fixes in the plugin's favour.
+
+- > Fixed a usage limit being reported as reached to Remote Control, IDE and SDK clients after it had already reset (2.1.332)
+
+  In the plugin's favour: the usage readings and `isAccountKnownUnavailable` read these events (h #g244, h #g236).
+- > Fixed raw "JSON Parse error" and "The operation was aborted." API errors when the non-streaming retry got a broken response or was interrupted (2.1.332)
+
+  > Fixed requests sent without streaming failing on errors that streamed requests recover from, such as a rejected image, thinking block or beta header (2.1.323)
+
+  In the plugin's favour: the non-streaming fallback it renders (h #g300).
+- > Fixed replies that start with phrases like "You've used" or "You've hit your" showing as a red usage limit error (2.1.332)
+
+  The plugin keys a limit on the event, the `rate_limit` error kind, or, with `is_error` on the result, one exact
+  sentence (`ACCOUNT_LIMIT_PATTERNS`); never on a reply's own words.
+- > Fixed compaction on Bedrock, Vertex and Foundry, and with telemetry turned off, sometimes replying to one of your messages instead of summarizing, or leaving Claude's last reply out of the summary (2.1.326)
+
+  > Fixed turns ending in "Prompt is too long" after repeated auto-compaction failures when one more compaction at the context limit could have kept them going (2.1.332)
+
+  > Fixed compaction failing when a summary kept running past the output limit: after three cut-off replies, the last try now asks for a shorter summary (2.1.332)
+
+  > Fixed /compact and auto-compact sometimes losing part of the conversation summary when the summary quoted certain XML tags (2.1.331)
+
+  In the plugin's favour: every spawn has telemetry off, and Claude Code's own compaction inside a spawn and
+  `forkCompaction`'s `/compact` (h #g284) run this code.
+- > Fixed `claude -p` hanging before its first request when the fetch of a model's settings stalled, such as at a proxy; it now goes on without them after 10 seconds (2.1.327)
+
+  > Improved start-up time: a session started soon after another no longer waits for the model list, and one outside a git repository without `.claude/settings.local.json` no longer waits on git (2.1.331)
+
+  > Changed `claude -p` with no cached account data to wait for that data before its first request, so a first run in a clean environment can start a few seconds later (2.1.325)
+
+  Bounded well inside the start watchdog (h #g256); the model and command probes send no request.
+- > Fixed tool search sometimes loading another MCP server's tool when asked for a tool by its exact name; you may be asked again for that tool (2.1.326)
+
+  > Improved `ToolSearch` to say when a tool Claude searched for by its short name is already available, instead of only reporting no match (2.1.323)
+
+  > Fixed Claude not being told that a connected MCP server's tools could not be loaded, and taking it for a server with no tools, in sessions with tool search (2.1.329)
+
+  In the plugin's favour: the proxy's deferred tools (h #g166, h #g276).
+- > Fixed parallel MCP tool calls reading another call's saved result when two long results arrived in the same millisecond (anthropics/claude-code#105138) (2.1.326)
+
+  `parallelWebfetch` batches read-only calls (h #g289), but a "long" result is one saved to a file (over 100,000
+  characters) and opencode cuts tool output at 51,200 bytes first (h #g276), so the plugin never met it.
+- > Fixed a resumed session joining your next message to an old interrupted message that was not resumed (2.1.323)
+
+  > Fixed earlier MCP tool calls missing from a resumed conversation, and lines repeating in scrollback, when the server connects late (2.1.323)
+
+  > Fixed recent turns sometimes going missing from a resumed session after Claude Code stopped without a clean exit (2.1.325)
+
+  > Fixed resumed sessions losing recent turns after a crash when the previous turn ended with an empty reply (2.1.326)
+
+  > Fixed cases where a session resumed after an empty reply or a killed command lost an answer, or brought back a rewound prompt, after another crash or a move to the background (2.1.327)
+
+  > Fixed `--continue` and `--resume` opening an empty session or failing when the last saved message had a missing or invalid timestamp (2.1.330)
+
+  In the plugin's favour: it resumes after every interrupt, crash, respawn and restart (h #g59, h #g84, h #g197,
+  h #g215).
+- > Fixed `/btw` answers and recaps sometimes including earlier replies from the conversation (2.1.323)
+
+  In the plugin's favour: the side question behind `/btw`, `session.generate` and the cache keepalive (h #g120,
+  h #g299, h #g330).
+- > Fixed MCP elicitation requests being cancelled without asking in headless mode after a server's connection was replaced during a tool call (2.1.325)
+
+  > Fixed Claude not being told that a remote MCP server's question was declined when the server then failed the tool call (2.1.326)
+
+  The plugin declines every elicitation (h #g220).
+- > Fixed one invalid value in an Agent SDK `applyFlagSettings()` call silently discarding all settings from earlier calls; a call that would do this is now refused with an error (2.1.325)
+
+  The live switch sends one valid `effortLevel` and stops a child whose request was refused (h #g278).
+- > Fixed headless rewind and fork going ahead while a message sent right after a model change still waited on it (2.1.329)
+
+  SDK requests the plugin does not send; its rewind and fork are new processes (h #g282, h #g305).
+- > Added skills from MCP servers (beta). They show as `server:skill` in the `/` menu; other skills keep their names (2.1.332)
+
+  The proxy MCP server advertises only `tools`. The `claudeCommands` probe starts no MCP server
+  (`--strict-mcp-config`), so opencode's menu will not list MCP skills; a typed `/server:skill` is a colon name,
+  sent unstamped once a turn process in the folder has reported it (h #g280, h #g322).
+- > Changed the context window assumed for a model ID that Claude Code doesn't recognize from 200K to 1M; use `/autocompact` to compact earlier, or `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` to keep 200K (2.1.323)
+
+  > Changed unrecognized model names containing "sonnet" or "haiku" to use the shorter system prompt, like other unrecognized names; `CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT=0` gives every model the full one (2.1.330)
+
+  Every registered model is known to 2.1.332 (the same catalog ids); the catalog probe decides "unknown" by display
+  name and CHANGELOG floor, never by window (h #g279, h #g295). The 200k figures in the docs describe older CLIs.
+- > Changed `MCP_SDK_GENERATION=v1` to run the v2 MCP client in a compatibility mode (earlier handshake, relaxed OAuth sign-in checks), because the v1 MCP client is removed (2.1.323)
+
+  The plugin sets no `MCP_SDK_GENERATION`, and the proxy's fixed `initialize` answer already worked with the v2
+  client (h #g191).
+- > Changed nested skill loading: `.claude/skills` folders in `--plugin-dir` plugins no longer load from a session started above them; start Claude Code in the plugin folder instead (2.1.325)
+
+  The skill bridge stages `skills/<name>` at the plugin root (h #g65).
+- > Fixed `--effort` being ignored when starting an interactive session with `--environment` while `CLAUDE_CODE_EFFORT_LEVEL` is set to the same level (2.1.332)
+
+  The plugin passes no `--environment`, and never both effort forms at once (h #g278).
+- > Fixed a family name such as `sonnet` in `--fallback-model` being dropped when `availableModels` allows only an older version of it (2.1.332)
+
+  > Fixed agents passed with `--agents` being lost once plugins loaded or reloaded (2.1.327)
+
+  > Changed `--add-dir` and `/add-dir` in local terminal sessions to show the trust prompt for a folder you have not trusted yet; `claude --bg` refuses such a folder (2.1.326)
+
+  > Changed `--await-initialize` to be refused with `--bg` or `--worktree --tmux`, which never read the initialize request, instead of starting without the fields it carries (2.1.326)
+
+  Flags the plugin does not pass.
+- > Added `CLAUDE_CODE_DISABLE_DEFERRED_TOOL_RESUME`, which lets a host stop `claude -p --resume` and `--continue` from running a tool call that a hook deferred (2.1.328)
+
+  A hook's `defer` is for a host that serves it; the plugin serves none and sets nothing.
+- > Fixed `claude -p` on Google Cloud's Agent Platform ignoring `--settings '{"fastMode":true}'` when the model comes from `ANTHROPIC_MODEL` or a settings file; such runs now bill at the fast mode price (2.1.330)
+
+  The plugin always passes `--model`. It adds weight to the open backlog item on fast mode and Vertex (h #g295).
+- > Changed `/usage` in fullscreen mode to show plan limit bars before session cost for subscribers; `/cost` still starts with cost (2.1.326)
+
+  `/claude-code-doctor usage` quotes `/cost`'s text as it comes (h #g167).
+- > Fixed `claudeMdExcludes` patterns on Windows not matching a path whose drive letter is written in the other case (2.1.327)
+
+  The plugin writes no `claudeMdExcludes` on Windows (h #g303).
+- > Fixed CLAUDE.md and rules files being sent to the model a second time, in most cases, after a session moves into a worktree under `.claude/worktrees` with EnterWorktree or is resumed there (2.1.332)
+
+  Claude's own worktree tools; the plugin's duplicate-instruction rule is about what opencode forwards (h #g303).
+- > Fixed turns and subagents failing in cloud sessions, or timing out on long replies elsewhere, when a reply went silent while Claude was still thinking; Claude Code now tries the request once more (2.1.331)
+
+  A stream silent past 90 s is still closed by the plugin's watchdog before Claude Code's own stall limit
+  (h #g318, h #g323).
+- > Fixed the first prompt after a sleep of two minutes or more waiting three minutes on a connection that had died, on Linux and WSL (2.1.330)
+
+  Sleep is the watchdog's late-fire rule (h #g316); a Linux user gains.
+- > Changed workflows so that a prompt an app marks as not typed no longer reaches their agents as your request (2.1.323)
+
+  Reaches only a Claude Code Workflow started inside a plugin spawn; the plugin starts none.
+- > Added a `PreSkillShellCommand` hook event that can refuse a skill or command's inline shell commands as it loads; on 2.1.331 and older, a settings file naming it opens a dialog at start (2.1.332)
+
+  No dialog on 2.1.332. An operator who names it and runs an older CLI on the interactive transport would meet
+  that dialog at boot.
+
+Everything else in the ten entries is about the TUI's own screens, VS Code, Desktop, the web, cloud and
+self-hosted sessions, Remote Control, Claude Tag, mods, artifacts, computer use, Bedrock, Vertex and Foundry,
+sandboxing and Claude's native Bash and PowerShell (Bash is proxied by default), none of which a plugin spawn
+reaches.
+
+### Can the maintainer update to 2.1.332
+
+Yes. Every flag, variable, settings key, stream field, error kind and control request the plugin uses is in
+2.1.332 unchanged, the model ids and pricing table are identical, both binaries took the plugin's headless argv
+with no warning, the dialogs the interactive transport reads keep their wording, and the one new risk, Code Mode,
+is off unless an operator sets `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`, which this machine does not. Two fixes are
+reasons to update: MCP tools with a root `anyOf` reach Claude again with flags off, and long hooks keep the
+watchdog fed. `INTERACTIVE_MEASURED_CLI` stays 2.1.314 until a live run on 2.1.332.

@@ -80,12 +80,34 @@
 
 ## Backlog
 
+- 2026-11-30, from h #g331 (Claude Code 2.1.323 to 2.1.332): Code Mode. Claude Code 2.1.323 added it as an
+  opt-in (`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` in the shell or user settings), and since 2.1.329 it starts with
+  nonessential traffic off, so the plugin's own `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` no longer keeps it
+  off. Measure a logged-in Code Mode spawn on both transports (the `REPL` tool and calls made from a script on
+  the stream, the first-session confirmation, resume), then decide: fill `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0` on
+  every spawn (a `0` anywhere wins) or serve `REPL`. Off unless an operator sets it; not set on this machine.
+- 2026-11-30, from h #g331: Claude Code 2.1.332 counts SDK mid-turn messages as the user's where feature flags
+  aren't fetched (every plugin spawn), from Opus 4.8 on, and asks hosts to mark relayed text `isSynthetic: true`.
+  Measure how a message forwarded beside a proxied tool result (h #g204) is framed with and without the mark, and
+  whether the plugin can tell opencode's own notices (background shell, mail watch) from the operator's messages.
+- 2026-11-30, from h #g331, low: `mapReadRules` passes an opencode read deny whose pattern holds a comma as one
+  `Read(...)` argument, and Claude Code splits it there (since 2.1.326 with a startup warning). Refuse such a
+  pattern with a kebab reason, or carry it in `--settings`' `permissions.deny`. A default install maps nothing.
+- 2026-11-30, from h #g331, low: Claude Code 2.1.332's `system`/`task_list_statuses` frame (`@internal`) sets task
+  statuses Claude Code changes itself, with no `TaskUpdate` call; the todo ledger (h #g85) ignores it. Measure
+  when it is sent (with `enableTodoTools`) before reading it.
+- 2026-11-30, from h #g331: before `INTERACTIVE_MEASURED_CLI` moves past 2.1.314, a live run on 2.1.332 (its
+  screens read unchanged in the binary) and fixtures under `test/fixtures/interactive/2.1.332/`. Check then what
+  "pasted text marked for Claude as pasted" (2.1.328, feature flags off) does to the message the transport pastes,
+  which calls in bypass mode now raise a dialog (2.1.326), and the Fable usage-credits menu (2.1.323).
+
 - 2026-11-30: retire `claude-opus-4-5` (and `claude-opus-4-5-20251101`) before 2027-01-22. Anthropic
   deprecated it on 2026-11-23 (the model-deprecations page; replacement `claude-opus-5-5`), and the plugin
   still registers it. Same treatment as Sonnet 4.5 (h #g302): `RETIRED_MODELS`, so it runs as the
   replacement with one WARN naming both prices, and check then what Claude Code remaps itself (2.1.322
   remapped only Opus 4.0 and 4.1). Target early January, a week or two ahead, so it stays usable until
-  near its date (h #g302 shipped 20 days ahead).
+  near its date (h #g302 shipped 20 days ahead). Claude Code 2.1.332's deprecation list has it (first party
+  January 22, 2027) with no remap (h #g331).
 
 - 2026-11-28, found while building h #g328: the invisible hover highlight is done (h #g329, below). Still
   unmeasured from that run: opencode 2.4's session tabs (`tabs.mode`, default `auto`), and whether a click on
@@ -240,8 +262,6 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 - From v0.69.0 (PR #168, h #g293): the Windows account switch off `default` has not run on a real
   Windows machine with two logins. Its four `doStream` tests use POSIX fakes, so the Windows CI job
   skips them.
-- Claude Code releases after 2.1.322 are not read for plugin impact yet: 2.1.323 to 2.1.332 were out by
-  2026-11-30. Their CHANGELOG adds no model (checked 2026-11-30).
 - Next fork sweep: mid-December. The last ran 2026-11-24; a 2026-11-30 spot check found one push,
   already in master (AGENTS.md, Fork sweeps).
 
@@ -253,9 +273,6 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-- 2026-11-30: read Claude Code 2.1.323 to 2.1.332 for plugin impact (a lane, on the appical login). The
-  maintainer picked "Read Claude Code 2.1.323-2.1.332" together with the weekly report. Read-only: a ranked
-  report of what touches the plugin, then a history entry and any follow-ups.
 - 2026-11-30: a weekly upkeep report. Maintainer, verbatim: "Weekly upkeep report (Recommended)". A local
   script on a Monday-morning LaunchAgent, no model calls, writing one vault note and notifying only when
   something is new: forks pushed since the last sweep and their new commits, open PRs and issues, new Claude
@@ -264,6 +281,7 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## Done
 
+- 2026-11-30: **done** (docs only, PR [#203](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/203), h #g331): Claude Code 2.1.323 to 2.1.332 read for plugin impact. Maintainer, verbatim: "Read Claude Code 2.1.323-2.1.332". Every CHANGELOG line of the ten releases, and the 2.1.332 binary beside 2.1.322's: every flag, variable, settings key, stream field and control request the plugin uses is unchanged, the model ids and pricing table are identical, two fixes are in its favour (MCP tools with a root `anyOf` reach Claude again with feature flags off; long hooks send a heartbeat that keeps the watchdog fed), and updating to 2.1.332 is safe. Follow-ups in the Backlog: Code Mode, `isSynthetic` on forwarded messages, a read deny holding a comma, `task_list_statuses`, a live interactive run.
 - 2026-11-29: **done** (v0.80.0, PR [#202](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/202), h #g330): the cache keepalive. Maintainer, verbatim: "Cache keepalive (Recommended)". New option `cacheKeepalive` (off by default): a `side_question` on an idle conversation's live `claude` 54 minutes after its last API call, at most 2 pings per idle stretch, 1-hour caches only, never on a busy process or after the cache expired; opencode 2's own warming pings count toward the cap. Measured: a ping renews a 1-hour cache at about a warm turn's cost (5% of a rebuild); live on opencode 2.4.2 the plugin's own timer pinged twice and stopped, and the next turn kept its session and cache.
 - 2026-11-28: **done** (v0.79.1, PR [#201](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/201), h #g329): the sidebar's hover highlight shows on opencode 2. Maintainer, verbatim: "fix it now". A clickable row or nested line lights up at `background.raised.high` (rgb(32,32,32) on the default theme) instead of the panel's own `raised.base` (rgb(20,20,20)); measured live on 2.4.2 under SGR motion events, and the highlight clears when the pointer leaves.
 - 2026-11-28: **done** (v0.79.0, PR [#200](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/200), h #g328): a click on a nested sidebar line shows what that work is doing. Maintainer, verbatim: "clicking a subagent shows us what it does but clicking those beneath it does not show us what they are doing can we make it so?" Measured on opencode 2.4.2 first: a nested subagent line already opened its session; every shell line did nothing. A running shell (top-level row or nested line, any depth) now opens opencode's own shell output view inside the session that started it, through that session's composer Shell tab (`keymap.dispatch`), with the tab's remembered selection walked to the top first because stepping from it opened the wrong shell live; an ended nested shell opens its subagent's session; `+N more` opens nothing. Live on 2.4.2 with real SGR clicks in a scratch TUI.
