@@ -292,7 +292,7 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## Done
 
-- 2026-11-30: **done** (fix, PR pending, h #g332): opencode 2.4.3 and 1.19.6 checked. Maintainer, verbatim:
+- 2026-11-30: **done** (fix, PR [#204](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/204), h #g332): opencode 2.4.3 and 1.19.6 checked. Maintainer, verbatim:
   "Check now (Recommended)". 1.19.6's plugin API is identical to 1.19.5's; 2.4.3 read as source by tag (Aikido
   blocks the fresh tarballs) and in the binary. One break, fixed: from 2.4.3 an agent file's `name:` is the agent's
   id, and the plugin keyed agents by file name only, so such an agent's `forceModel` and other keys were ignored

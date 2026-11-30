@@ -14622,4 +14622,5 @@ ended on the plugin's not-logged-in note. Earlier probes inherited the operator'
   Spend: six Claude sessions, $0.14 by their running totals.
 
 Not run on 2.4.3: the interactive transport, the account and dispatch forms, `/btw`, the doctor, compaction.
-1.19.6 is not installed here, so it was diffed only. Gate: typecheck, the full suite and the build.
+1.19.6 is not installed here, so it was diffed only. Gate: typecheck, the full suite (2,470 passing) and the
+build. PR #204, not yet merged or released.
