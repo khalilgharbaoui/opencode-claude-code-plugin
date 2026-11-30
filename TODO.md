@@ -253,9 +253,6 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 - Live checks owed by v0.55.0: `accountFailover: "auto"` (PR #115) and PR #115's v0.60.2 fixes against
   two real logins hitting real limits (needs the second login under Parked), and the #114 agent-switch
   gap replay on opencode 2.
-- 2026-11-30, from the first upkeep report: opencode 2.4.3 (installed here, it updated itself) and opencode
-  1.19.6 are out; the plugin was verified through 2.4.2 and 1.19.5. After checking them, record it with
-  `upkeep-report.py --mark-read opencode2 2.4.3 --mark-read opencode1 1.19.6` (toolbox).
 - With the next compatibility sweep, still not measured on opencode 2.2.x (h #g287 ran the headless and
   interactive lists only): the account-switch and dispatch forms, the MCP bridge with a real server and
   background subagents.
@@ -273,13 +270,20 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-- 2026-11-30: a weekly upkeep report. Maintainer, verbatim: "Weekly upkeep report (Recommended)". A local
-  script on a Monday-morning LaunchAgent, no model calls, writing one vault note and notifying only when
-  something is new: forks pushed since the last sweep and their new commits, open PRs and issues, new Claude
-  Code releases and the CHANGELOG lines that touch the plugin, Anthropic's models and deprecation pages
-  against `src/models.ts`, and new opencode releases.
+- 2026-11-30: check opencode 2.4.3 and 1.19.6 (a lane). Maintainer, verbatim: "Check now (Recommended)".
+  The plugin was verified through 2.4.2 and 1.19.5, and this machine already runs 2.4.3. Diff the plugin
+  API and event schema, run a short live check on 2.4.3, report; ask before merging anything. When done:
+  `upkeep-report.py --mark-read opencode2 2.4.3 --mark-read opencode1 1.19.6` (toolbox).
 
 ## Done
+
+- 2026-11-30: **done** (toolbox `5d59fd4`, no plugin release): the weekly upkeep report. Maintainer, verbatim:
+  "Weekly upkeep report (Recommended)". `projects/opencode-claude-code-plugin/upkeep-report.py`, LaunchAgent
+  `com.khalil.occ-upkeep` (Mondays 09:00), note `Upkeep report.md` in the vault's plugin folder; run under
+  launchd with its notification, and a fallback for a note macOS will not let a background job replace.
+  Claude Code was then updated here to 2.1.332 after the read in
+  [#203](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/203) (maintainer: "Update now
+  (Recommended)"), and the report marked it read.
 
 - 2026-11-30: **done** (docs only, PR [#203](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/203), h #g331): Claude Code 2.1.323 to 2.1.332 read for plugin impact. Maintainer, verbatim: "Read Claude Code 2.1.323-2.1.332". Every CHANGELOG line of the ten releases, and the 2.1.332 binary beside 2.1.322's: every flag, variable, settings key, stream field and control request the plugin uses is unchanged, the model ids and pricing table are identical, two fixes are in its favour (MCP tools with a root `anyOf` reach Claude again with feature flags off; long hooks send a heartbeat that keeps the watchdog fed), and updating to 2.1.332 is safe. Follow-ups in the Backlog: Code Mode, `isSynthetic` on forwarded messages, a read deny holding a comma, `task_list_statuses`, a live interactive run.
 - 2026-11-29: **done** (v0.80.0, PR [#202](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/202), h #g330): the cache keepalive. Maintainer, verbatim: "Cache keepalive (Recommended)". New option `cacheKeepalive` (off by default): a `side_question` on an idle conversation's live `claude` 54 minutes after its last API call, at most 2 pings per idle stretch, 1-hour caches only, never on a busy process or after the cache expired; opencode 2's own warming pings count toward the cap. Measured: a ping renews a 1-hour cache at about a warm turn's cost (5% of a rebuild); live on opencode 2.4.2 the plugin's own timer pinged twice and stopped, and the next turn kept its session and cache.
