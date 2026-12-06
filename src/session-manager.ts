@@ -822,6 +822,50 @@ export function deleteActiveProcessesForSession(sessionID: string): string[] {
   return released
 }
 
+/**
+ * Release one opencode session's Claude sessions after the operator compacted
+ * it with `/compact`, so the next turn starts a fresh Claude session from
+ * opencode's summary instead of resuming the whole transcript.
+ *
+ * A reused session survives an automatic compaction on purpose
+ * (`classifyConversationChange`): opencode's estimate can be wrong, and the
+ * CLI compacts its own session when it nears its window. A manual compaction
+ * is the operator asking for a smaller context. Resuming the transcript keeps
+ * every token of it and adds the summary on top, so the context grows.
+ *
+ * Narrower than `deleteActiveProcessesForSession`, because the session goes
+ * on: its dispatch choices and the models named for it stay. A key whose
+ * transcript may still be written to (a turn in flight, a parked proxy call,
+ * an open plan-mode question) is left alone. Returns the released keys.
+ */
+export function releaseClaudeSessionsAfterCompaction(sessionID: string): string[] {
+  if (!sessionID || sessionID === "default") return []
+  const released: string[] = []
+  const skipped: string[] = []
+  const owned = (key: string, ap?: ActiveProcess) =>
+    ap?.opencodeSessionID === sessionID || describeSessionKey(key).session === sessionID
+  for (const [key, ap] of [...activeProcesses]) {
+    if (!owned(key, ap)) continue
+    if (claudeSessionIsWriting(key)) {
+      skipped.push(key)
+      continue
+    }
+    void deleteActiveProcessAndWait(key)
+    released.push(key)
+  }
+  for (const key of [...claudeSessions.keys()]) {
+    if (!owned(key) || skipped.includes(key) || claudeSessionIsWriting(key)) continue
+    deleteClaudeSessionId(key)
+    clearCompression(key)
+    if (!released.includes(key)) released.push(key)
+  }
+  for (const key of released) clearBackgroundTasks(key)
+  if (skipped.length > 0) {
+    log.notice("kept claude sessions still writing after a manual compaction", { sessionID, skipped })
+  }
+  return released
+}
+
 /** What a proxied call is rejected with when opencode 2 reports its turn stopped. */
 export const STOPPED_TURN_MESSAGE =
   "opencode stopped the turn while it was running its proxy tool calls"

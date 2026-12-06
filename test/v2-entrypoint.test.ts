@@ -25,6 +25,7 @@ import {
   createV2Setup,
   deletedSessionIdV2,
   isOpencodeV2Context,
+  manuallyCompactedSessionIdV2,
   planV2Providers,
   resolveSdkSettings,
   toV2Model,
@@ -373,6 +374,19 @@ test("a V2 session.deleted event names its session in data.sessionID", () => {
   assert.equal(deletedSessionIdV2({ type: "session.updated", data: { sessionID: "ses_1" } }), undefined)
   assert.equal(deletedSessionIdV2({ type: "session.deleted", data: {} }), undefined)
   assert.equal(deletedSessionIdV2(undefined), undefined)
+})
+
+test("a V2 session.compaction.ended event names its session only for a manual compaction", () => {
+  const ended = (data: Record<string, unknown>) => ({ type: "session.compaction.ended", data })
+  assert.equal(manuallyCompactedSessionIdV2(ended({ sessionID: "ses_1", reason: "manual" })), "ses_1")
+  assert.equal(manuallyCompactedSessionIdV2(ended({ sessionID: "ses_1", reason: "auto" })), undefined)
+  assert.equal(manuallyCompactedSessionIdV2(ended({ sessionID: "ses_1" })), undefined)
+  assert.equal(manuallyCompactedSessionIdV2(ended({ reason: "manual" })), undefined)
+  assert.equal(
+    manuallyCompactedSessionIdV2({ type: "session.compaction.started", data: { sessionID: "ses_1", reason: "manual" } }),
+    undefined,
+  )
+  assert.equal(manuallyCompactedSessionIdV2(undefined), undefined)
 })
 
 async function waitFor(condition: () => boolean, timeoutMs = 2_000): Promise<void> {
