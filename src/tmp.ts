@@ -82,13 +82,50 @@ function chooseDir(): string {
   return fallback
 }
 
+/**
+ * Remove a scratch tree without following links into the files they point
+ * at. The skill bridge stages each skill as a directory junction on Windows,
+ * and a recursive `fs.rmSync` on Node 24 (measured on 24.22.1 inside Electron
+ * 45, the runtime of the OpenChamber desktop app) goes through a junction and
+ * deletes the linked skill's files, the plugin's own `SKILL.md` included.
+ * Node 26 does not. So every link below `dir` is unlinked first, and only
+ * then is the rest removed.
+ */
+export function removeScratchTree(dir: string): void {
+  unlinkLinksBelow(dir)
+  fs.rmSync(dir, { recursive: true, force: true })
+}
+
+function unlinkLinksBelow(dir: string): void {
+  let entries: fs.Dirent[]
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return
+  }
+  for (const entry of entries) {
+    const entryPath = path.join(dir, entry.name)
+    if (entry.isSymbolicLink()) {
+      try {
+        fs.unlinkSync(entryPath)
+      } catch {
+        try {
+          fs.rmdirSync(entryPath)
+        } catch {}
+      }
+    } else if (entry.isDirectory()) {
+      unlinkLinksBelow(entryPath)
+    }
+  }
+}
+
 function registerExitCleanup(): void {
   if (registered) return
   registered = true
   process.on("exit", () => {
     for (const dir of createdDirs) {
       try {
-        fs.rmSync(dir, { recursive: true, force: true })
+        removeScratchTree(dir)
       } catch {}
     }
   })
@@ -157,7 +194,7 @@ export function sweepStalePluginTmpDirs(keep?: string): string[] {
     if (isProcessAlive(pid)) continue
 
     try {
-      fs.rmSync(dir, { recursive: true, force: true })
+      removeScratchTree(dir)
       removed.push(dir)
     } catch (err) {
       log.debug("could not remove a stale scratch directory", {

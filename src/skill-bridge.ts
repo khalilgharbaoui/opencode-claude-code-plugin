@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url"
 import { expandHome } from "./accounts.js"
 import { detectCliSupportsFlag } from "./cli-version.js"
 import { log } from "./logger.js"
-import { pluginTmpDir } from "./tmp.js"
+import { pluginTmpDir, removeScratchTree } from "./tmp.js"
 import { SKILL_PLUGIN_NAME } from "./types.js"
 
 /**
@@ -569,7 +569,9 @@ export function buildSkillPluginDir(skills: DiscoveredSkill[]): string | null {
   if (fileExists(manifest)) return root
 
   try {
-    fs.rmSync(root, { recursive: true, force: true })
+    // A partial tree from an earlier spawn holds links to the skills
+    // themselves: remove them without following them.
+    removeScratchTree(root)
     fs.mkdirSync(path.join(root, ".claude-plugin"), { recursive: true })
     fs.mkdirSync(path.join(root, "skills"), { recursive: true })
     fs.writeFileSync(
