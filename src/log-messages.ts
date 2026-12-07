@@ -139,6 +139,7 @@ export const PLUGIN_LOG_MESSAGES: ReadonlySet<string> = new Set([
   "interactive transport dropped non-text content blocks",
   "interactive turn failed",
   "interactiveBypass is ignored: skipPermissions governs the interactive transport too",
+  "kept claude sessions still writing after a manual compaction",
   "malformed data URI, skipping file part",
   "no active process to respawn (start watchdog); ending turn",
   "no configured account could take this turn; it ends here",
