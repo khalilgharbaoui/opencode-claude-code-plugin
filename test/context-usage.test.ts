@@ -162,16 +162,16 @@ function answer() {
 
 const MODEL_ID = "claude-test-context-usage"
 
-const keyFor = (fake: { cwd: string }) =>
-  sessionKey(fake.cwd, `${MODEL_ID}::tools::default::context=["claude-code",null]`)
+const keyFor = (fake: { cwd: string }, modelId = MODEL_ID) =>
+  sessionKey(fake.cwd, `${modelId}::tools::default::context=["claude-code",null]`)
 
 async function streamParts(
   fake: { cliPath: string; cwd: string },
   settings: Record<string, unknown> = {},
   callOptions: Record<string, unknown> = {},
+  modelId = MODEL_ID,
 ): Promise<any[]> {
-  const modelId = MODEL_ID
-  const sk = keyFor(fake)
+  const sk = keyFor(fake, modelId)
   try {
     const model = createClaudeCode({
       cliPath: fake.cliPath,
@@ -439,8 +439,9 @@ test("with no assistant usage in the stream the result's usage is reported as be
   assert.equal(finish.providerMetadata.anthropic.cacheCreationInputTokens, 2048)
 })
 
-test("a mid-turn proxied tool boundary with no earlier reading reports no usage", async () => {
-  // No earlier turn recorded a reading, so the parked step has nothing to repeat.
+test("a mid-turn proxied tool boundary with no earlier reading and a large first call reports no usage", async () => {
+  // No earlier turn recorded a reading, and the parked call's 150,609 is more
+  // than half of the 200,000 an unregistered model gets, so nothing is seeded.
   const parts = await streamParts(createFakeProxyCli("mid-turn"), { proxyTools: ["Task"] })
 
   const finish = onlyFinish(parts)
@@ -449,6 +450,23 @@ test("a mid-turn proxied tool boundary with no earlier reading reports no usage"
   assert.equal(finish.usage.inputTokens.cacheRead, undefined)
   assert.equal(finish.usage.outputTokens.total, undefined)
   assert.equal(finish.providerMetadata.anthropic, undefined)
+})
+
+test("a first turn's parked step reports its own call's context and records it", async () => {
+  // A subagent has only its first turn. On a 1,000,000-token model the parked
+  // call's 150,609 is under half the window, so it becomes the reading.
+  const fake = createFakeProxyCli("mid-turn")
+  const finish = onlyFinish(
+    await streamParts(fake, { proxyTools: ["Task"] }, {}, "claude-opus-5-5"),
+  )
+  assert.equal(finish.finishReason.unified, "tool-calls")
+  assert.equal(finish.usage.inputTokens.total, 9 + 150_000 + 600)
+  assert.equal(finish.usage.inputTokens.cacheRead, 9 + 150_000 + 600)
+  assert.equal(finish.usage.outputTokens.total, 0)
+  assert.equal(
+    frozenContextUsage(keyFor(fake, "claude-opus-5-5"), SESSION)?.cache_read_input_tokens,
+    9 + 150_000 + 600,
+  )
 })
 
 test("a mid-turn proxied tool boundary repeats the previous turn's reading as cache read", async () => {

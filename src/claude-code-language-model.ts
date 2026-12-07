@@ -20,6 +20,7 @@ import {
   getClaudeUserMessage,
   getTrailingUserMessages,
   lastReplyText,
+  pendingPromptSummary,
 } from "./message-builder.js"
 import { userEnvelope } from "./user-envelope.js"
 import {
@@ -120,7 +121,7 @@ import {
   parseDoctorCommand,
 } from "./doctor.js"
 import { claudeConfigDir, resolveSkillPluginDirs } from "./skill-bridge.js"
-import { parseModelId, servedModelId } from "./models.js"
+import { parseModelId, registeredContextWindow, servedModelId } from "./models.js"
 import { reportRetiredFastModel } from "./fast-mode.js"
 import {
   consumeExitPlanModeQuestionResult,
@@ -1879,6 +1880,38 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
       }
     }
 
+    // A compaction of a session that holds only the prompt it started with:
+    // the summary is that prompt, word for word, and no model is called
+    // (`pendingPromptSummary`). A model asked to summarize it wrote "No prior
+    // conversation exists", and the next step had no task.
+    const pendingSummary = compactionMode ? pendingPromptSummary(options.prompt) : null
+    if (pendingSummary !== null) {
+      forgetContextReadings(affinity)
+      log.info("compaction of a session with only its first prompt kept the prompt", {
+        affinity,
+        chars: pendingSummary.length,
+      })
+      const textId = generateId()
+      const stream = new ReadableStream<LanguageModelV3StreamPart>({
+        start(controller) {
+          controller.enqueue({ type: "stream-start", warnings })
+          controller.enqueue({ type: "text-start", id: textId } as any)
+          controller.enqueue({ type: "text-delta", id: textId, delta: pendingSummary })
+          controller.enqueue({ type: "text-end", id: textId })
+          controller.enqueue({
+            type: "finish",
+            finishReason: toFinishReason("stop"),
+            usage: toUsage({ input_tokens: 0, output_tokens: 0 }),
+            providerMetadata: {
+              "claude-code": { synthetic: true, path: "pending-prompt-compaction" },
+            },
+          })
+          controller.close()
+        },
+      })
+      return { stream, request: { body: { text: "" } } }
+    }
+
     // `leanGenerate` (#170): a detached generate call (opencode 2
     // `experimental.generate.text`: no session, no agent) is answered by one
     // lean `claude -p` on the requested model. A failure falls through to a
@@ -3542,6 +3575,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
           verbatimPrompts: self.config.verbatimPrompts !== false,
           holdReadOnlyDrain: self.config.parallelWebfetch !== false,
           compactionMode,
+          contextWindow: registeredContextWindow(effectiveModelId),
           userMsg,
           autoContinueEnabled: autoContinueEnabledFor(
             compactionMode,

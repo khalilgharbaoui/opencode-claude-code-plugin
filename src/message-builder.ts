@@ -643,6 +643,42 @@ function renderReplay(messages: Prompt): string | null {
   return entries.join("\n\n")
 }
 
+/**
+ * opencode 2 can compact a session before its first step: it estimates the
+ * request (system prompt, every tool schema) and compacts when the estimate
+ * crosses its ceiling, even when the session holds nothing but the prompt that
+ * started it. A subagent with many direct tools hits this. The model then
+ * summarizes an empty conversation ("No prior conversation exists"), and when
+ * that summary leaves the prompt out, the next step has no task at all.
+ *
+ * When the compaction request's history is exactly one user message of text
+ * and nothing else, there is nothing to summarize, so the summary is that
+ * message, word for word, with no model call. The request's last user message
+ * is opencode's compaction instruction (as in `buildCompactionHistory`) and
+ * is not history. Returns the summary, or null when the history holds more.
+ */
+export function pendingPromptSummary(prompt: Prompt): string | null {
+  const messages = prompt.filter((message) => message.role !== "system")
+  if (messages.length !== 2) return null
+  const [pending, instruction] = messages
+  if (pending.role !== "user" || instruction.role !== "user") return null
+
+  const parts = pending.content as ReadonlyArray<{ type: string; text?: string }>
+  if (parts.length === 0 || parts.some((part) => part.type !== "text")) return null
+  const text = parts
+    .map((part) => part.text ?? "")
+    .join("\n")
+    .trim()
+  if (!text) return null
+
+  return [
+    "Nothing has been done in this session yet: no step has run, no tool was called and no reply was written.",
+    "The task is the user's message below, word for word. Carry it out now.",
+    "",
+    text,
+  ].join("\n")
+}
+
 function buildCompactionHistory(prompt: Prompt): string | null {
   // Iterate newest-first, accumulate up to MAX_HISTORY_CHARS, then reverse
   // to chronological order. Oldest messages get dropped when the budget

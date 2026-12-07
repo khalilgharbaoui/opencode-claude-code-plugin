@@ -11,7 +11,11 @@ import {
 } from "./cli-events.js"
 import { userEnvelope } from "./user-envelope.js"
 import { effectiveSpawnMcpTimeoutMs } from "./cli-version.js"
-import { frozenContextUsage, recordContextReading } from "./context-reading.js"
+import {
+  frozenContextUsage,
+  recordContextReading,
+  seedContextReading,
+} from "./context-reading.js"
 import {
   deleteActiveProcess,
   deleteClaudeSessionId,
@@ -686,11 +690,21 @@ export function enqueueProxyToolCall(
  * result it is the last call's context, which the next turn's steps then
  * repeat; without one (the usual mid-turn boundary, the CLI parked in a
  * proxied call) it is the reading the conversation's previous turn ended on,
- * never the live context (h #g225).
+ * never the live context (h #g225). A Claude session with no ended turn yet
+ * takes the context of its first such step instead, when it is small enough
+ * (`seedContextReading`).
  */
 function stepUsage(state: TurnState) {
   const claudeSessionId = getClaudeSessionId(state.sessionKey)
   if (!state.resultMeta.usage) {
+    if (!state.compactionMode && state.lastCallUsage) {
+      seedContextReading(
+        state.sessionKey,
+        claudeSessionId,
+        lastCallContextUsage(state.lastCallUsage, state.lastCallUsage),
+        state.contextWindow,
+      )
+    }
     return state.toUsage(frozenContextUsage(state.sessionKey, claudeSessionId))
   }
   const context = lastCallContextUsage(state.lastCallUsage, state.resultMeta.usage)

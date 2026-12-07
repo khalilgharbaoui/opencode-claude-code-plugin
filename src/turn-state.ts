@@ -91,6 +91,8 @@ export interface TurnState {
    * watchdog writes no note into it and never resends its request (h #g323).
    */
   readonly compactionMode: boolean
+  /** The served model's registered window, which caps a first-turn reading. */
+  readonly contextWindow: number
 
   // ---- Spawn slots --------------------------------------------------------
   // Filled by the spawn block before any handler is attached, and replaced
@@ -423,6 +425,8 @@ export interface TurnStateInit {
   /** `parallelWebfetch`. Absent is off, which keeps hand-built states unchanged. */
   holdReadOnlyDrain?: boolean
   compactionMode?: boolean
+  /** `registeredContextWindow` of the served model. Absent is 200,000. */
+  contextWindow?: number
   /** This turn's envelope, which is also what a respawn re-sends. */
   userMsg: string
   /** `autoContinueEnabledFor(compactionMode, configured)`, resolved by the caller. */
@@ -478,6 +482,7 @@ export function createTurnState(init: TurnStateInit): TurnState {
     resultFallbackMs: resolveResultFallbackMs(),
     startWatchdogMs: resolveStartWatchdogMs(),
     compactionMode: init.compactionMode === true,
+    contextWindow: init.contextWindow ?? 200_000,
 
     activeProcess: undefined,
     proc: unassigned(),
