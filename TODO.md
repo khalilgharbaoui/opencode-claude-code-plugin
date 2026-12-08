@@ -80,6 +80,17 @@
 
 ## Backlog
 
+- 2026-12-08, seen 2026-11-26 from Compass's control session: a second copy of a running session after "The
+  server restarted while you were working". An `opencode serve --service` process started at 21:50:51 and ran
+  again every session that was mid-turn ("Continuing after restart"), while the original Claude Code process of
+  at least one of them still lived under its pane's own `opencode serve --stdio`. Two copies of one subagent then
+  built the same feature in one repository for seven minutes; both edited the same module, which stopped loading.
+  16 sessions got a restart turn that evening. The restarted copy has no conversation history (it rebuilds the
+  task from the database), so it cannot know about the first. Find out whose it is: opencode's service resuming a
+  session whose process still runs, or the plugin starting a second `claude` for a session that already has one.
+  A likely fix on the plugin's side: one live process per session id (a lock taken before spawning, and a resume
+  that first looks for the old process). Until then agents follow the operator memory
+  `opencode-restart-duplicate-session`: check ListAgents and git before editing; the copy started first goes on.
 - 2026-11-30, from h #g331 (Claude Code 2.1.323 to 2.1.332): Code Mode. Claude Code 2.1.323 added it as an
   opt-in (`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` in the shell or user settings), and since 2.1.329 it starts with
   nonessential traffic off, so the plugin's own `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` no longer keeps it
