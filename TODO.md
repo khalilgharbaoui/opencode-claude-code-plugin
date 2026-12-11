@@ -80,6 +80,24 @@
 
 ## Backlog
 
+- 2026-12-11, from h #g337, for the main session once PR #212 is merged: mark the upkeep report with
+  `upkeep-report.py --mark-read opencode2 2.5.1` (the newest opencode verified: tarballs, source, binary and a
+  live run; 2.4.5 read without a live run, 2.4.4, 2.4.6 and 2.5.0 not on their own) and
+  `--mark-read claude-code 2.1.337` (the newest Claude Code read).
+- 2026-12-11, from h #g337: read Claude Code 2.1.339 to 2.1.346 (and anything newer) before the maintainer runs
+  `claude update`, which installs the newest release. 2.1.337 is read and safe; `claude install 2.1.337` takes
+  exactly that one. There is no 2.1.338.
+- 2026-12-11, from h #g337: since Claude Code 2.1.334 a plugin spawn on a 1M model is compacted by Claude Code
+  near 400K tokens (telemetry is off on every spawn; measured with a fake API, `pre_tokens: 450010`). The plugin
+  already writes its `context compacted` note. Add a line to `docs/guides/compaction-and-thinking.md` saying so,
+  and that Claude Code's own `/autocompact` keeps a larger window; then decide whether opencode should be told the
+  smaller working window (its gauge stops near 40% of the registered 1M, and its own compaction no longer fires).
+- 2026-12-11, from h #g337, low: Claude Code 2.1.337 says terminal titles with nonessential traffic off "each take
+  a model request". The interactive transport runs its TUI that way, in a PTY nobody sees, and such a request is
+  not in the transcript the synthesized cost reads. The title gate reads the same in 2.1.332 and 2.1.337, so it is
+  unmeasured. Either fill `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` on the interactive spawn as a gap-fill (like
+  `cliHygieneEnv`), or measure a TUI turn against a fake API first.
+
 - 2026-12-08, seen 2026-12-05 and 2026-12-08 in a director session (`ses_dd165646bffeY7Oy4yBUm32iwr`): the Claude
   system prompt carried opencode's plan-mode text ("You are in Plan mode ... You remain in Plan mode until the user
   switches agents") while `session_message.data.agent` for the same turns was `build` (5 Dec 22:41) and `director`
@@ -133,6 +151,9 @@
   screens read unchanged in the binary) and fixtures under `test/fixtures/interactive/2.1.332/`. Check then what
   "pasted text marked for Claude as pasted" (2.1.328, feature flags off) does to the message the transport pastes,
   which calls in bypass mode now raise a dialog (2.1.326), and the Fable usage-credits menu (2.1.323).
+  Added from h #g337: 2.1.337 drops the plan dialog's lead sentence ("Claude has written up a plan and is ready
+  to execute.") and the login screen's "OAuth token has expired"; the classifier keys on neither alone, but check
+  the drawn plan dialog and record `test/fixtures/interactive/` for the version measured.
 - 2026-11-30, from h #g332 (opencode 2.4.3 and 1.19.6): deferred by the maintainer, 2026-11-30, verbatim: "Later (Recommended)", to be fixed after a live measurement. opencode bounds the images a request carries. Past
   25 MiB of inline images the oldest are replaced with one text part ("[This image was removed to reduce the
   request size ...]") until the rest fit 15 MiB; opencode 2 since 2026-07-31 (#39929, cut made stable in #56983),
