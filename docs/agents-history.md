@@ -14877,8 +14877,8 @@ ask before merging anything." Docs only: nothing broke, no code changed.
 Two things had moved by the time the lane ran. Claude Code's CHANGELOG already reaches 2.1.346 (2.1.339 to
 2.1.346 are newer than the report and were NOT read; there is no 2.1.338), and opencode updated itself on this
 machine to 2.5.1 on 2026-12-09 (2.4.4, 2.4.5, 2.4.6, 2.5.0 and 2.5.1 are all published). So the opencode half reads
-2.4.3 against 2.5.1, which covers 2.4.4 and 2.4.5, and the live run is on 2.5.1, the version that actually runs the
-plugin here.
+2.4.3 against 2.4.5 and against 2.5.1 (the main session asked for 2.5.x explicitly), and the live run is on 2.5.1,
+the version that actually runs the plugin here. The verdict per version is at the end.
 
 ### Claude Code: how it was read
 
@@ -15040,8 +15040,10 @@ which nobody has read; `claude install 2.1.337` installs exactly the version rea
 - `@opencode/plugin` and `@opencode/schema` 2.4.3, 2.4.5 and 2.5.1 by tarball with `curl` from registry.npmjs.org.
   None was blocked this time (2.5.1 was two days old), each extracted into its own directory. `@opencode-ai/plugin`
   has nothing newer than 1.19.6 (`latest` is 1.19.6).
-- The source by tag, a blob-less depth-1 fetch of `v2.4.3` and `v2.5.1` from anomalyco/opencode (3,306 files changed
-  under `packages/`), diffed only for the files behind a plugin contract.
+- The source by tag, a blob-less depth-1 fetch of `v2.4.3`, `v2.4.5` and `v2.5.1` from anomalyco/opencode (3,306
+  files changed under `packages/` from 2.4.3 to 2.5.1), diffed only for the files behind a plugin contract. The
+  main session widened the scope to 2.5.x mid-lane (the machine had updated itself); 2.4.5 was kept as its own
+  checkpoint because it is the version the upkeep report named.
 - Runtime strings in the installed 2.5.1 binary (`~/.opencode/bin/opencode`), the same counts h #g332 took on 2.4.3.
 
 ### opencode: what changed, and what it means for the plugin
@@ -15060,7 +15062,7 @@ which nobody has read; `claude install 2.1.337` installs exactly the version rea
    request hook gained an optional `response`; an `experimental.push` domain (phone notifications); artifact
    definitions gained `destination` and receipts; the TUI context gained `markdown.registerInlineMathRenderer` and
    nothing else, so `data.job`, `data.shell` and the slots the sidebar uses are 2.4.3's.
-3. **The `aisdk:` path was rebuilt on a new `Api.http` route**, still calling the provider's `doStream` with the
+3. **The `aisdk:` path was rebuilt on a new `Api.http` route** (`aisdk.ts` changed in both 2.4.5 and 2.5.x), still calling the provider's `doStream` with the
    `LanguageModelV3CallOptions` that `callOptions` builds and streaming its parts back; identity-bearer support was
    added beside it. The live run below is the proof that the plugin's `sdk` hook still serves.
 4. **The `shell` tool's input is unchanged** (`command`, `workdir`, `timeout`, `background`; Code Mode's now drops
@@ -15090,6 +15092,19 @@ logging to a scratch dir, both background probes off.
 - Two spawns in all (the conversation and the child), five reuses. The one WARN was the operator's own Stripe MCP
   needing auth in their Claude Code config. Spend about $0.023 by the running totals.
 
-Not run: 2.4.4, 2.4.5 and 2.4.6 live (2.5.1 superseded them on this machine, and both ends of the diff agree on
-every contract), the interactive transport, the forms, `/btw`, the doctor, the sidebar in a TUI, compaction;
-opencode 1.x has no new release. Gate: typecheck, the full suite and the build.
+### opencode: verdict per version
+
+| Version | What was measured | Verdict |
+|---|---|---|
+| 2.5.1 | `@opencode/plugin` and `@opencode/schema` tarballs, the `v2.5.1` source, the installed binary's strings, and the live run above | Works. Every contract above holds; nothing to change. |
+| 2.4.5 | The same two tarballs and the `v2.4.5` source, no live run | Same as 2.5.1 on every item checked: the compaction `reason`, `session.execution.*` (all four), the `SessionDomain` `Pick` (`form` already added here, still no `active`), `session`, `shell`, `job` and `config/mcp` byte-identical to 2.4.3's, `background-result.ts` and the dispatch answer, and the click commands (`"session.child.first"` 7, `"composer.shell.select"` 3, `.down` and `.up` 2 each in `packages/tui/src`, the same counts at all three tags). |
+| 2.4.4, 2.4.6, 2.5.0 | Not read on their own | Covered only by the two ends that were read (2.4.3 against 2.4.5, and against 2.5.1). |
+
+The `limit` handling on 2.5.1 (opencode merges a user `limit` onto the single `claude-code` provider itself, and
+with `accounts` re-creates a bare `claude-code` provider from the seed's `models` block) was measured by the #206
+lane in PR #211 and is not repeated here.
+
+Not run: 2.4.4 to 2.5.0 live (2.5.1 superseded them on this machine), the interactive transport, the forms, `/btw`,
+the doctor, the sidebar in a TUI, compaction; opencode 1.x has no new release. Gate: typecheck, the full suite
+and the build. The newest opencode verified is 2.5.1, and the newest Claude Code read is 2.1.337: the upkeep
+report's marks after merging are `--mark-read opencode2 2.5.1` and `--mark-read claude-code 2.1.337`.

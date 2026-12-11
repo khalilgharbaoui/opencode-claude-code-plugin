@@ -80,6 +80,10 @@
 
 ## Backlog
 
+- 2026-12-11, from h #g337, for the main session once PR #212 is merged: mark the upkeep report with
+  `upkeep-report.py --mark-read opencode2 2.5.1` (the newest opencode verified: tarballs, source, binary and a
+  live run; 2.4.5 read without a live run, 2.4.4, 2.4.6 and 2.5.0 not on their own) and
+  `--mark-read claude-code 2.1.337` (the newest Claude Code read).
 - 2026-12-11, from h #g337: read Claude Code 2.1.339 to 2.1.346 (and anything newer) before the maintainer runs
   `claude update`, which installs the newest release. 2.1.337 is read and safe; `claude install 2.1.337` takes
   exactly that one. There is no 2.1.338.
