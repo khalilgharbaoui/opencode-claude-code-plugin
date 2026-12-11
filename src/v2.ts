@@ -58,6 +58,7 @@ import {
   ensureProcessExitCleanup,
   holdsNoClaudeState,
   noWorkInFlightHere,
+  releaseClaudeSessionsAfterCompaction,
   releaseIdleForHandover,
   releaseParkedProxyCallsForSession,
   sessionHeldHere,
@@ -431,12 +432,27 @@ export function stoppedSessionIdV2(event: V2Event | undefined): string | undefin
 }
 
 /**
+ * The session the operator compacted with `/compact`, from a V2
+ * `session.compaction.ended` event (`data.reason: "manual"`). Only that
+ * reason: a Claude session survives an automatic compaction on purpose
+ * (`classifyConversationChange`), and that stays as it is.
+ */
+export function manuallyCompactedSessionIdV2(event: V2Event | undefined): string | undefined {
+  if (!event || event.type !== "session.compaction.ended") return undefined
+  if (event.data?.reason !== "manual") return undefined
+  const id = event.data?.sessionID
+  return typeof id === "string" && id.length > 0 ? id : undefined
+}
+
+/**
  * This copy's own handling of one session event, every action idempotent:
  *   - feeds the run-state map `fetchSessionRunState` answers from on a host
  *     with no status route, which is what lets the proxy deadline guard keep a
  *     call opencode is still serving (h #g27) and settles a background task
  *     without its transcript;
  *   - releases a deleted session's `claude` state, as V1's `event` hook does;
+ *   - releases a manually compacted session's Claude sessions, so its next
+ *     turn starts from opencode's summary;
  *   - releases a stopped session's parked proxy calls, as V1's abort does.
  */
 function handleSessionEventHere(event: V2Event | undefined): void {
@@ -447,6 +463,12 @@ function handleSessionEventHere(event: V2Event | undefined): void {
     if (released.length > 0) {
       log.info("released claude state for deleted session", { sessionID: deleted, released })
     }
+    return
+  }
+  const compacted = manuallyCompactedSessionIdV2(event)
+  if (compacted) {
+    const released = releaseClaudeSessionsAfterCompaction(compacted)
+    log.info("released claude sessions after a manual compaction", { sessionID: compacted, released })
     return
   }
   const stopped = stoppedSessionIdV2(event)

@@ -29,6 +29,7 @@ import {
   isTurnInFlight,
   awaitTurnIdle,
   interruptTurn,
+  releaseClaudeSessionsAfterCompaction,
   setActiveProcess,
   setClaudeSessionId,
   spawnClaudeProcess,
@@ -518,6 +519,56 @@ test("deleting a process rejects the broker calls its proxy server can no longer
   assert.equal(serverClosed, true)
   assert.equal(getPendingProxyCalls(key).length, 0)
   assert.equal(rejection?.message, SERVER_CLOSED_MESSAGE)
+})
+
+test("releaseClaudeSessionsAfterCompaction releases one session's idle Claude sessions and keeps a writing one", async () => {
+  const stamp = Date.now()
+  const keyFor = (session: string, model = "claude-opus-5") =>
+    `/tmp/proj-compact-${stamp}::${model}::tools::${session}::context=["claude-code",null]`
+  const killed: string[] = []
+  const register = (key: string, opencodeSessionID: string) => {
+    const { activeProcess } = fakeActiveProcess({ exitOn: "SIGTERM", delayMs: 0 })
+    activeProcess.proc.kill = ((signal?: NodeJS.Signals) => {
+      killed.push(key)
+      Object.defineProperty(activeProcess.proc, "exitCode", { configurable: true, value: 0 })
+      activeProcess.proc.emit("exit", 0, signal ?? null)
+      return true
+    }) as typeof activeProcess.proc.kill
+    activeProcess.opencodeSessionID = opencodeSessionID
+    setActiveProcess(key, activeProcess)
+    return activeProcess
+  }
+  const idle = keyFor("ses_A")
+  const writing = keyFor("ses_A", "claude-haiku-4-5")
+  const evicted = keyFor("ses_A", "claude-sonnet-5")
+  const other = keyFor("ses_B")
+  register(idle, "ses_A")
+  noteTurnStarted(register(writing, "ses_A"))
+  register(other, "ses_B")
+  setClaudeSessionId(idle, "claude-idle")
+  setClaudeSessionId(writing, "claude-writing")
+  setClaudeSessionId(evicted, "claude-evicted")
+  setClaudeSessionId(other, "claude-other")
+  try {
+    assert.deepEqual(releaseClaudeSessionsAfterCompaction("default"), [], "the shared bucket is never matched")
+    assert.deepEqual(releaseClaudeSessionsAfterCompaction(""), [])
+    const released = releaseClaudeSessionsAfterCompaction("ses_A")
+    assert.deepEqual(released.sort(), [idle, evicted].sort())
+    assert.deepEqual(killed, [idle], "only the idle process is stopped")
+    assert.equal(getActiveProcess(idle), undefined)
+    assert.equal(getClaudeSessionId(idle), undefined, "the next turn cannot resume the old transcript")
+    assert.equal(getClaudeSessionId(evicted), undefined)
+    assert.ok(getActiveProcess(writing), "a turn in flight keeps its process")
+    assert.equal(getClaudeSessionId(writing), "claude-writing", "and its session id")
+    assert.ok(getActiveProcess(other), "another session's process survives")
+    assert.equal(getClaudeSessionId(other), "claude-other")
+    assert.deepEqual(releaseClaudeSessionsAfterCompaction("ses_A"), [], "idempotent once the writing key is still busy")
+  } finally {
+    for (const key of [idle, writing, evicted, other]) {
+      deleteActiveProcess(key)
+      deleteClaudeSessionId(key)
+    }
+  }
 })
 
 test("deleteActiveProcessesForSession releases every process and remembered id of one session only", async () => {
