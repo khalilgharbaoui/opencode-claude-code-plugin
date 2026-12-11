@@ -14736,3 +14736,53 @@ marker. PR #205, not yet merged or released.
 Shipped as v0.81.0 on 2026-11-30 (PR #205), a minor release: CI green on Linux and Windows on the PR head, on
 the merge commit `d639a70` before the tag and on the release commit `dee3d6a`, the publish confirmed by the
 `Publish package` step's tail and the version document's shasum (`b3969d33`), with a GitHub Release.
+
+## A manual `/compact` on opencode 2 starts a fresh Claude session (2026-12-11)
+h #g334. Issue #207 and PR #208, by @army113 (David Sluga), merged in the 2026-12-11 fork sweep (the maintainer:
+"time for sweep again", then "Merge both, release v0.81.1 (Recommended)").
+
+The problem, measured by the reporter on Windows 11 with opencode 2 in OpenChamber 2.9.0 and Claude Code 2.1.322
+(context tokens of the last call before `/compact` and of the first after it, from the Claude Code transcript):
+332,069 to 359,477, and in a second run 434,384 to 462,064. opencode stored its summary, but the next turn resumed
+the same Claude session, which still held its whole transcript, so the context grew. The plugin keeps a Claude
+session across a compaction on purpose (h #g242: a shared prefix of zero is a compaction, never a rewind), and for
+an automatic compaction that stays right: opencode's estimate can be wrong, and the CLI compacts its own session
+near its window.
+
+The change: `manuallyCompactedSessionIdV2` (`src/v2.ts`) reads `session.compaction.ended` with
+`data.reason: "manual"`, and `releaseClaudeSessionsAfterCompaction` (`src/session-manager.ts`) stops the session's
+idle `claude` processes, forgets their Claude session ids (with the resume record, the served chain and the
+checkpoints), their compression state and background-task entries, keeps a key still writing with one NOTICE,
+and leaves the dispatch choices, named task models and child sessions alone. Measured by the reporter with the
+change: last call before `/compact` 477,702 tokens, first call after it in a new Claude session 127,816 (mostly
+the system prompt, tools and instructions every fresh session starts with).
+
+Checked in review against the installed opencode 2.4.4 binary: `session.compaction.started` declares
+`reason: ["auto","manual"]`, `session.compaction.ended` reuses that field, and opencode writes
+`reason: X.auto ? "auto" : "manual"`, so the compaction opencode starts on overflow is `auto` and every other is
+`manual`. The turn after the release finds no Claude session and no resume record; after a restart a sibling
+key's record no longer prefixes the compacted history and is refused (`sibling-conversation-changed`). So it
+replays opencode's history, which now starts from the summary. The maintainer's follow-up commit writes the INFO
+line only where something was released, because every plugin copy and location handles the event (h #g268).
+Not changed: opencode 1, whose entry reads no compaction event.
+
+## Removing the scratch directory no longer follows a skill junction (2026-12-11)
+h #g335. Issue #209 and PR #210, by @army113, merged in the same sweep.
+
+On Windows the skill bridge stages each skill as a directory junction under the scratch directory, and the exit
+hook, the stale-pid sweep and `buildSkillPluginDir` removed that tree with a recursive `fs.rmSync`. The reporter's
+repro (a junction to a folder holding `SKILL.md`, then `rmSync(scratch, {recursive: true, force: true})`): Node
+26.12.1 kept the file, Node 24.22.1 (the runtime of Electron 45.2.1, which OpenChamber 2.9.0 ships) deleted it.
+So every live build they ran (0.70.0, 0.75.0, 0.81.0) emptied the plugin's own `skills/claude-code-plugin/` on
+exit or on the next start, and with `bridgeOpencodeSkills` on it would have emptied the operator's own linked
+skill folders. The Windows CI job runs Node 24 but skips `tmp-dir.test.ts` and `skill-bridge.test.ts` as
+POSIX-only, so nothing covered it.
+
+The change: `removeScratchTree` (`src/tmp.ts`) unlinks every link below the tree first and only then removes the
+rest; `readdirSync` with `withFileTypes` reports a junction as a symbolic link on both runtimes, and `unlinkSync`
+(falling back to `rmdirSync`) removes it without touching its target. All three callers use it. The other
+recursive removes in `src/` were checked in review: `lean-generate.ts` removes an empty `mkdtemp` working
+directory and `cleanup-stale.ts` the old unscoped install in opencode's package cache, neither of which the plugin
+fills with links. New `test/scratch-links.test.ts`, kept out of the skipped files so the Windows job runs it; the
+reporter ran a copy of the sweep test on Electron's Node 24.22.1 against master (fails) and with the patch
+(passes).

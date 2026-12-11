@@ -286,7 +286,20 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
+- 2026-12-11: issue [#206](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/issues/206), a user `limit` for a built-in model id is ignored (a lane, h #g336).
+  Maintainer, verbatim: "Honor the user's limit (Recommended)", offered as "A user `limit` beats the built-in
+  and the CLI catalog's window, on both majors, with tests and a docs line." `limit` only, no cost or name.
+- 2026-12-11: read Claude Code 2.1.333 to 2.1.337 and check opencode 2.4.4 and 2.4.5 (a lane, h #g337).
+  Maintainer, verbatim: "Read both now (Recommended)". When merged: `upkeep-report.py --mark-read claude-code
+  2.1.337 --mark-read opencode2 2.4.5` (toolbox).
+
 ## Done
+
+- 2026-12-11: **done** (v0.81.1, PRs [#208](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/208) and [#210](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/210) by @army113, h #g334, h #g335):
+  the fork sweep. Maintainer, verbatim: "time for sweep again", then "Merge both, release v0.81.1
+  (Recommended)". 34 forks: @army113's two new branches were these PRs, @acastro2's LICENSE commit is master's
+  own text, @Research-Warrant has nothing new. The upkeep report's fork check had crashed on a fork's `HEAD`
+  ref (toolbox `b0c620e`).
 
 - 2026-11-30: **done** (v0.81.0, PR [#205](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/205), h #g333): the two questions h #g328 left. Maintainer, verbatim:
   "yes do them most recommended with the most awesome and very very good UX/TUI developer experiance i

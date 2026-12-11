@@ -468,7 +468,11 @@ function handleSessionEventHere(event: V2Event | undefined): void {
   const compacted = manuallyCompactedSessionIdV2(event)
   if (compacted) {
     const released = releaseClaudeSessionsAfterCompaction(compacted)
-    log.info("released claude sessions after a manual compaction", { sessionID: compacted, released })
+    // Every copy and every location handles the event (h #g268); only the one
+    // that held something says so.
+    if (released.length > 0) {
+      log.info("released claude sessions after a manual compaction", { sessionID: compacted, released })
+    }
     return
   }
   const stopped = stoppedSessionIdV2(event)

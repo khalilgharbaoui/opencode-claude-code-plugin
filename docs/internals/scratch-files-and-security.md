@@ -38,6 +38,8 @@ On a shared host the OS tmpdir is world-writable and the pid name is guessable, 
 
 The directory is removed on normal exit. `SIGKILL` skips that, so on first use each run the plugin also sweeps `<tmpdir>/opencode-claude-code-<pid>` directories whose pid is no longer running and which you own. Anything else, another user's directory, a live process's, a symlink, a name that is not exactly that pattern, is left alone. Set `OPENCODE_CLAUDE_CODE_NO_TMP_SWEEP=1` to turn the sweep off.
 
+Links inside the directory, such as the junction a staged skill is on Windows, are unlinked before the rest is removed, so removing it never touches the files a link points at. A recursive delete on Node 24, the runtime of the OpenChamber desktop app, went through such a junction and deleted the linked skill's files, the plugin's own `SKILL.md` included ([#209](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/issues/209)).
+
 ## How the CLI is started on Windows
 
 Until v0.46 every spawn of `claude` passed `shell: true` on `win32`, which hands the whole command line to `cmd.exe` with no quoting at all: an argument containing `&`, `|`, `>`, `<`, `^` or `(` ran as a second command, and an argument containing a space or a quote arrived as several broken ones. The shell was there for a real reason, since `claude` on Windows is normally `claude.cmd`, an npm shim, and `CreateProcess` cannot start a `.cmd` at all.

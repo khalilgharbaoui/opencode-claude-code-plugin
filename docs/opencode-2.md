@@ -37,6 +37,8 @@ opencode 2 gives a plugin no way to ask whether a session is busy and no toast o
 - **Stopping a turn releases the proxied calls it was waiting on**, and interrupts Claude's own turn, instead of leaving them until your next message.
 - **The plugin's warnings appear as toasts** titled `claude-code`, raised by the sidebar half. See [Logging](configuration/logging.md).
 
+A manual `/compact` starts the next turn in a fresh Claude session, built from the summary opencode stores, instead of resuming the old Claude conversation and adding the summary on top of it (measured by [@army113](https://github.com/army113): the last call before `/compact` read 477,702 tokens, the first one after it 127,816). An automatic compaction keeps the Claude session, which compacts itself when it nears its window. This reads opencode 2's compaction events, so on opencode 1 the Claude session is kept either way.
+
 opencode 2.2.3 and later ship their own **Claude Agent** provider (id `claude-agent`). It and this plugin share no provider id, model id, setting or `/connect` entry, and both can be used in one opencode (measured on 2.2.5). Moving a chat from one to the other replays the conversation to the new one as text, because neither can continue the other's Claude session.
 
 To hide Claude Agent, use opencode's own settings; this plugin has no option for it, because it is opencode's provider. Two rules in your opencode config do it:
