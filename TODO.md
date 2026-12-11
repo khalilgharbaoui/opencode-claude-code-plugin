@@ -80,6 +80,15 @@
 
 ## Backlog
 
+- 2026-12-08, seen 2026-12-05 and 2026-12-08 in a director session (`ses_dd165646bffeY7Oy4yBUm32iwr`): the Claude
+  system prompt carried opencode's plan-mode text ("You are in Plan mode ... You remain in Plan mode until the user
+  switches agents") while `session_message.data.agent` for the same turns was `build` (5 Dec 22:41) and `director`
+  (5 Dec 22:42 on, 8 Dec 22:26). The agent kept its read-only rule and refused to act for several messages until it
+  checked the database. The 8 Dec turn was a replay ("no Claude session was available"). Find out where the text
+  comes from: a stale system prompt kept by a resumed or replayed Claude session, or the plan agent's prompt passed
+  regardless of the turn's agent. Fix: build the system prompt from the turn's agent every time, and never carry
+  plan-mode text when the agent is not `plan`. Until then: memory `plan-mode-text-check-agent` (Uitvaart store).
+
 - 2026-12-08, seen 2026-11-26 from Compass's control session: a second copy of a running session after "The
   server restarted while you were working". An `opencode serve --service` process started at 21:50:51 and ran
   again every session that was mid-turn ("Continuing after restart"), while the original Claude Code process of
