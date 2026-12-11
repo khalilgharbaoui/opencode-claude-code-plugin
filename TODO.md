@@ -340,7 +340,10 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-Nothing in progress.
+- 2026-12-12: plan-mode text in a non-plan turn (a lane, `fix/plan-mode-text`, h #g338). Maintainer, verbatim:
+  "Investigate and fix now (Recommended)". The backlog item of 2026-12-08 has the report.
+- 2026-12-12: read Claude Code 2.1.338 to 2.1.346 (a lane, `docs/claude-code-2-1-346`, h #g339). Maintainer,
+  verbatim: "Read now (Recommended)". When merged: `upkeep-report.py --mark-read claude-code 2.1.346` (toolbox).
 
 ## Done
 
