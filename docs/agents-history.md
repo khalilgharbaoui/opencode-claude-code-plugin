@@ -15380,3 +15380,4 @@ Plan text as binding when nothing withdrew it.
 Tests: `test/replay-instruction-updates.test.ts` (9) and one detector case in `test/get-claude-user-message.test.ts`.
 Gate: typecheck, the full suite (2,509 passing), build. No log message added (the `replay bounded` INFO line gained
 an `instructionUpdates` count; INFO lines never reach a bundle).
+PR [#213](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/213), not yet merged or released.
