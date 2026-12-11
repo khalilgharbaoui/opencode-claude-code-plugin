@@ -14786,3 +14786,7 @@ directory and `cleanup-stale.ts` the old unscoped install in opencode's package 
 fills with links. New `test/scratch-links.test.ts`, kept out of the skipped files so the Windows job runs it; the
 reporter ran a copy of the sweep test on Electron's Node 24.22.1 against master (fails) and with the patch
 (passes).
+
+Both shipped as v0.81.1 on 2026-12-11, a patch release: CI green on Linux and Windows on both PR heads, on the
+follow-up commit `ebf0bc7` before the tag and on the release commit `5e4285e`, the publish confirmed by the
+`Publish package` step's tail and the version document's shasum (`4a9904ac`), with a GitHub Release.
