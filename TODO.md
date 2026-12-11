@@ -105,12 +105,13 @@
   `claude-code` provider from the seed's `provider.claude-code.models` block after the plugin expanded the seed
   away, holding stubs of those models (no price; output 32,000 where none was given). Measured on 2.5.1 before
   and after the #206 fix. Decide whether the plugin should keep that provider (planned as the seed) or the docs
-  should say to use account blocks.
+  should say to use account blocks. Deferred by the maintainer, 2026-12-11, verbatim: "Later (Recommended)".
 - 2026-12-11, from h #g336: on opencode 1, a seed entry keyed by a bare id (`claude-sonnet-5-5`) is also
   registered on every non-default account provider as a separate pass-through model under that bare id (price
   0, the `provider model entry is partial` WARN), beside the account's real `claude-sonnet-5-5@<account>`:
   `configModelsForProvider`'s second loop adds every key not already emitted. Measured on 1.19.4 with a
   `claude-code-work` block naming `claude-opus-5-5`. Skip a key whose `@<account>` form was registered.
+  Deferred by the maintainer, 2026-12-11, verbatim: "Later (Recommended)".
 
 - 2026-11-30, from h #g331 (Claude Code 2.1.323 to 2.1.332): Code Mode. Claude Code 2.1.323 added it as an
   opt-in (`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` in the shell or user settings), and since 2.1.329 it starts with
@@ -327,7 +328,7 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## Done
 
-- 2026-12-11: **done** (PR [#211](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/211), not yet merged, h #g336): issue [#206](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/issues/206), a `limit` on a built-in model id was
+- 2026-12-11: **done** (v0.81.2, PR [#211](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/211), h #g336): issue [#206](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/issues/206), a `limit` on a built-in model id was
   ignored. Maintainer, verbatim: "Honor the user's limit (Recommended)", offered as "A user `limit` beats the
   built-in and the CLI catalog's window, on both majors, with tests and a docs line", and `limit` only (no
   `cost`, no `name`). Before: opencode 1.19.4 dropped it on every built-in id; opencode 2.5.1 merged it itself for

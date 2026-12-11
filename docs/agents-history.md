@@ -14861,3 +14861,8 @@ and a user-only `my-custom-model` to 99,999 / 1,111.
   account's real `@<account>` model; measured with a `claude-code-work` block naming `claude-opus-5-5`.
 
 Tests: `test/user-model-limits.test.ts` (14), one doctor test. Gate: typecheck, the full suite (2,499 passing), build. PR [#211](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/211), not yet merged or released.
+
+Shipped as v0.81.2 on 2026-12-11 (PR #211), a patch release: CI green on Linux and Windows on the PR head, on
+the merge commit `dd3281e` before the tag and on the release commit `cd378d8`, the publish confirmed by the
+`Publish package` step's tail and the version document's shasum (`50daeff9`), with a GitHub Release and a reply
+on #206. The two account quirks found here were deferred by the maintainer ("Later (Recommended)").
