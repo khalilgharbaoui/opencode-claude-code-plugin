@@ -203,6 +203,9 @@ test("the missed stretch a reused session gets keeps the update the same way", (
 // Through a real doStream: a session that started on the Plan agent
 // ---------------------------------------------------------------------------
 
+const POSIX_ONLY = process.platform === "win32" ? "the fake-CLI harness is POSIX-only" : false
+const E2E = { timeout: 60_000, skip: POSIX_ONLY } as const
+
 function fixture() {
   const cwd = mkdtempSync(join(tmpdir(), "opencode-instr-"))
   const cliPath = join(cwd, "fake-claude.cjs")
@@ -285,7 +288,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 const envelopeText = (stdin: string): string =>
   JSON.parse(stdin).message.content.map((b: any) => b.text ?? "").join("\n")
 
-test("a fresh claude session for another agent is told the session left Plan mode", async () => {
+test("a fresh claude session for another agent is told the session left Plan mode", E2E, async () => {
   _resetServedConversations()
   const f = fixture()
   try {
@@ -315,7 +318,7 @@ test("a fresh claude session for another agent is told the session left Plan mod
   }
 })
 
-test("a reused session that missed a long stretch is told the session left Plan mode", async () => {
+test("a reused session that missed a long stretch is told the session left Plan mode", E2E, async () => {
   _resetServedConversations()
   const f = fixture()
   try {
