@@ -14860,4 +14860,4 @@ and a user-only `my-custom-model` to 99,999 / 1,111.
   pass-through model under that bare id (price 0, the `provider model entry is partial` WARN), beside the
   account's real `@<account>` model; measured with a `claude-code-work` block naming `claude-opus-5-5`.
 
-Tests: `test/user-model-limits.test.ts` (14), one doctor test. Gate in the PR.
+Tests: `test/user-model-limits.test.ts` (14), one doctor test. Gate: typecheck, the full suite (2,499 passing), build. PR [#211](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/211), not yet merged or released.

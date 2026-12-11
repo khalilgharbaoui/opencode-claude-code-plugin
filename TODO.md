@@ -327,7 +327,7 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## Done
 
-- 2026-12-11: **done** (PR pending, h #g336): issue [#206](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/issues/206), a `limit` on a built-in model id was
+- 2026-12-11: **done** (PR [#211](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/211), not yet merged, h #g336): issue [#206](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/issues/206), a `limit` on a built-in model id was
   ignored. Maintainer, verbatim: "Honor the user's limit (Recommended)", offered as "A user `limit` beats the
   built-in and the CLI catalog's window, on both majors, with tests and a docs line", and `limit` only (no
   `cost`, no `name`). Before: opencode 1.19.4 dropped it on every built-in id; opencode 2.5.1 merged it itself for
