@@ -84,13 +84,13 @@
   `upkeep-report.py --mark-read opencode2 2.5.1` (the newest opencode verified: tarballs, source, binary and a
   live run; 2.4.5 read without a live run, 2.4.4, 2.4.6 and 2.5.0 not on their own) and
   `--mark-read claude-code 2.1.337` (the newest Claude Code read).
-- 2026-12-11, from h #g337: read Claude Code 2.1.339 to 2.1.346 (and anything newer) before the maintainer runs
-  `claude update`, which installs the newest release. 2.1.337 is read and safe; `claude install 2.1.337` takes
-  exactly that one. There is no 2.1.338.
+- 2026-12-11, from h #g337: read Claude Code 2.1.339 to 2.1.346 (and anything newer). The maintainer updated to
+  2.1.346 the same day ("Update to newest (2.1.346)"), so this machine now runs releases nobody has read; the
+  weekly report lists them. There is no 2.1.338.
 - 2026-12-11, from h #g337: since Claude Code 2.1.334 a plugin spawn on a 1M model is compacted by Claude Code
   near 400K tokens (telemetry is off on every spawn; measured with a fake API, `pre_tokens: 450010`). The plugin
-  already writes its `context compacted` note. Add a line to `docs/guides/compaction-and-thinking.md` saying so,
-  and that Claude Code's own `/autocompact` keeps a larger window; then decide whether opencode should be told the
+  already writes its `context compacted` note. The docs line is in `docs/guides/compaction-and-thinking.md` (done
+  2026-12-11, maintainer: "Docs line now, rest later (Recommended)"). Left: decide whether opencode should be told the
   smaller working window (its gauge stops near 40% of the registered 1M, and its own compaction no longer fires).
 - 2026-12-11, from h #g337, low: Claude Code 2.1.337 says terminal titles with nonessential traffic off "each take
   a model request". The interactive transport runs its TUI that way, in a PTY nobody sees, and such a request is
@@ -340,14 +340,15 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-- 2026-12-11: issue [#206](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/issues/206), a user `limit` for a built-in model id is ignored (a lane, h #g336).
-  Maintainer, verbatim: "Honor the user's limit (Recommended)", offered as "A user `limit` beats the built-in
-  and the CLI catalog's window, on both majors, with tests and a docs line." `limit` only, no cost or name.
-- 2026-12-11: read Claude Code 2.1.333 to 2.1.337 and check opencode 2.4.4 and 2.4.5 (a lane, h #g337).
-  Maintainer, verbatim: "Read both now (Recommended)". When merged: `upkeep-report.py --mark-read claude-code
-  2.1.337 --mark-read opencode2 2.4.5` (toolbox).
+Nothing in progress.
 
 ## Done
+
+- 2026-12-11: **done** (PR [#212](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/212), docs only, h #g337): Claude Code 2.1.333 to 2.1.337 read
+  and opencode 2.5.1 verified (2.4.5 read). Maintainer, verbatim: "Read both now (Recommended)", then "Merge it
+  (Recommended)". Nothing broke. Claude Code here was updated to 2.1.346 the same day ("Update to newest
+  (2.1.346)"), the weekly report marked read through 2.1.337 and opencode 2.5.1, and the 400K compaction change
+  got its docs line in `docs/guides/compaction-and-thinking.md` ("Docs line now, rest later (Recommended)").
 
 - 2026-12-11: **done** (v0.81.2, PR [#211](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/211), h #g336): issue [#206](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/issues/206), a `limit` on a built-in model id was
   ignored. Maintainer, verbatim: "Honor the user's limit (Recommended)", offered as "A user `limit` beats the
