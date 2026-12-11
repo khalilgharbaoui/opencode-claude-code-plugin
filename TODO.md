@@ -110,6 +110,13 @@
   unmeasured. Either fill `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` on the interactive spawn as a gap-fill (like
   `cliHygieneEnv`), or measure a TUI turn against a fake API first.
 
+- 2026-12-12, found by the h #g338 lane, not investigated: one `director` conversation
+  (`ses_dd165646bffeY7Oy4yBUm32iwr`) got fresh Claude sessions replayed as text at 5 Dec 22:02 and 22:40 (plus the
+  build key's at 22:41 and another on 8 Dec 00:26), each `[~1,000 earlier messages omitted ...]`. A replay is lossy
+  however it is bounded, so find out what made each one start fresh instead of resuming (a restart the resume
+  store refused, a rewind, a sibling carry that failed). No plugin log is kept for those days; the next case needs
+  `OPENCODE_CLAUDE_CODE_LOG_FILE=1` and the `replaying the conversation as text` NOTICE's `reason`.
+
 - 2026-12-08, seen 2026-11-26 from Compass's control session: a second copy of a running session after "The
   server restarted while you were working". An `opencode serve --service` process started at 21:50:51 and ran
   again every session that was mid-turn ("Continuing after restart"), while the original Claude Code process of
