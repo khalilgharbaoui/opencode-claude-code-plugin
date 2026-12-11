@@ -1458,6 +1458,44 @@ this list lacks is registered too, named from the CLI, at an unknown (zero) pric
   window is the `[1m]` id, which is not registered); later models have 1M/128K. With
   `cliModelCatalog` on the window is the one the installed CLI reports. Recheck vendor pricing/access separately when changing models.
 
+### A user's own model limits
+
+```json
+{
+  "provider": {
+    "claude-code": {
+      "models": {
+        "claude-haiku-5-5": { "limit": { "context": 200000, "output": 32000 } }
+      }
+    }
+  }
+}
+```
+
+- For a registered id the plugin takes `limit` (plus `variants`) from the entry, on both
+  majors, and that limit beats the built-in window and the `cliModelCatalog` window. A
+  field left out keeps the plugin's value; `context`, `input` and `output` are read.
+  opencode 1's config schema requires both `context` and `output` once `limit` is given.
+- Only positive whole numbers count. Anything else is dropped with one WARN per model and
+  field (`ignoring a model limit that is not a positive whole number`, data `model`,
+  `field`); the rest of the entry and the provider still register.
+- `name`, `cost` and every other field of such an entry are NOT taken by the plugin, so
+  prices and the `(N×)` labels stay the plugin's. On opencode 1 that is final. opencode 2
+  applies the config's own fields itself after the plugin, so there a `name` or `cost` on
+  a registered id does change what opencode shows (measured on 2.5.1). Do not suggest
+  `cost` to change billing: the bill is Claude Code's.
+- With `accounts`, entries under `provider.claude-code.models` apply to every
+  `claude-code-<account>` provider (keyed by the bare id; `claude-haiku-5-5@work` works
+  too), unless `provider.claude-code-<account>.models` exists, which replaces them for
+  that account. On opencode 2 the plugin applies them itself, because opencode merges a
+  config limit only onto the provider id the block names.
+- An id the plugin does not register is kept as written, completed from a template
+  (zero price, 200k window) with one WARN (`provider model entry is partial`).
+- `/claude-code-doctor` lists what was applied under **Model limits you set**. Before
+  [#206](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/issues/206) was
+  fixed, a limit on a registered id was ignored on opencode 1 and on opencode 2 account
+  providers; an older release still behaves that way.
+
 ## Verify and diagnose
 
 Offline first: validate edited JSON/JSONC without starting opencode; inspect installed

@@ -127,6 +127,7 @@ export const PLUGIN_LOG_MESSAGES: ReadonlySet<string> = new Set([
   "forking the parent conversation's claude session instead of replaying it",
   "holding a subagent dispatch for the operator's answer",
   "ignoring a failover reset time that is not in the future",
+  "ignoring a model limit that is not a positive whole number",
   "ignoring unknown proxyOpencodeTools entries",
   "ignoring unknown proxyTools entries",
   "interactive permissionMode bypassPermissions ignored: Claude Code prompts for confirmation in the TUI",

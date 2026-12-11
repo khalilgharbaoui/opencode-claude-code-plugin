@@ -1,6 +1,7 @@
 import type { LanguageModelV3 } from "@ai-sdk/provider"
 import { ClaudeCodeLanguageModel } from "./claude-code-language-model.js"
 import { passthroughModel, toConfigModel } from "./models.js"
+import { beginUserModelLimitPass, withUserModelLimit } from "./user-model-limits.js"
 import {
   activateCliModelCatalog,
   effectiveModels,
@@ -458,6 +459,7 @@ function defaultModelsForProvider(
           ...model,
           id: modelId,
           providerID,
+          limit: withUserModelLimit(model.limit, providerModels, id, modelId),
           api: {
             ...model.api,
             id: modelId,
@@ -485,6 +487,11 @@ function defaultModelsForProvider(
  * Build models in OpenCode's config schema format (flat properties like
  * `temperature`, `reasoning`, `cost.cache_read`, `modalities`, etc.)
  * so the config-path provider loader parses them correctly.
+ *
+ * `providerModels` is the operator's own `models` block. For a model this
+ * plugin registers, its variants, `api.npm`/`api.url` and `limit` are taken
+ * from it and nothing else; opencode 1 merges this output over the operator's
+ * entry field by field, so a limit left out here is lost (issue #206).
  */
 export function configModelsForProvider(
   providerModels: OpenCodeProvider["models"],
@@ -504,6 +511,9 @@ export function configModelsForProvider(
       ...model,
       id: modelId,
       providerID,
+      // The operator's `limit` beats the built-in and the CLI catalog's window
+      // (issue #206). Nothing else of the entry is taken: prices and names stay.
+      limit: withUserModelLimit(model.limit, providerModels, id, modelId),
       api: {
         ...model.api,
         id: modelId,
@@ -835,6 +845,7 @@ const server: OpenCodePlugin = async (input) => {
       // --plugin-dir so Claude's own Skill tool can load it.
       registerBundledSkillPath(config)
       config.provider ??= {}
+      beginUserModelLimitPass()
 
       await buildAgentRegistry(config)
 

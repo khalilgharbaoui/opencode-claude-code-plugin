@@ -81,7 +81,7 @@ The table above is the plugin's own list. With `cliModelCatalog` on (the default
 - **Reasoning variants**: only the effort levels the CLI accepts for that model. Claude Code quietly runs a level a model lacks as `high`, so a variant it does not accept is a choice in the picker that changes nothing.
 - **New models**: a model the CLI's own picker offers that this plugin does not list yet is added, named the way the CLI names it. Its price is unknown, so it is registered at zero, like any model you add yourself; `forceModel` and `defaultSubagentModel` accept it.
 
-Prices and the `(N×)` labels always stay the plugin's, because the CLI carries none. A model the installed CLI does not know at all (an old Claude Code and a new model) keeps the plugin's numbers, and `/claude-code-doctor` names it with the release that fixes it. That includes a model older than the Claude Code release that added it even when the CLI answers with a name: Claude Code 2.1.314 calls `claude-fable-5-2` "Fable" at its 200k fallback window, because it files every Fable id under its picker's Fable entry, so the plugin goes by the release in Claude Code's changelog (2.1.321) instead.
+Prices and the `(N×)` labels always stay the plugin's, because the CLI carries none. A `limit` you set yourself wins over the CLI's window ([Overriding model metadata](#overriding-model-metadata)). A model the installed CLI does not know at all (an old Claude Code and a new model) keeps the plugin's numbers, and `/claude-code-doctor` names it with the release that fixes it. That includes a model older than the Claude Code release that added it even when the CLI answers with a name: Claude Code 2.1.314 calls `claude-fable-5-2` "Fable" at its 200k fallback window, because it files every Fable id under its picker's Fable entry, so the plugin goes by the release in Claude Code's changelog (2.1.321) instead.
 
 **How it is read, and what it costs.** Once per Claude Code version, in the background, the plugin starts one short `claude --print --bare --model <id>` per registered model (18 now, about 3 seconds in all on Claude Code 2.1.314) and asks each two read-only questions over the control channel (`initialize` and `get_context_usage`), never a message. `--bare` reads no login, and the plugin removes `ANTHROPIC_API_KEY` from the probe's environment, so there is nothing a request could be billed to; measured against a local server standing in for the API, the probe made no request at all. The answer is kept in `$XDG_STATE_HOME/opencode-claude-code-plugin/cli-models.json` (`0600`), keyed on the real `claude` binary and its version, so it is read again only after `claude update`.
 
@@ -93,7 +93,7 @@ Variants set the underlying reasoning effort. They're regular opencode model var
 
 ## Overriding model metadata
 
-To rename a model, change a limit, or add a custom one:
+To change a model's limits, or add a custom one:
 
 ```json
 {
@@ -101,9 +101,11 @@ To rename a model, change a limit, or add a custom one:
   "provider": {
     "claude-code": {
       "models": {
-        "claude-sonnet-4-6": {
-          "name": "Sonnet (custom)",
+        "claude-sonnet-5-5": {
           "limit": { "context": 200000, "output": 32768 }
+        },
+        "my-custom-model": {
+          "limit": { "context": 100000, "output": 8192 }
         }
       }
     }
@@ -111,4 +113,12 @@ To rename a model, change a limit, or add a custom one:
 }
 ```
 
-Anything you supply is merged on top of the defaults; you don't need to redeclare every model.
+You don't need to redeclare every model; only the ones you name change.
+
+**A model the plugin registers** takes your `limit` and your `variants` (merged on top of its own), on both opencode majors. Your `limit` wins over the window in the table above and over the one [learned from the Claude CLI](#learned-from-the-claude-cli). A field you leave out keeps the plugin's value, and `input` is accepted next to `context` and `output`; opencode 1's own config schema requires both `context` and `output` whenever `limit` is given, so leaving one out works on opencode 2 only. A value that is not a positive whole number is ignored, with one warning per model and field, and the rest of the entry still applies. `/claude-code-doctor` lists what was applied under **Model limits you set**.
+
+The rest of such an entry is not taken by the plugin: names and prices stay the plugin's, so the `(N×)` labels and the cost opencode shows keep matching the bill. On opencode 1 that is what you see. opencode 2 applies the config's own fields itself, after the plugin has registered its models, so there a `name` or `cost` you set for one of these models does change what opencode shows (measured on opencode 2.5.1).
+
+**With [`accounts`](configuration/accounts.md)**, an entry under `provider.claude-code.models` applies to every account's provider (`claude-code-<account>`, model `claude-sonnet-5-5@<account>`), unless that account has a `models` block of its own (`provider.claude-code-<account>.models`), which then replaces it for that account.
+
+**A model id the plugin does not register** is added as you wrote it, with what you left out filled in from a template (zero price, which means unknown, and a 200k window) rather than refused.

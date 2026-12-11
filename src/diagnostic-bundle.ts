@@ -263,6 +263,9 @@ export const BUNDLE_DATA_ALLOWLIST: Readonly<Record<string, BundleValueKind>> = 
   // The API's refusal category on a refusal fallback (`cyber`, `bio`, ...).
   category: "enum",
   delivery: "enum",
+  // A model limit field the operator set to something unusable: one of
+  // `USER_LIMIT_FIELDS` or `limit` itself (h #g336).
+  field: "enum",
   // Why a rewound thread replayed instead of forking: one of
   // `RewindForkRefusal`'s kebab tokens (h #g282).
   forkRefused: "enum",

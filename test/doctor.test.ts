@@ -1135,3 +1135,18 @@ test("the model catalog section says what the probe changed, added and found unk
   const bundled = formatDoctorReport(withholdFreeText({ ...report, modelCatalog }))
   assert.match(bundled, /`claude-haiku-5-5` \(needs 2\.1\.293\)/)
 })
+
+test("the doctor lists the model limits the operator set, and nothing when there are none (h #g336)", () => {
+  assert.doesNotMatch(formatDoctorReport(report), /Model limits you set/)
+  assert.doesNotMatch(formatDoctorReport({ ...report, userModelLimits: new Map() }), /Model limits you set/)
+  const userModelLimits = new Map([
+    ["claude-sonnet-5-5@work", { context: 654_321, output: 7_777 }],
+    ["claude-haiku-5-5", { context: 123_456 }],
+  ])
+  const text = formatDoctorReport({ ...report, userModelLimits })
+  assert.match(text, /\*\*Model limits you set\*\*/)
+  assert.match(text, /\| `claude-haiku-5-5` \| 123456 \| built-in \| built-in \|/)
+  assert.match(text, /\| `claude-sonnet-5-5@work` \| 654321 \| built-in \| 7777 \|/)
+  // Model ids and numbers only, so a bundle keeps the table whole.
+  assert.match(formatDoctorReport(withholdFreeText({ ...report, userModelLimits })), /\| 123456 \|/)
+})

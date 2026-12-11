@@ -14790,3 +14790,74 @@ reporter ran a copy of the sweep test on Electron's Node 24.22.1 against master 
 Both shipped as v0.81.1 on 2026-12-11, a patch release: CI green on Linux and Windows on both PR heads, on the
 follow-up commit `ebf0bc7` before the tag and on the release commit `5e4285e`, the publish confirmed by the
 `Publish package` step's tail and the version document's shasum (`4a9904ac`), with a GitHub Release.
+
+## A user's own model limits win (2026-12-11)
+
+h #g336. Issue [#206](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/issues/206) (@kevincojean):
+a `limit` (`context`, `output`) under `provider.claude-code.models.<id>` had no effect for a built-in id such as
+`claude-haiku-5-5`, `claude-sonnet-5-5` or `claude-opus-5-5`, with `cliModelCatalog: false` too, on opencode
+1.19.5; their reading of `dist/index.js` was that `configModelsForProvider` copied only `variants` and
+`api.npm`/`api.url` from such an entry. Offered "Honor the user's limit (Recommended)": "A user `limit` beats the
+built-in and the CLI catalog's window, on both majors, with tests and a docs line." The maintainer picked it, and
+said `limit` only: no `cost`, no `name`.
+
+### Measured before the fix
+
+Every probe ran the plugin from the lane's worktree `dist`, under scratch `XDG_CONFIG_HOME`, `XDG_DATA_HOME`,
+`XDG_STATE_HOME` and `XDG_CACHE_HOME`, with the model and command probes off and no model call at all. The config
+set `claude-haiku-5-5` to 123,456 / 4,321, `claude-sonnet-5-5` to 654,321 (plus 7,777 output on opencode 1),
+and a user-only `my-custom-model` to 99,999 / 1,111.
+
+- **opencode 1.19.4** (`~/.opencode1/bin/opencode models claude-code --verbose`): Haiku, Sonnet and Opus all
+  1,000,000 / 128,000; `my-custom-model` 99,999 / 1,111. A `limit` without `output` is refused by opencode 1's
+  own config schema ("Missing key provider.claude-code.models.claude-sonnet-5-5.limit.output"), so a partial
+  limit cannot be written there at all. Read out of the binary: the `provider.models` hook runs first and only for
+  a provider already in the database, which `claude-code` never is, so `defaultModelsForProvider` is dead code on
+  1.19.4; the config providers are then built field by field, `limit:{context:m.limit?.context??R?.limit?.context
+  ??0,input:m.limit?.input??...,output:...}`, where `m` is the entry the plugin's config hook wrote. That entry
+  carried the catalog's limit, so the operator's was gone before opencode looked.
+- **opencode 2.5.1** (the machine's `opencode` had moved on from 2.4.4; `opencode serve` on a private port and
+  `GET /api/model`, which answers `{data: []}` until the plugin's transform has settled and the full list after):
+  with one provider, Haiku 123,456 / 4,321 and Sonnet 654,321 / 128,000. opencode 2 already did it: its
+  `opencode.config.provider` plugin runs after plugin transforms and sets `N.limit={...N.limit,...U.limit}` for
+  every config model with a `limit`. It also applied a config `name` and `cost` on a built-in id ("My Haiku",
+  input 99), which is the host's own doing. **With `accounts: ["work"]`** the account providers got nothing
+  (`claude-code-default` and `claude-code-work` at 1,000,000 / 128,000), because that merge writes only the
+  provider id the block names, and since the plugin removed the seed, opencode re-created a bare `claude-code`
+  provider holding stubs of the seed's models (no price, output 32,000 where the user gave none).
+
+### What was built
+
+- `src/user-model-limits.ts`: `readUserModelLimit` takes `context`, `input` and `output` when each is a positive
+  safe integer and drops anything else with one WARN per model and field per process ("ignoring a model limit
+  that is not a positive whole number", data `model` and `field`, `field` added to the bundle allowlist as an
+  enum); `withUserModelLimit` lays them over the registered model's limit, matching the entry by the bare id
+  first and the `@account` id second, the precedence the rest of the entry already had; the doctor's snapshot
+  is reset by `beginUserModelLimitPass` at each registration pass.
+- opencode 1: `configModelsForProvider` and `defaultModelsForProvider` apply it after the catalog overlay. The
+  account expansion already handed each account provider its own `models` block or else the seed's.
+- opencode 2: `planV2Providers` takes a lookup, `configuredModelEntries` (V1's `provider.<id>.models` and V2's
+  `providers.<id>.models`, V2's entry winning), and an account provider takes its own block or else the seed's,
+  as on opencode 1. `toV2Model` carries `limit.input` when set.
+- `/claude-code-doctor` has a **Model limits you set** section, model ids and numbers only.
+
+### Measured after the fix
+
+- opencode 1.19.4, one provider: Haiku 123,456 / 4,321, Sonnet 654,321 / 7,777, Opus 1,000,000 / 128,000 (not
+  named), `my-custom-model` 99,999 / 1,111; names and prices unchanged (`Claude Haiku 5.5 (0.1×)`, input 0.1).
+  With `accounts: ["work"]` and a `claude-code-work` block naming only Opus: `claude-code-default` took the seed's
+  limits and `claude-code-work` only its own (Opus 222,222 / 3,333), as designed. With `context: -5` and
+  `output: 2.5` on Opus: two WARNs, Opus registered at its built-in limit, Haiku's limit still applied.
+- opencode 2.5.1, one provider: unchanged from before (opencode already merged). With `accounts: ["work"]`:
+  `claude-code-default/claude-haiku-5-5` and `claude-code-work/claude-haiku-5-5@work` both 123,456 / 4,321, and
+  Sonnet on both 654,321 / 128,000.
+
+### Not fixed here, written to `TODO.md`
+
+- opencode 2 re-creates a bare `claude-code` provider from the seed's `models` block when `accounts` expands it
+  away (stub models, no price), measured before and after.
+- On opencode 1 a seed entry keyed by a bare id is also registered on every account provider as a separate
+  pass-through model under that bare id (price 0, the `provider model entry is partial` WARN), beside the
+  account's real `@<account>` model; measured with a `claude-code-work` block naming `claude-opus-5-5`.
+
+Tests: `test/user-model-limits.test.ts` (14), one doctor test. Gate: typecheck, the full suite (2,499 passing), build. PR [#211](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/211), not yet merged or released.

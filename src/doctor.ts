@@ -40,6 +40,7 @@ import {
 } from "./read-rules.js"
 import { describeLogFile, log } from "./logger.js"
 import { snapshotCliModelCatalog, type CliModelCatalogSnapshot } from "./cli-model-catalog.js"
+import { snapshotUserModelLimits, type UserModelLimit } from "./user-model-limits.js"
 import {
   DAY_MS,
   isLoginExpiryDue,
@@ -259,6 +260,12 @@ export interface DoctorReport {
    * so a report built by hand renders without it.
    */
   modelCatalog?: CliModelCatalogSnapshot
+  /**
+   * The `limit` fields the operator set on registered models, which beat the
+   * built-in catalog and the CLI's window (issue #206, h #g336). Optional, and
+   * the section is left out when it is empty.
+   */
+  userModelLimits?: ReadonlyMap<string, UserModelLimit>
   /** Background subagents: the gate as last read, and what this process did. */
   backgroundSubagents: {
     gate: BackgroundSubagentGate | undefined
@@ -550,6 +557,13 @@ export function formatDoctorReport(report: DoctorReport): string {
     lines.push(...formatModelCatalog(report.modelCatalog))
   }
 
+  if (report.userModelLimits && report.userModelLimits.size > 0) {
+    lines.push("")
+    lines.push("**Model limits you set**")
+    lines.push("")
+    lines.push(...formatUserModelLimits(report.userModelLimits))
+  }
+
   if (report.accountUsage) {
     lines.push("")
     lines.push("**Account usage**")
@@ -638,6 +652,25 @@ export function formatDoctorReport(report: DoctorReport): string {
  * anything the plugin wrote, so a bundle withholds them through
  * `withholdFreeText` and only the counts survive.
  */
+/**
+ * The limits the operator set under `provider.claude-code.models`, as the last
+ * registration applied them. Model ids and numbers only, so a bundle keeps it.
+ */
+export function formatUserModelLimits(limits: ReadonlyMap<string, UserModelLimit>): string[] {
+  const cell = (value: number | undefined) => (value === undefined ? "built-in" : String(value))
+  const lines = [
+    "They win over the built-in catalog and the window the Claude CLI reports. " +
+      "A field left out keeps the built-in value.",
+    "",
+    "| Model | context | input | output |",
+    "|---|---|---|---|",
+  ]
+  for (const [model, limit] of [...limits].sort(([a], [b]) => a.localeCompare(b))) {
+    lines.push(`| \`${model}\` | ${cell(limit.context)} | ${cell(limit.input)} | ${cell(limit.output)} |`)
+  }
+  return lines
+}
+
 /**
  * What the model probe (h #g279) changed about the registered catalog. Every
  * value here is a model id, a version, a number or a kebab reason token, so a
@@ -1292,6 +1325,7 @@ export async function gatherDoctorReport(
     loginExpiry: snapshotLoginExpiries(),
     turnEstimate: assessTurnEstimate(),
     modelCatalog: snapshotCliModelCatalog(),
+    userModelLimits: snapshotUserModelLimits(),
     backgroundSubagents: {
       gate: snapshotBackgroundSubagentGate(),
       ledgers: snapshotBackgroundTasks(),
