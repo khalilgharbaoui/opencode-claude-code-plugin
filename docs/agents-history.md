@@ -14866,3 +14866,230 @@ Shipped as v0.81.2 on 2026-12-11 (PR #211), a patch release: CI green on Linux a
 the merge commit `dd3281e` before the tag and on the release commit `cd378d8`, the publish confirmed by the
 `Publish package` step's tail and the version document's shasum (`50daeff9`), with a GitHub Release and a reply
 on #206. The two account quirks found here were deferred by the maintainer ("Later (Recommended)").
+
+## Claude Code 2.1.333 to 2.1.337 and opencode 2.4.4 to 2.5.1, read for plugin impact (2026-12-11)
+
+h #g337. The weekly upkeep report listed Claude Code 2.1.333 to 2.1.337 as unread (installed here: 2.1.332, read in
+h #g331) and opencode 2.4.5 as out (the plugin was checked through 2.4.3 in h #g332). The maintainer picked "Read
+both now (Recommended)": "One lane reads the Claude Code releases and checks opencode 2.4.4/2.4.5, then reports; I
+ask before merging anything." Docs only: nothing broke, no code changed.
+
+Two things had moved by the time the lane ran. Claude Code's CHANGELOG already reaches 2.1.346 (2.1.339 to
+2.1.346 are newer than the report and were NOT read; there is no 2.1.338), and opencode updated itself on this
+machine to 2.5.1 on 2026-12-09 (2.4.4, 2.4.5, 2.4.6, 2.5.0 and 2.5.1 are all published). So the opencode half reads
+2.4.3 against 2.5.1, which covers 2.4.4 and 2.4.5, and the live run is on 2.5.1, the version that actually runs the
+plugin here.
+
+### Claude Code: how it was read
+
+- The CHANGELOG's five entries for 2.1.333 to 2.1.337 (lines 494 to 1486 of `main` on 2026-12-11, about 990
+  lines), every line, the VS Code, web, Remote Control, Claude Tag and mod ones included.
+- The 2.1.337 darwin-arm64 binary, downloaded from `downloads.claude.ai/claude-code-releases/2.1.337/` into a
+  scratch directory, its SHA-256 checked against that release's `manifest.json` (`75b51a9f...`), never installed.
+  Read with `rg -a` beside the installed 2.1.332. Some minified code around `sendKeepAlive`, the auto-compact
+  window and `servedDefaultAutoCompactWindow` trips this machine's output redaction (a false positive on
+  minified JavaScript); those questions were answered by measuring instead.
+- Mechanical checks: every `--flag` the plugin's `src/` passes (32) is in 2.1.337; every Claude Code variable it
+  sets or reads is there (the ten that are not are absent from 2.1.332 too: nine are the plugin's own, such as
+  `CLAUDE_CODE_RESULT_FALLBACK_MS`, and `CLAUDE_CODE_SHOW_THINKING_SUMMARIES` is an operator's value the plugin
+  only respects); every `--settings` key it writes, every stream field and control request it
+  reads or sends (the list in h #g331) is present; the pricing table's first 6,000 characters are byte-identical
+  (`test/interactive-usage.test.ts`'s pinned table holds); the model ids are the same 32; the assistant-error kinds
+  are the same 13; the retirement dates are the same (the 2026-12-14 one is standalone Claude Design closing, not a
+  model; Opus 4.5's 2027-01-22 is unchanged, h #g331 item 8).
+- Free probes, no model call, all logged out or against a local fake API (`_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL=1`,
+  a fake key, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`), 2.1.332 against 2.1.337 each time:
+  - the plugin's headless argv (`--disallowedTools Bash Edit Write WebFetch Task 'Read(*.env)'` as several values,
+    `--thinking-display summarized`, `--settings` with `fastMode` and `claudeMdExcludes`, `--max-turns`,
+    `--effort low`), the lean argv (`--tools ""`, `--setting-sources ""`, `--disable-slash-commands`) and a
+    one-value `--tools "Read,Glob,Grep"`, each sending `/cost`: exit 0, nothing on stderr, the same 18 tools;
+    2.1.337 adds a `written_at` field to `init` and `result`, which the parser ignores;
+  - a reply that stalls mid-text, and a request that never answers, after a tool round, watched for 120 s with the
+    toolbox's `api-hang-probe.mjs` (`longwait-mid`, `longwait`);
+  - a logged-out turn and a 529 with `CLAUDE_CODE_MAX_RETRIES=0`, reading the first characters of the `<synthetic>`
+    reply and the `result`;
+  - an auto-compact probe on `claude-opus-5-5`: the third reply reports a 450,000-token reading
+    (`cache_read_input_tokens`), and three more messages follow.
+
+### Claude Code: verdicts, most important first
+
+1. **Behaviour change, handled, worth telling users: Claude Code now compacts a plugin conversation near 400K
+   tokens on 1M models.**
+
+   > Changed auto-compact's per-model auto setting to near 400K on most current 1M models, `-p` and SDK runs too (rolling out; on now with third-party providers or telemetry off); see `/autocompact` (2.1.334)
+
+   Every plugin spawn has telemetry off. 2.1.337 holds `EUs=400000` and `RUs(e)`, which returns it when the
+   entrypoint is in a set that includes `sdk-cli` (the plugin's), no window was served by the server (flags are not
+   fetched on any plugin spawn), the model has an entry, and the operator's settings hold no per-model window of
+   their own (`/autocompact`); 2.1.332 has no such constant. Measured with the fake API: given the 450,000-token
+   reading, 2.1.337 sent a compaction before the next request (`system`/`status` `compacting`, then
+   `compact_boundary` with `trigger: "auto"`, `pre_tokens: 450010`, `post_tokens: 2640`, the next request carrying
+   5 messages instead of 8), and 2.1.332 answered all four messages with no compaction. The plugin already handles
+   the frame mid-turn: it writes its `▌ **context compacted:**` note with both token counts and drops the key's
+   rewind checkpoints (h #g282); the next finish reports the smaller last call. What changes for a user: on Opus
+   5.5, Sonnet 5.5, Fable 5.2 and Haiku 5.5, Claude keeps a summary instead of the full conversation from about
+   400K on, opencode's own compaction (which works to the registered 1M limit) should no longer fire, because the
+   usage the plugin reports is the compacted call's, and its gauge stops near 40%. An operator who wants the old
+   window has Claude Code's own `/autocompact`: the 400K default yields to a per-model window held in their
+   settings (read in `zka`, not measured), and a headless spawn reads the user settings of its account's config
+   dir. Backlog: a line in the docs, and whether opencode's gauge should be told.
+
+2. **No change needed, measured: the `keep_alive` lines do not reach a turn.**
+
+   > Changed SDK sessions to end background commands, monitors and wakeups once the host is gone and no subagent runs; `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` opts out; stream-json adds `keep_alive` lines (2.1.333)
+
+   The plugin's line handler resets the 90 s wire-inactivity watchdog on every line (h #g318), so a `keep_alive`
+   written on a timer during a turn would keep a dead stream alive forever. Read: 2.1.337 writes it from a 30 s
+   interval only inside control requests an SDK host sends (`fork_conversation`, `add_directory`,
+   `register_repo_root`, `stage_file`, `read_file`, `mcp_call`; the plugin sends none), and from the
+   `session_keepalive_background_wait` pass, which runs while the session waits on background work after a turn.
+   Measured: with a reply stalled mid-text and with a request that never answered, 2.1.337 wrote nothing at all to
+   stdout for 120 s, so the watchdog still closes a dead stream. A `keep_alive` between turns (only with a
+   CLI-side background task, which a default install's proxied `Bash` prevents) is buffered like any other frame
+   with nothing to render (h #g253).
+
+3. **No change needed, measured: the `∷` mark does not reach stream-json text.**
+
+   > Changed most warnings, errors and notices in the conversation to start with a ∷ mark, so they are easier to tell apart from Claude's replies (2.1.337)
+
+   Both versions answered the logged-out turn with `Not logged in · Please run /login` and the 529 with `API Error:
+   529 Overloaded. ...`, first code point `N` and `A`, in the `<synthetic>` reply and the `result` alike. The mark is
+   the TUI's drawing. Every text matcher the plugin has is unanchored anyway (`ACCOUNT_LIMIT_PATTERNS`,
+   `limitFactsFromText`'s `\b(?:session|5-hour) limit\b`, the stderr `includes` checks).
+
+4. **No change needed: the several-values launch stop does not reach the plugin's flags.**
+
+   > Changed `--allowedTools` and `--tools` to stop the launch on some lists given as several values; put the list in one value, such as `--allowedTools "Read,Edit,Write"` (2.1.333)
+
+   > Fixed launches stopping when `--allowedTools` or `--tools` held an old tool name or a bare `*`, and the resume command printed at exit being refused for some lists (regression in 2.1.333) (2.1.337)
+
+   The plugin never passes `--allowedTools` (the interactive transport puts its allow list in `--settings`'
+   `permissions.allow`), joins the interactive `--tools` into one value (`interactiveExtraArgs`), and passes
+   `--tools ""` for the lean spawns. `--disallowedTools` is still variadic and not named by the change; probed
+   above with six values, no warning.
+
+5. **Unmeasured, a one-line precaution offered: terminal titles on the interactive transport.**
+
+   > Fixed missing terminal titles with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` set: each takes a model request, and `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` stops them (2.1.337)
+
+   The interactive transport runs the TUI with nonessential traffic off, in a PTY nobody looks at. The title
+   generator's own gate reads the same in both binaries (`DISABLE_TERMINAL_TITLE`, essential-traffic mode, or the
+   `sdk-cli` flag), so whether the TUI now spends a request per title was not settled by reading; such a request is
+   not in the transcript, so the synthesized cost would not count it (h #g208). Backlog: fill
+   `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` on the interactive spawn like the other hygiene variables (gap-fill only),
+   or measure first.
+
+6. **The interactive transport's screens still read, with two wording changes.** Every string the classifier and
+   `planApprovalKeys` key on is in 2.1.337 ("Is this a project you created or one you trust?", "Yes, I trust this
+   folder", "Would you like to proceed?", "Tell Claude what to change", "No, keep planning", "Claude wants to exit
+   plan mode", "Resume this conversation?", "Start a new conversation", "manually approve edits", "auto-accept
+   edits", "No, exit", the login and onboarding lines). Gone: the plan dialog's lead sentence "Claude has written up
+   a plan and is ready to execute." (the heading is now "Would you like to proceed?" alone, with the numbered
+   choices after it, which is what the pattern needs) and "OAuth token has expired" (one of the login screen's five
+   alternatives; the other four remain). `INTERACTIVE_MEASURED_CLI` stays 2.1.314 until a live run (h #g331's
+   backlog item covers it). Also in 2.1.337: "Changed number shortcuts above the prompt, such as a survey's, to
+   ignore a digit that was pasted"; the transport answers a plan dialog with a typed digit, not a paste.
+
+7. **New stream and transcript shapes, ignored as they should be.** A `system`/`ui_invalidate` frame before `init`
+   in a `--bare` run (not on the plugin's own argv), `written_at` on `init` and `result`, and an
+   `api-request-route` transcript record (the other bookkeeping records the hang probe saw, `atis-latch`,
+   `api-request`, `api-request-shape`, `tools-used`, are already in 2.1.332 transcripts). The parser skips system
+   subtypes it does not know, and the transport counts usage from `assistant` records only (`isApiCallRecord`).
+
+### Claude Code: no impact
+
+- `set_model` now retries an "overloaded" answer for up to 2.5 s (2.1.333): inside the live switch's 10 s
+  (`liveSwitchTimeoutMs`, h #g278).
+- "Fixed reading a larger file, large MCP results, `@` mentions and `/context` hanging for 10 minutes or more when
+  the token count request got no answer" and "Fixed tool calls to HTTP MCP servers that offer no GET stream hanging
+  for up to 5 minutes after the server or a proxy closed the response stream" (2.1.333), "Fixed a delay of up to 25
+  seconds before tools appear from HTTP MCP servers whose change-notification stream is never acknowledged"
+  (2.1.336): in the proxy's favour.
+- Resume after a crash or kill with feature flags off (2.1.336), a SIGTERM'd `claude -p` losing a running
+  command's result (2.1.335), `claude -p --resume` with a non-text saved name (2.1.336) or a title with a colon
+  (2.1.334): in favour of every resume the plugin does.
+- "Improved MCP tool calls after compaction on third-party providers or with telemetry or feature flags turned
+  off: Claude now knows which tools it had loaded" (2.1.337): in favour of the deferred proxy tools after item 1's
+  compaction.
+- "Fixed background requests such as prompt suggestions, `/btw` and `/recap` sometimes consulting the advisor"
+  (2.1.333): in favour of the side questions (h #g120, h #g299, h #g330).
+- "Changed `claude -p` and SDK runs to end with `is_error: true` and exit 1 when auto mode could not check an
+  action" (2.1.337, `CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR`): only under auto mode, which the plugin does
+  not set; such a result already finishes as an error (h #g281).
+- An `Interrupt` hook event (2.1.335): it needs `--include-hook-events` to reach the stream, which the plugin never
+  passes (h #g184).
+- "Changed `/model` to leave out retired models" (2.1.336): fewer picker ids for the catalog probe, which never
+  adds a retired id (h #g279, h #g302).
+- "an unknown 400 or 422 is silently resent, then without earlier thinking" (2.1.334): Claude Code's own retry,
+  inside one request as the plugin sees it.
+- Code Mode fixes (2.1.333, 2.1.334): the h #g331 backlog item stands; nothing here sets the variable.
+- Everything else in the five entries is mods, VS Code, Desktop, the web, cloud and self-hosted sessions, Remote
+  Control, Claude Tag, computer use, artifacts, Bedrock, Vertex and Foundry, and native Bash and PowerShell (Bash
+  is proxied by default).
+
+### Can the maintainer update Claude Code
+
+To 2.1.337, yes: every flag, variable, settings key, stream field, error kind and control request the plugin uses is
+there unchanged, the model ids and pricing table are identical, the plugin's argv starts with no warning, a dead
+stream still goes quiet for the watchdog, and the one behaviour change (item 1) is handled by the plugin and is
+Claude Code's choice for every client. `claude update` would install the newest release, 2.1.346 on 2026-12-11,
+which nobody has read; `claude install 2.1.337` installs exactly the version read here.
+
+### opencode: how it was read
+
+- `@opencode/plugin` and `@opencode/schema` 2.4.3, 2.4.5 and 2.5.1 by tarball with `curl` from registry.npmjs.org.
+  None was blocked this time (2.5.1 was two days old), each extracted into its own directory. `@opencode-ai/plugin`
+  has nothing newer than 1.19.6 (`latest` is 1.19.6).
+- The source by tag, a blob-less depth-1 fetch of `v2.4.3` and `v2.5.1` from anomalyco/opencode (3,306 files changed
+  under `packages/`), diffed only for the files behind a plugin contract.
+- Runtime strings in the installed 2.5.1 binary (`~/.opencode/bin/opencode`), the same counts h #g332 took on 2.4.3.
+
+### opencode: what changed, and what it means for the plugin
+
+1. **The contracts the plugin depends on are unchanged.** `session.compaction.started` and `.ended` still carry
+   `reason: Schema.Literals(["auto", "manual"])` (`ended` reuses `started`'s field), which h #g334's release reads.
+   `session-event` gained only `session.tool.durable`; `session`, `shell`, `job` and `config/mcp` are untouched, so
+   `Session.Info`, the shell and job shapes and the MCP config are 2.4.3's. `background-result.ts` is unchanged and
+   the binary holds `<background-result ${` (1) and "You will receive a <background-result kind="subagent"> message
+   when it goes idle" (3); `session.execution.started` (10), `.interrupted` (13), `"session.child.first"` (6),
+   `"composer.shell.select"`, `.down` and `.up` (2 each) and "Command moved to the background (shell ID:" (2) have
+   h #g332's counts. The agent loader is unchanged and the binary still names an agent after a string `name:`
+   (h #g332 item 1). `SessionRequestKind` is still `primary | compaction | title | generate`, and the
+   `<system-update>` lowering still lives in `protocols/shared.ts`.
+2. **Plugin API, additive.** `SessionDomain` gained `form` (`session.active` is still absent, h #g176); the HTTP
+   request hook gained an optional `response`; an `experimental.push` domain (phone notifications); artifact
+   definitions gained `destination` and receipts; the TUI context gained `markdown.registerInlineMathRenderer` and
+   nothing else, so `data.job`, `data.shell` and the slots the sidebar uses are 2.4.3's.
+3. **The `aisdk:` path was rebuilt on a new `Api.http` route**, still calling the provider's `doStream` with the
+   `LanguageModelV3CallOptions` that `callOptions` builds and streaming its parts back; identity-bearer support was
+   added beside it. The live run below is the proof that the plugin's `sdk` hook still serves.
+4. **The `shell` tool's input is unchanged** (`command`, `workdir`, `timeout`, `background`; Code Mode's now drops
+   `timeout` too), and its background answer keeps both sentences h #g308 relies on. Its output metadata renamed
+   `outputPath` to `fullOutputPath`, which nothing in the plugin reads.
+5. **The subagent tool, title and `session.generate`** moved onto the new `AI` client with no change a provider can
+   see: model refs resolve through `Model.resolveRef` (opencode's own error text, which the plugin passes through,
+   h #g255), the title prompt keeps its `<message>` and `<conversation>` elements (h #g296), and `generate` keeps
+   its options and forced `respond` tool (h #g332 item 3's backlog stands).
+6. Not plugin-facing: a context-usage schema with buckets for opencode's own gauge, image and video generation
+   blobs, durable Code Mode jobs, identity sign-in, environments, desktop themes.
+
+### opencode: live, 2.5.1 + Claude Code 2.1.332 + Haiku 5.5
+
+The toolbox's `oc2-serve-probe.sh` (h #g332): a private `serve` (foreground, never `--service`) under scratch XDG
+dirs and `TMPDIR`, started with `env -i` keeping `USER` and `LOGNAME`, the plugin from the worktree's `dist`, debug
+logging to a scratch dir, both background probes off.
+
+- Ready block: plugin 0.81.0, `opencode: 2.5.1`; `background subagent gate {"mode":"always","reports":
+  "background-result","hostApi":"v2","hostVersion":"2.5.1"}`.
+- Turn 1, text: `PING-ONE`.
+- Turn 2, a proxied `shell` (`wc -c note.txt`) and Claude's own `read`: `19 bytes, codeword CEDAR-41`, the process
+  reused.
+- Turn 3, one `subagent` dispatch of `general`: the dispatch answered at once, the parent ended its turn, then got
+  `<background-result kind="subagent" sessionID="ses_..." state="completed" description="Probe reply">\nSUB-OK\n
+  </background-result>` and answered `SUB-OK`.
+- Two spawns in all (the conversation and the child), five reuses. The one WARN was the operator's own Stripe MCP
+  needing auth in their Claude Code config. Spend about $0.023 by the running totals.
+
+Not run: 2.4.4, 2.4.5 and 2.4.6 live (2.5.1 superseded them on this machine, and both ends of the diff agree on
+every contract), the interactive transport, the forms, `/btw`, the doctor, the sidebar in a TUI, compaction;
+opencode 1.x has no new release. Gate: typecheck, the full suite and the build.
