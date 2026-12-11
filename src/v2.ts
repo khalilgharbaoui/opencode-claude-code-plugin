@@ -16,6 +16,7 @@ import {
   refreshCliModelCatalog,
 } from "./cli-model-catalog.js"
 import type { OpenCodeModel } from "./opencode-types.js"
+import { beginUserModelLimitPass, withUserModelLimit } from "./user-model-limits.js"
 import {
   BTW_COMMAND_DESCRIPTION,
   askBtwThenRelease,
@@ -184,15 +185,29 @@ export function toV2Model(
     ],
     status: model.status ?? "active",
     enabled: true,
-    limit: { context: model.limit.context, output: model.limit.output },
+    limit: {
+      context: model.limit.context,
+      ...(model.limit.input !== undefined ? { input: model.limit.input } : {}),
+      output: model.limit.output,
+    },
     package: V2_PLUGIN_PACKAGE,
   }
 }
 
-export function v2ModelsForProvider(providerID: string, modelSuffix?: string): V2ModelInfo[] {
-  return Object.entries(effectiveModels()).map(([id, model]) =>
-    toV2Model(model, providerID, modelSuffix ? `${id}@${modelSuffix}` : id),
-  )
+/**
+ * Every registered model in V2's shape. `userModels` is the operator's own
+ * `models` block for this provider; only its `limit` is applied (issue #206).
+ */
+export function v2ModelsForProvider(
+  providerID: string,
+  modelSuffix?: string,
+  userModels?: Record<string, unknown>,
+): V2ModelInfo[] {
+  return Object.entries(effectiveModels()).map(([id, model]) => {
+    const modelId = modelSuffix ? `${id}@${modelSuffix}` : id
+    const limit = withUserModelLimit(model.limit, userModels, id, modelId)
+    return toV2Model(limit === model.limit ? model : { ...model, limit }, providerID, modelId)
+  })
 }
 
 export interface V2ProviderPlan {
@@ -228,6 +243,11 @@ function stripPluginOnly(settings: Record<string, unknown> | undefined): Record<
 export function planV2Providers(
   seedSettings: Record<string, unknown> | undefined,
   defaultProxyTools: readonly string[],
+  // The operator's `models` block for a provider id (`configuredModelEntries`).
+  // An account provider uses its own block, else the seed's, as V1's config
+  // hook does: opencode 2 applies the seed's limits only to `claude-code`,
+  // which an account expansion removes.
+  userModels: (providerID: string) => Record<string, unknown> | undefined = () => undefined,
 ): V2ProviderPlan[] {
   const base: Record<string, unknown> = {
     cliPath: "claude",
@@ -246,7 +266,7 @@ export function planV2Providers(
           package: V2_PLUGIN_PACKAGE,
           settings: { ...base, providerID: BASE_PROVIDER_ID },
         },
-        models: v2ModelsForProvider(BASE_PROVIDER_ID),
+        models: v2ModelsForProvider(BASE_PROVIDER_ID, undefined, userModels(BASE_PROVIDER_ID)),
       },
     ]
   }
@@ -271,7 +291,11 @@ export function planV2Providers(
           baseCliPath: String(base.cliPath ?? "claude"),
         },
       },
-      models: v2ModelsForProvider(providerID, accountModelSuffix(account)),
+      models: v2ModelsForProvider(
+        providerID,
+        accountModelSuffix(account),
+        userModels(providerID) ?? userModels(BASE_PROVIDER_ID),
+      ),
     }
   })
 }
@@ -346,6 +370,22 @@ export function configuredSeedSettings(
     ...(plainObject(nativeProvider?.settings) ?? {}),
     ...(pluginOptions ?? {}),
   }
+}
+
+/**
+ * The operator's `models` block for one provider id, from either config shape:
+ * V1's `provider.<id>.models` and V2's `providers.<id>.models`, V2's entry
+ * winning for a model both name. Undefined when neither has one. Read for the
+ * `limit` only (`withUserModelLimit`).
+ */
+export function configuredModelEntries(
+  config: Record<string, unknown>,
+  providerID: string,
+): Record<string, unknown> | undefined {
+  const legacy = plainObject(plainObject(plainObject(config.provider)?.[providerID])?.models)
+  const native = plainObject(plainObject(plainObject(config.providers)?.[providerID])?.models)
+  if (!legacy && !native) return undefined
+  return { ...(legacy ?? {}), ...(native ?? {}) }
 }
 
 /**
@@ -818,14 +858,12 @@ export function createV2Setup(deps: V2SetupDeps): (ctx: V2Context) => Promise<V2
     registrations.push(
       await ctx.provider.transform((editor) => {
         const seed = editor.get(BASE_PROVIDER_ID)
+        const config = deps.loadConfig(directory ?? process.cwd())
         // Whatever the editor already holds is plugin-level (ours from an
         // earlier pass, or another plugin's); the operator's config wins.
         const seedSettings = {
           ...(seed?.provider.settings ?? {}),
-          ...configuredSeedSettings(
-            deps.loadConfig(directory ?? process.cwd()),
-            plainObject(ctx.options),
-          ),
+          ...configuredSeedSettings(config, plainObject(ctx.options)),
         }
         // The catalog as the installed `claude` describes it (h #g279). A probe
         // that learns something new reloads the providers, which runs this
@@ -834,7 +872,13 @@ export function createV2Setup(deps: V2SetupDeps): (ctx: V2Context) => Promise<V2
         void refreshCliModelCatalog(seedSettings, {
           onLearned: () => ctx.provider.reload?.(),
         })
-        const plans = planV2Providers(seedSettings, deps.defaultProxyTools)
+        // A user `limit` beats the catalog (issue #206). opencode 2 merges the
+        // config's limit onto `claude-code` itself after this transform, but
+        // never onto an account provider, so the plugin applies it to all.
+        beginUserModelLimitPass()
+        const plans = planV2Providers(seedSettings, deps.defaultProxyTools, (providerID) =>
+          configuredModelEntries(config, providerID),
+        )
         // Every configured account into the usage store, so the sidebar's
         // `Accounts` section lists them all from its first draw (h #g248).
         registerSidebarAccounts(resolveAccounts(seedSettings.accounts))
