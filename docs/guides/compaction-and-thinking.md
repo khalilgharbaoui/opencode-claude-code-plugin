@@ -58,7 +58,7 @@ Claude Code (2.1.299 and later) compacts a long conversation by itself when it h
 
 ### Claude Code's compaction near 400K tokens
 
-Claude Code 2.1.334 and later compact a conversation on a 1M model (Opus 5.5, Sonnet 5.5, Fable 5.2, Haiku 5.5) once it nears about 400,000 tokens, and that includes the headless runs the plugin starts. Measured on 2.1.337 against a test API: given a 450,000-token reading, Claude Code compacted the conversation before its next request, where 2.1.332 did not. The plugin starts that reply with a `▌ **context compacted:**` note giving the before and after token counts. From then on the context the plugin reports is the compacted one, so opencode's gauge stays well below the 1M it shows as the window, and opencode's own compaction rarely fires.
+Claude Code 2.1.334 and later compact a conversation on a 1M model (Opus 5.5, Sonnet 5.5, Fable 5.2, Haiku 5.5) once it nears about 400,000 tokens, and that includes the headless runs the plugin starts. Measured on 2.1.337 and again on 2.1.346 against a test API: given a 450,000-token reading, Claude Code compacted the conversation before its next request, where 2.1.332 did not. The plugin starts that reply with a `▌ **context compacted:**` note giving the before and after token counts. From then on the context the plugin reports is the compacted one, so opencode's gauge stays well below the 1M it shows as the window, and opencode's own compaction rarely fires.
 
 To keep a larger window, set Claude Code's own per-model auto-compact window with `/autocompact` in an interactive `claude` on the account the plugin uses: a headless run reads that account's settings. That this setting wins over the 400K default was read out of Claude Code 2.1.337, not measured.
 

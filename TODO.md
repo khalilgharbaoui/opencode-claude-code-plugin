@@ -84,14 +84,26 @@
   `upkeep-report.py --mark-read opencode2 2.5.1` (the newest opencode verified: tarballs, source, binary and a
   live run; 2.4.5 read without a live run, 2.4.4, 2.4.6 and 2.5.0 not on their own) and
   `--mark-read claude-code 2.1.337` (the newest Claude Code read).
-- 2026-12-11, from h #g337: read Claude Code 2.1.339 to 2.1.346 (and anything newer). The maintainer updated to
-  2.1.346 the same day ("Update to newest (2.1.346)"), so this machine now runs releases nobody has read; the
-  weekly report lists them. There is no 2.1.338.
+- 2026-12-12, from h #g339, for the main session once the 2.1.346 read is merged: mark the upkeep report with
+  `upkeep-report.py --mark-read claude-code 2.1.346` (the newest Claude Code read).
+- 2026-12-12, from h #g339: Claude Code 2.1.341 is rolling out a `claude -p` refusal to continue another
+  account's or API key's session ("Nothing was sent: this session can't continue on your current sign-in"),
+  lifted by `--allow-account-switch` (listed in `--help`) or `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1`. It did not
+  fire for the account carry on 2.1.346 (measured on the two real logins), but if it reaches plugin spawns every
+  carried resume (by-hand switch, failover pick, `"auto"`) fails, and keeps failing, because no "No conversation
+  found" clears the session id. Precaution: pass `--allow-account-switch`, help-probed, on exactly the spawns that
+  resume a carried transcript (the plugin has already checked `crossAccountResume` and `accountGroups` there), or
+  fill `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` on both transports, which also turns off the TUI's 2.1.339 dialog. A
+  fake-CLI test can pin the argv; a real refusal cannot be produced on demand. Until then `crossAccountResume:
+  false` is the way out (docs say so).
 - 2026-12-11, from h #g337: since Claude Code 2.1.334 a plugin spawn on a 1M model is compacted by Claude Code
   near 400K tokens (telemetry is off on every spawn; measured with a fake API, `pre_tokens: 450010`). The plugin
   already writes its `context compacted` note. The docs line is in `docs/guides/compaction-and-thinking.md` (done
   2026-12-11, maintainer: "Docs line now, rest later (Recommended)"). Left: decide whether opencode should be told the
   smaller working window (its gauge stops near 40% of the registered 1M, and its own compaction no longer fires).
+  Added from h #g339: unchanged on 2.1.346, and `get_context_usage` now reports `autoWindowAhead: 400000` beside
+  `autoCompactThreshold`, so the free catalog probe (h #g279) could read the working window from the CLI itself
+  rather than a constant.
 - 2026-12-11, from h #g337, low: Claude Code 2.1.337 says terminal titles with nonessential traffic off "each take
   a model request". The interactive transport runs its TUI that way, in a PTY nobody sees, and such a request is
   not in the transcript the synthesized cost reads. The title gate reads the same in 2.1.332 and 2.1.337, so it is
@@ -154,6 +166,13 @@
   Added from h #g337: 2.1.337 drops the plan dialog's lead sentence ("Claude has written up a plan and is ready
   to execute.") and the login screen's "OAuth token has expired"; the classifier keys on neither alone, but check
   the drawn plan dialog and record `test/fixtures/interactive/` for the version measured.
+  Added from h #g339 (2.1.339 to 2.1.346): whether 2.1.341's "if you start typing while "Yes" is selected, your
+  words now go to Claude as feedback" turns `answerPlanApproval`'s digit keypress into feedback; the 2.1.339
+  "This session belongs to another account" dialog on a carried resume (`CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1`
+  turns it off); prompts that now wait while an unsent message sits in the input (2.1.339; the transport submits
+  with Enter); the managed-settings question that now opens on "No, exit Claude Code" (2.1.339, only where an
+  organization pushes managed settings); and 2.1.345's startup notice that fast mode draws from usage credits.
+  The dialogs' key hints are lower case since 2.1.341, which the case-insensitive classifier already covers.
 - 2026-11-30, from h #g332 (opencode 2.4.3 and 1.19.6): deferred by the maintainer, 2026-11-30, verbatim: "Later (Recommended)", to be fixed after a live measurement. opencode bounds the images a request carries. Past
   25 MiB of inline images the oldest are replaced with one text part ("[This image was removed to reduce the
   request size ...]") until the rest fit 15 MiB; opencode 2 since 2026-07-31 (#39929, cut made stable in #56983),
@@ -342,10 +361,17 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 - 2026-12-12: plan-mode text in a non-plan turn (a lane, `fix/plan-mode-text`, h #g338). Maintainer, verbatim:
   "Investigate and fix now (Recommended)". The backlog item of 2026-12-08 has the report.
-- 2026-12-12: read Claude Code 2.1.338 to 2.1.346 (a lane, `docs/claude-code-2-1-346`, h #g339). Maintainer,
-  verbatim: "Read now (Recommended)". When merged: `upkeep-report.py --mark-read claude-code 2.1.346` (toolbox).
 
 ## Done
+
+- 2026-12-12: **done** (docs only, PR [#214](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/214), h #g339): Claude Code 2.1.339 to 2.1.346 read for plugin impact (there is no
+  2.1.338, 2.1.342, 2.1.343 or 2.1.344). Maintainer, verbatim: "Read now (Recommended)", offered as "One lane,
+  read-only, same method as today's read; a docs PR for you to approve, or a fix if something broke." Nothing
+  broke: every flag, variable, settings key, stream field, control request, error kind, model id and price the
+  plugin uses holds on 2.1.346, and its argv starts clean. 2.1.341's account-switch refusal (rolling out) did not
+  fire for the carry on the two real logins; the precaution is in the Backlog. 2.1.345's cryptanalysis switch is
+  the refusal fallback the plugin already turns off. The interactive checks went onto the live-run item. When
+  merged: `upkeep-report.py --mark-read claude-code 2.1.346` (Backlog).
 
 - 2026-12-11: **done** (PR [#212](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/212), docs only, h #g337): Claude Code 2.1.333 to 2.1.337 read
   and opencode 2.5.1 verified (2.4.5 read). Maintainer, verbatim: "Read both now (Recommended)", then "Merge it
