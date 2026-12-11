@@ -110,15 +110,6 @@
   unmeasured. Either fill `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` on the interactive spawn as a gap-fill (like
   `cliHygieneEnv`), or measure a TUI turn against a fake API first.
 
-- 2026-12-08, seen 2026-12-05 and 2026-12-08 in a director session (`ses_dd165646bffeY7Oy4yBUm32iwr`): the Claude
-  system prompt carried opencode's plan-mode text ("You are in Plan mode ... You remain in Plan mode until the user
-  switches agents") while `session_message.data.agent` for the same turns was `build` (5 Dec 22:41) and `director`
-  (5 Dec 22:42 on, 8 Dec 22:26). The agent kept its read-only rule and refused to act for several messages until it
-  checked the database. The 8 Dec turn was a replay ("no Claude session was available"). Find out where the text
-  comes from: a stale system prompt kept by a resumed or replayed Claude session, or the plan agent's prompt passed
-  regardless of the turn's agent. Fix: build the system prompt from the turn's agent every time, and never carry
-  plan-mode text when the agent is not `plan`. Until then: memory `plan-mode-text-check-agent` (Uitvaart store).
-
 - 2026-12-08, seen 2026-11-26 from Compass's control session: a second copy of a running session after "The
   server restarted while you were working". An `opencode serve --service` process started at 21:50:51 and ran
   again every session that was mid-turn ("Continuing after restart"), while the original Claude Code process of
@@ -359,10 +350,18 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-- 2026-12-12: plan-mode text in a non-plan turn (a lane, `fix/plan-mode-text`, h #g338). Maintainer, verbatim:
-  "Investigate and fix now (Recommended)". The backlog item of 2026-12-08 has the report.
+- 2026-12-12: pass Claude Code's `--allow-account-switch` on a carried resume (a lane, `fix/allow-account-switch`,
+  h #g340). Maintainer, verbatim: "Build it now". The 2026-12-12 backlog item from h #g339 has the detail.
 
 ## Done
+
+- 2026-12-12: **done** (PR [#213](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/213), h #g338, unreleased): plan-mode text in a non-plan turn (the 2026-12-08 item,
+  director session `ses_dd165646bffeY7Oy4yBUm32iwr`). Maintainer, verbatim: "Investigate and fix now
+  (Recommended)". The session started on the Plan agent; opencode 2 sends that initial instruction state as the
+  system prompt until the next compaction and withdrew Plan mode with one `<system-update>` message on 1 Dec, and
+  every fresh `claude` after that got a bounded replay that dropped the update and kept the system prompt. The
+  replay now keeps opencode's instruction updates from the part it drops. The Uitvaart memory
+  `plan-mode-text-check-agent` can go once the fix is released and that opencode window relaunched.
 
 - 2026-12-12: **done** (docs only, PR [#214](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/214), h #g339): Claude Code 2.1.339 to 2.1.346 read for plugin impact (there is no
   2.1.338, 2.1.342, 2.1.343 or 2.1.344). Maintainer, verbatim: "Read now (Recommended)", offered as "One lane,
