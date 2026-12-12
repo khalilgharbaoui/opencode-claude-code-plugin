@@ -15503,3 +15503,7 @@ directly on the other) and two portable cases in `test/session-resume.test.ts` (
 its directory, the stale copy never standing in, and the cases that keep the binary rule). Gate: typecheck, the
 full suite (2,543 passing), the build. No NOTICE, WARN or ERROR message added.
 PR [#216](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/216), not yet merged or released.
+
+Shipped as v0.81.5 on 2026-12-12 (PR #216), a patch release: CI green on Linux and Windows on the PR head, on
+the merge commit `03e65fd` before the tag and on the release commit `82e2c2b`, the publish confirmed by the
+`Publish package` step's tail and the version document's shasum (`7ed5982e`), with a GitHub Release.
