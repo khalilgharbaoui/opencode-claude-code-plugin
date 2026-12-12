@@ -350,7 +350,7 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## Done
 
-- 2026-12-12: **done** (PR pending, h #g341): the resume record names another account after a restart forgot a
+- 2026-12-12: **done** (PR [#216](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/216), h #g341): the resume record names another account after a restart forgot a
   failover override (the 2026-12-12 backlog item from h #g340). Maintainer, verbatim: "Lane: measure, fix if real",
   offered as "A lane reproduces it with a fake CLI first and fixes it only if it is real." Real on both plans,
   measured with a fake CLI keeping real transcripts per config dir: on POSIX the thread was replayed (INFO reason

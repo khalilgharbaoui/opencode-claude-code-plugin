@@ -15500,4 +15500,6 @@ false` and beta in another group each replay with nothing carried into alpha.
 
 Tests: `test/resume-record-account.test.ts` (13, POSIX only: the fake runs behind the bash wrappers on one plan and
 directly on the other) and two portable cases in `test/session-resume.test.ts` (the lookup's return, its token,
-its directory, the stale copy never standing in, and the cases that keep the binary rule).
+its directory, the stale copy never standing in, and the cases that keep the binary rule). Gate: typecheck, the
+full suite (2,543 passing), the build. No NOTICE, WARN or ERROR message added.
+PR [#216](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/216), not yet merged or released.
