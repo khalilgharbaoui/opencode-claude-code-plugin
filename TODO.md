@@ -359,7 +359,15 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-Nothing in progress.
+- 2026-12-12: the funds transparency plan (the 2026-12-12 Backlog entry), all five items in one PR (a lane,
+  `feat/funds-transparency`, worktree `opencode-claude-code-plugin-funds`, h #g342). The first lane stopped at 04:04
+  after part of step 1; restarted 20:4x. Maintainer, verbatim: "Run all five now (Recommended)". Item 3's source,
+  maintainer verbatim: "Transcripts + cycle (Recommended)", offered as "exact per call, live, opt-in. Sidebar: 'api ·
+  $95.47 of $100 left · resets 12-26'. Grant and renewal day are settings, prefilled from your Max plan where it's
+  unambiguous", after he asked for "something even better" than a local turn ledger, Admin API or a headless
+  Console page. Measured read-only the same day: no endpoint returns a Console org's credit balance (Claude Code's
+  own `prepaid/credits` answers only for the token's claude.ai org; the api login keeps only its API key); the
+  api login's transcripts priced per call give $4.5321 since 26 Nov, and the Console lags behind them.
 
 ## Done
 
