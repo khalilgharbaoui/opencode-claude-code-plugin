@@ -190,11 +190,29 @@ export function describeAccountBlock(kind: AccountBlockKind): string {
  * The command that logs this account in again. An account provider is only a
  * `CLAUDE_CONFIG_DIR` (the wrapper script sets nothing else), so naming the
  * directory is the whole instruction, and it works without the wrapper.
+ *
+ * On Windows the `VAR=value cmd` prefix works in no shell the user has at hand
+ * (cmd and PowerShell reject it, and Git Bash drops the backslashes of an
+ * unquoted path), so there the command is PowerShell's: set the variable for
+ * the one call, then clear it so the window's next `claude` uses the default.
  */
-export function loginCommandFor(configDir: string | undefined, home = homedir()): string {
+export function loginCommandFor(
+  configDir: string | undefined,
+  home = homedir(),
+  platform: string = process.platform,
+): string {
   if (!configDir) return "claude auth login"
+  if (platform === "win32") {
+    return `$env:CLAUDE_CONFIG_DIR='${configDir.replace(/'/g, "''")}'; claude auth login; Remove-Item Env:CLAUDE_CONFIG_DIR`
+  }
   const shown = configDir === home || configDir.startsWith(`${home}/`) ? `~${configDir.slice(home.length)}` : configDir
   return `CLAUDE_CONFIG_DIR=${shown} claude auth login`
+}
+
+/** `loginCommandFor` in backticks, with the shell named where it matters. */
+function loginInstructionFor(configDir: string | undefined, platform: string = process.platform): string {
+  const command = `\`${loginCommandFor(configDir, homedir(), platform)}\``
+  return configDir && platform === "win32" ? `${command} in PowerShell` : command
 }
 
 export function formatAccountBlockNote(input: {
@@ -212,7 +230,7 @@ export function formatAccountBlockNote(input: {
   const block = ACCOUNT_BLOCKS[input.kind]
   const account = normalizeAccountName(input.account || DEFAULT_ACCOUNT)
   const fix = block.login
-    ? `Log in again with \`${loginCommandFor(input.configDir)}\`, then resend your message.`
+    ? `Log in again with ${loginInstructionFor(input.configDir)}, then resend your message.`
     : "Check the account at claude.ai, then resend your message."
   const others = input.offeringSwitch ? "" : describeOtherAccounts(input.candidates ?? [])
   const then = input.offeringSwitch
@@ -343,7 +361,7 @@ export function formatLoginExpiryNote(input: {
   const account = normalizeAccountName(input.account || DEFAULT_ACCOUNT)
   const now = input.now ?? Date.now()
   const when = formatResetsAtLocal(input.expiresAt) ?? new Date(input.expiresAt).toISOString()
-  const command = `\`${loginCommandFor(input.configDir)}\``
+  const command = loginInstructionFor(input.configDir)
   const left = input.expiresAt - now
   const day = 24 * 60 * 60 * 1000
   if (left <= 0) {

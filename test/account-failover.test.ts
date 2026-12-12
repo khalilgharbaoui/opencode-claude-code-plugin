@@ -1623,7 +1623,7 @@ test("an expired login names the account and the login command, and offers the s
     )
     const body = textOf(parts)
     assert.match(body, /▌ \*\*claude account:\*\* the Claude account "appical" is not logged in/)
-    assert.match(body, /CLAUDE_CONFIG_DIR=\S*\.claude-appical claude auth login/)
+    assert.match(body, /CLAUDE_CONFIG_DIR=\S*\.claude-appical'?;? claude auth login/)
     assert.match(body, /Or pick another account below/)
 
     const call = parts.find((part) => part.type === "tool-call")
@@ -1657,7 +1657,7 @@ test("an expired login with no other account still says what to run", async () =
       await model.doStream({ prompt: turnOnePrompt, tools: TOOLS } as any),
     )
     const body = textOf(parts)
-    assert.match(body, /claude auth login`, then resend your message\.\n/)
+    assert.match(body, /claude auth login(; Remove-Item Env:CLAUDE_CONFIG_DIR` in PowerShell|`), then resend your message\.\n/)
     assert.doesNotMatch(body, /pick another account/)
     assert.doesNotMatch(body, /pick a model from/)
     assert.equal(parts.some((part) => part.type === "tool-call"), false)
@@ -1689,7 +1689,7 @@ test("an expired login with the form off still points at the other account", asy
     )
     const body = textOf(parts)
     assert.match(body, /▌ \*\*claude account:\*\* the Claude account "appical" is not logged in/)
-    assert.match(body, /CLAUDE_CONFIG_DIR=\S*\.claude-appical claude auth login/)
+    assert.match(body, /CLAUDE_CONFIG_DIR=\S*\.claude-appical'?;? claude auth login/)
     assert.match(body, /Or pick a model from the "default" account and resend\./)
     assert.doesNotMatch(body, /pick another account below/)
     // An account block is not a usage limit, so it keeps its own note only.
@@ -1715,12 +1715,22 @@ test("account blocks come from the CLI's error kind, and the login command names
 
   assert.equal(loginCommandFor(undefined), "claude auth login")
   assert.equal(
-    loginCommandFor("/Users/me/.claude-work", "/Users/me"),
+    loginCommandFor("/Users/me/.claude-work", "/Users/me", "darwin"),
     "CLAUDE_CONFIG_DIR=~/.claude-work claude auth login",
   )
   assert.equal(
-    loginCommandFor("/srv/claude-work", "/Users/me"),
+    loginCommandFor("/srv/claude-work", "/Users/me", "linux"),
     "CLAUDE_CONFIG_DIR=/srv/claude-work claude auth login",
+  )
+  // Windows: no shell there takes the `VAR=value cmd` prefix, so PowerShell's form.
+  assert.equal(loginCommandFor(undefined, "C:\\Users\\me", "win32"), "claude auth login")
+  assert.equal(
+    loginCommandFor("C:\\Users\\me\\.claude-work", "C:\\Users\\me", "win32"),
+    "$env:CLAUDE_CONFIG_DIR='C:\\Users\\me\\.claude-work'; claude auth login; Remove-Item Env:CLAUDE_CONFIG_DIR",
+  )
+  assert.equal(
+    loginCommandFor("C:\\Users\\o'brien\\.claude-work", "C:\\Users\\o'brien", "win32"),
+    "$env:CLAUDE_CONFIG_DIR='C:\\Users\\o''brien\\.claude-work'; claude auth login; Remove-Item Env:CLAUDE_CONFIG_DIR",
   )
   // The note is stripped from rebuilt transcripts like every other `▌` note.
   assert.ok(ACCOUNT_BLOCK_MARKER.startsWith("▌"))
@@ -3002,7 +3012,7 @@ test("off after an override: an expired login on the account that ran names that
     assert.deepEqual(fake.spawns().map(accountOf), ["alpha"])
     const body = textOf(parts)
     assert.match(body, /the Claude account "alpha" is not logged in/)
-    assert.match(body, /CLAUDE_CONFIG_DIR=\S*\.claude-alpha claude auth login/)
+    assert.match(body, /CLAUDE_CONFIG_DIR=\S*\.claude-alpha'?;? claude auth login/)
     assert.doesNotMatch(body, /\.claude-appical/)
     assert.match(body, /pick a model from the "beta" account/, "the account that just failed is not offered")
     assert.equal(finishesOf(parts)[0].finishReason.raw, "authentication_failed")
@@ -3016,8 +3026,8 @@ test("auto: a chain that ends on a second expired login names the second account
     assert.deepEqual(fake.spawns().map(accountOf), ["appical", "alpha"])
     const body = textOf(parts)
     assert.match(body, /the Claude account "alpha" is not logged in/)
-    assert.match(body, /CLAUDE_CONFIG_DIR=\S*\.claude-alpha claude auth login/)
-    assert.doesNotMatch(body, /\.claude-appical claude auth login/)
+    assert.match(body, /CLAUDE_CONFIG_DIR=\S*\.claude-alpha'?;? claude auth login/)
+    assert.doesNotMatch(body, /\.claude-appical'?;? claude auth login/)
     const finishes = finishesOf(parts)
     assert.equal(finishes.length, 1)
     assert.equal(finishes[0].finishReason.unified, "error")
