@@ -15444,3 +15444,8 @@ four that forbid it pass, so the file tells the two apart. `test/interactive-pty
 also checks the TUI's environment and that the flag is not in its argv. Gate: typecheck, the full suite (2,528
 passing), the build. No NOTICE, WARN or ERROR message added.
 PR [#215](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/215), not yet merged or released.
+
+Shipped as v0.81.4 on 2026-12-12 (PR #215), a patch release: CI green on Linux and Windows on the PR head, on
+the merge commit `b67376c` before the tag and on the release commit `0cab302`, the publish confirmed by the
+`Publish package` step's tail and the version document's shasum (`370208fc`), with a GitHub Release. The
+`findResumePoint` question the lane raised went to its own lane ("Lane: measure, fix if real", h #g341).
