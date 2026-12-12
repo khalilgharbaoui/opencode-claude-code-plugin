@@ -50,6 +50,7 @@ import {
   formatTurnStatsBlock,
   formatTurnStatsLine,
   footerCostUsd,
+  turnPayer,
   turnStatsLogPayload,
 } from "../src/turn-stats.js"
 import type { ClaudeStreamMessage } from "../src/types.js"
@@ -336,4 +337,37 @@ test("a resumed session's first footer leaves out a cost it cannot know, and pri
   assert.doesNotMatch(first, /\$/, "the restored total may include every earlier turn")
   assert.match(first, /1\.2 s/, "the rest of the footer is still there")
   assert.match(second, /\$0\.0500 ·/, second)
+})
+
+// ---- What paid (h #g342) ----------------------------------------------------
+
+test("the payer is read off the credential and extra usage", () => {
+  assert.equal(turnPayer({ apiKeySource: "oauth", onExtraUsage: false }), "plan usage")
+  assert.equal(turnPayer({ apiKeySource: "oauth", onExtraUsage: true }), "extra usage")
+  for (const source of ["ANTHROPIC_API_KEY", "apiKeyHelper", "/login managed key"]) {
+    assert.equal(turnPayer({ apiKeySource: source, onExtraUsage: true }), "API credits", source)
+  }
+  // No init (the interactive transport) or no credential says nothing about a login.
+  assert.equal(turnPayer({ onExtraUsage: false }), undefined)
+  assert.equal(turnPayer({ apiKeySource: "none", onExtraUsage: false }), undefined)
+  assert.equal(turnPayer({ onExtraUsage: true }), "extra usage")
+})
+
+test("the footer puts the payer after the cost, or alone when the cost is unknown", () => {
+  assert.equal(
+    formatTurnStatsLine({ costUsd: 0.0421, durationMs: 1200, payer: "extra usage" }),
+    `${TURN_STATS_MARKER} $0.0421 (extra usage) · 1.2 s`,
+  )
+  assert.equal(formatTurnStatsLine({ durationMs: 1200, payer: "plan usage" }), `${TURN_STATS_MARKER} plan usage · 1.2 s`)
+  assert.equal(formatTurnStatsLine({ costUsd: 0.0421 }), `${TURN_STATS_MARKER} $0.0421`, "no payer, the footer as before")
+  assert.equal(turnStatsLogPayload({ costUsd: 1 }).payer, undefined, "the INFO line is unchanged without one")
+  assert.equal(turnStatsLogPayload({ costUsd: 1, payer: "API credits" }).payer, "API credits")
+})
+
+test("turnStatsPayer is off unless the provider option asks for it", () => {
+  assert.equal((createClaudeCode({ turnStats: true })("claude-sonnet-5") as any).config.turnStatsPayer, false)
+  assert.equal(
+    (createClaudeCode({ turnStats: true, turnStatsPayer: true })("claude-sonnet-5") as any).config.turnStatsPayer,
+    true,
+  )
 })

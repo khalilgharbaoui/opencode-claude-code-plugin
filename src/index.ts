@@ -383,6 +383,7 @@ export function createClaudeCode(
       bridgeOpencodeSkills: settings.bridgeOpencodeSkills === true,
       bridgeSkipNativeSkills: settings.bridgeSkipNativeSkills !== false,
       turnStats: settings.turnStats === true,
+      turnStatsPayer: settings.turnStatsPayer === true,
       enableTodoTools: settings.enableTodoTools === true,
       forkSessions: settings.forkSessions === true,
       forkOnRewind: settings.forkOnRewind !== false,

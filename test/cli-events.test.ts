@@ -39,6 +39,7 @@ import {
   formatResetsAtLocal,
   formatResultFailureNote,
   isRateLimitRejected,
+  isServedOnExtraUsage,
   parseCompactBoundary,
   parseRateLimitEvent,
   parseMcpServerErrors,
@@ -967,4 +968,36 @@ test("reportRefusalFallback warns once per model pair and only for the session",
   } finally {
     _resetRefusalFallbackReports()
   }
+})
+
+test("a request served on paid extra usage is not a rejection (h #g342)", () => {
+  // Measured on Claude Code 2.1.346 on 2026-12-12: the five-hour window was
+  // spent and the turn went on to answer, paid from extra usage.
+  const served = parseRateLimitEvent({
+    type: "rate_limit_event",
+    rate_limit_info: {
+      status: "rejected",
+      rateLimitType: "five_hour",
+      utilization: 1.01,
+      resetsAt: 1_797_120_000,
+      isUsingOverage: true,
+      overageStatus: "allowed",
+    },
+  })!
+  assert.equal(isServedOnExtraUsage(served), true)
+  assert.equal(isRateLimitRejected(served), false)
+  const report = describeRateLimit(served)!
+  assert.equal(report.level, "notice")
+  assert.equal(report.transcript, null)
+  assert.match(report.message, /paid extra usage/)
+  assert.doesNotMatch(report.message, /rejected/)
+  assert.notEqual(report.key, rateLimitKey(served), "its own dedup key, apart from a refusal's")
+
+  // Extra usage near its own limit still serves.
+  assert.equal(isServedOnExtraUsage({ ...served, overageStatus: "allowed_warning" }), true)
+  // Extra usage refused, or not in use: a refusal as before.
+  assert.equal(isServedOnExtraUsage({ ...served, overageStatus: "rejected" }), false)
+  assert.equal(isRateLimitRejected({ ...served, overageStatus: "rejected" }), true)
+  assert.equal(isServedOnExtraUsage({ ...served, isUsingOverage: false }), false)
+  assert.equal(isRateLimitRejected({ ...served, isUsingOverage: false }), true)
 })

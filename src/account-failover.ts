@@ -6,7 +6,7 @@ import {
   normalizeAccountName,
 } from "./accounts.js"
 import { accountsShareGroup, type AccountGroups } from "./account-groups.js"
-import { accountUsageAtOrOver } from "./account-usage.js"
+import { accountUsageAtOrOver, extraUsageState } from "./account-usage.js"
 import {
   describeRateLimitWindow,
   formatResetsAt,
@@ -692,12 +692,19 @@ export function failoverCandidates(
  * things this module keeps about accounts, each on its own existing expiry:
  * an override moving the account's own work elsewhere (`resolveAccountOverride`
  * deletes it once its `until` passes) and a remembered limit whose reset is
- * still ahead (`recallAccountLimit` drops a reset that is not). Read only by
- * the automatic switch, so it never spawns an account just to watch it fail.
+ * still ahead (`recallAccountLimit` drops a reset that is not). Read by the
+ * automatic switch, so it never spawns an account just to watch it fail, and
+ * by the cache keepalive.
+ *
+ * An account the CLI is serving on paid extra usage counts too (h #g342): it
+ * answers, but every request costs money, and nothing automatic may move work
+ * onto it. Before h #g342 such an account read as refused (its event says
+ * `rejected`), so this keeps what the switch did then.
  */
 export function isAccountKnownUnavailable(account: string, now = Date.now()): boolean {
   if (resolveAccountOverride(account, now) !== undefined) return true
-  return recallAccountLimit(account, now).resetsAt !== undefined
+  if (recallAccountLimit(account, now).resetsAt !== undefined) return true
+  return extraUsageState(account, now) !== undefined
 }
 
 /**

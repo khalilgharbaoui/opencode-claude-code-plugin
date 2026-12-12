@@ -17,6 +17,7 @@ import { join } from "node:path"
 
 import {
   DEFAULT_USAGE_SWITCH_AT,
+  EXTRA_USAGE_STATUS,
   DEFAULT_USAGE_WARN_THRESHOLDS,
   MAX_USAGE_WINDOWS,
   UNTIMED_READING_TTL_MS,
@@ -25,6 +26,7 @@ import {
   accountUsageAtOrOver,
   applyReading,
   createAccountUsageReader,
+  extraUsageState,
   isReadingCurrent,
   markUsageNoted,
   pendingCrossings,
@@ -560,4 +562,50 @@ test("recordRateLimitObservation writes every window in one go and keeps what ea
   // Nothing usable is not a write.
   assert.equal(recordRateLimitObservation("appical", { status: "allowed" }, NOW + 3), false)
   assert.equal(recordRateLimitObservation("Not A Name", { window: "five_hour", status: "allowed" }, NOW + 3), false)
+})
+
+// ---------------------------------------------------------------------------
+// Served on extra usage (h #g342)
+// ---------------------------------------------------------------------------
+
+test("a window served on extra usage is spent, crosses nothing, and names its reset", () => {
+  recordRateLimitObservation(
+    "appical",
+    { window: "five_hour", status: EXTRA_USAGE_STATUS, utilization: 1.01, resetsAt: NOW + HOUR },
+    NOW,
+  )
+  const reading = snapshotAccountUsage(NOW).get("appical")!.get("five_hour")!
+  assert.equal(reading.status, EXTRA_USAGE_STATUS)
+  assert.deepEqual(pendingCrossings(reading, [50, 75, 90, 95], NOW), [], "the sidebar says it, not a note")
+  assert.equal(accountUsageAtOrOver("appical", 90, NOW), true, "a switch never moves onto it")
+  assert.deepEqual(extraUsageState("appical", NOW), { window: "five_hour", resetsAt: NOW + HOUR })
+  // Once the window resets the plan pays again.
+  assert.equal(extraUsageState("appical", NOW + 2 * HOUR), undefined)
+  assert.equal(extraUsageState("unseen", NOW), undefined)
+})
+
+test("a refusal is not extra usage, and another window still at its cap stays on extra usage", () => {
+  recordRateLimitObservation("default", { window: "five_hour", status: "rejected", utilization: 1, resetsAt: NOW + HOUR }, NOW)
+  assert.equal(extraUsageState("default", NOW), undefined)
+
+  recordRateLimitObservation(
+    "appical",
+    { window: "seven_day", status: EXTRA_USAGE_STATUS, utilization: 1, resetsAt: NOW + 5 * HOUR },
+    NOW,
+  )
+  // The next event names the five-hour window as limiting and lists the week at its cap.
+  recordRateLimitObservation(
+    "appical",
+    {
+      window: "five_hour",
+      status: "allowed",
+      utilization: 0.2,
+      resetsAt: NOW + HOUR,
+      windows: { seven_day: { utilization: 1, resetsAt: NOW + 5 * HOUR } },
+    },
+    NOW + 1000,
+  )
+  const week = snapshotAccountUsage(NOW + 1000).get("appical")!.get("seven_day")!
+  assert.equal(week.status, EXTRA_USAGE_STATUS)
+  assert.deepEqual(extraUsageState("appical", NOW + 1000), { window: "seven_day", resetsAt: NOW + 5 * HOUR })
 })

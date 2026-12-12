@@ -130,6 +130,8 @@ export interface ClaudeCodeConfig {
   bridgeSkipNativeSkills?: boolean
   /** Append a one-line cost / duration / cache footer to each finished turn. */
   turnStats?: boolean
+  /** Name what paid for the turn in that footer (h #g342). Resolved; default false. */
+  turnStatsPayer?: boolean
   /** Turn Claude Code's todo tools on for every model (`CLAUDE_CODE_ENABLE_TODO_TOOLS=1`). */
   enableTodoTools?: boolean
   /** Branch a forked opencode session off the parent's Claude conversation. */
@@ -805,6 +807,18 @@ export interface ClaudeCodeProviderSettings {
    * `permission_denials` always reach `providerMetadata`.
    */
   turnStats?: boolean
+
+  /**
+   * With `turnStats`, name what paid for the turn after its cost (h #g342):
+   * `$0.0421 (plan usage)`, `(extra usage)` or `(API credits)`. Read off the
+   * turn itself: the credential its `system`/`init` frame named (any key is
+   * API credits), and whether a `rate_limit_event` said the CLI served it from
+   * paid extra usage, or the account is still recorded as on extra usage from
+   * an earlier turn of the same window. A turn that says neither (the
+   * interactive transport writes no `init`) gets no payer. Off by default, so
+   * an existing `turnStats` footer is unchanged; nothing without `turnStats`.
+   */
+  turnStatsPayer?: boolean
 
   /**
    * Start every `claude` with `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, so the CLI
