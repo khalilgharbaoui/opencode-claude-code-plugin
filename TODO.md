@@ -365,7 +365,10 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-Nothing in progress.
+- 2026-12-13: `showExtraUsage` deletes a reading on any refused read, and after the maintainer's restart every read
+  of `api/oauth/usage` answered HTTP 429 (three opencode servers, each running its own watch), so the `appical`
+  line vanished (a lane, `fix/extra-usage-429`, h #g344): keep the reading on 429/5xx/timeout with a backoff,
+  share reads across processes through the store, log refusals at INFO.
 
 ## Done
 - 2026-12-12: **done** (v0.83.0, PR [#219](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/219), h #g342): the funds transparency plan,
