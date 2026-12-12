@@ -356,7 +356,7 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## Done
 
-- 2026-12-12: **done** (h #g340): Claude Code 2.1.341's rolling-out `claude -p` refusal to continue another
+- 2026-12-12: **done** (PR [#215](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/215), h #g340): Claude Code 2.1.341's rolling-out `claude -p` refusal to continue another
   account's session (the 2026-12-12 backlog item from h #g339). Maintainer, verbatim: "Build it now", offered as
   "A lane passes Claude Code's `--allow-account-switch` on a carried resume (only there), with a test and a docs
   line, so the guard never stops a carry." A plain `--resume` of a transcript the plugin carried from another

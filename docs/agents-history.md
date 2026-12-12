@@ -15443,3 +15443,4 @@ the flag or not, real `doStream` turns over two account providers, the argv ever
 four that forbid it pass, so the file tells the two apart. `test/interactive-pty.test.ts`'s by-hand PTY carry now
 also checks the TUI's environment and that the flag is not in its argv. Gate: typecheck, the full suite (2,528
 passing), the build. No NOTICE, WARN or ERROR message added.
+PR [#215](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/215), not yet merged or released.
