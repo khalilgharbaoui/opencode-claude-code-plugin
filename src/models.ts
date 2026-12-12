@@ -693,6 +693,19 @@ export function servedModelId(modelId: string): string {
 }
 
 /**
+ * The context window this plugin registers for a model id, account marker and
+ * fast suffix ignored. An id it did not register gets 200,000, the smallest
+ * window any registered Claude model has, so a caller that sizes something by
+ * it errs small.
+ */
+export function registeredContextWindow(modelId: string): number {
+  const { model } = parseModelId(modelId)
+  const at = model.indexOf("@")
+  const base = at === -1 ? model : model.slice(0, at)
+  return Object.hasOwn(defaultModels, base) ? defaultModels[base]!.limit.context : 200_000
+}
+
+/**
  * Split an opencode model id into the name the Claude CLI actually accepts
  * and whether fast mode was requested.
  *
