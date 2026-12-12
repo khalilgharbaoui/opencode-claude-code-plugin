@@ -233,6 +233,8 @@ export const BUNDLE_DATA_ALLOWLIST: Readonly<Record<string, BundleValueKind>> = 
   // Whole days until an account's stored login ends (h #g301); negative once
   // the date has passed. A number, never the date or anything of the login.
   daysLeft: "count",
+  // The extra-usage gate (h #g342): how many other accounts its form offered.
+  offered: "count",
   stderrBytes: "count",
   textLength: "count",
   tools: "count",

@@ -34,6 +34,7 @@ import {
 import { readAccountTier, registerSidebarAccounts } from "./account-tier.js"
 import { configureApiCreditLedger } from "./api-credit-ledger.js"
 import { ensureExtraUsageWatch, resolveShowExtraUsage } from "./extra-usage-fetch.js"
+import { resolveExtraUsageAsk } from "./extra-usage-gate.js"
 import { resolveAccountGroups } from "./account-groups.js"
 import {
   resolveLoginExpiryWarnDays,
@@ -386,6 +387,7 @@ export function createClaudeCode(
       turnStats: settings.turnStats === true,
       turnStatsPayer: settings.turnStatsPayer === true,
       showExtraUsage: resolveShowExtraUsage(settings.showExtraUsage) ?? undefined,
+      extraUsageAsk: resolveExtraUsageAsk(settings.extraUsageAsk) ?? undefined,
       enableTodoTools: settings.enableTodoTools === true,
       forkSessions: settings.forkSessions === true,
       forkOnRewind: settings.forkOnRewind !== false,

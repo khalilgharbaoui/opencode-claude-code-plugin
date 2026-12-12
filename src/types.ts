@@ -134,6 +134,8 @@ export interface ClaudeCodeConfig {
   turnStatsPayer?: boolean
   /** `showExtraUsage` resolved to its refresh interval in ms; unset is off (h #g342). */
   showExtraUsage?: number
+  /** `extraUsageAsk` resolved: every account, the named ones, or unset for off (h #g342). */
+  extraUsageAsk?: true | ReadonlySet<string>
   /** Turn Claude Code's todo tools on for every model (`CLAUDE_CODE_ENABLE_TODO_TOOLS=1`). */
   enableTodoTools?: boolean
   /** Branch a forked opencode session off the parent's Claude conversation. */
@@ -836,6 +838,19 @@ export interface ClaudeCodeProviderSettings {
    * extra usage and gets no line. Off by default.
    */
   showExtraUsage?: boolean | number
+
+  /**
+   * Before a new turn on an account Claude Code is serving on paid extra usage
+   * (h #g342), ask once per window whether to keep paying (`continue`), move
+   * the conversation to another configured account, or stop, with nothing
+   * sent until the answer. `true` asks about every account, a list of account
+   * names about those. Only for a message the operator typed into a top-level
+   * session, and only where opencode offers its `question` tool. The turn
+   * that first crosses into extra usage is already paid for: its own event is
+   * what says so. A `continue` holds until the window resets, across
+   * sessions and restarts; a stop is for that message only. Off by default.
+   */
+  extraUsageAsk?: boolean | string[]
 
   /**
    * Start every `claude` with `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, so the CLI
