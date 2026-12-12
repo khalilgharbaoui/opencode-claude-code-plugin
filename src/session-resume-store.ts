@@ -71,6 +71,13 @@ interface ResumeRecord {
   configDir?: string
   account?: string
   /**
+   * The transcript under `configDir` is a copy the plugin carried there from
+   * another account's config dir (h #g340), so a resume of it after a restart
+   * still passes `--allow-account-switch`. Absent means not carried, which is
+   * what every record an older version wrote says.
+   */
+  carried?: boolean
+  /**
    * The `DIGEST_VERSION` both chains were built with. Absent on a record an
    * older version wrote, which means version 1 and is compared as version 1,
    * so the restart that installs an upgrade still resumes what it can
@@ -117,6 +124,7 @@ function isRecord(value: unknown): value is ResumeRecord {
       (Array.isArray(record.shape) && record.shape.every(isDigest))) &&
     (record.configDir === undefined || typeof record.configDir === "string") &&
     (record.account === undefined || typeof record.account === "string") &&
+    (record.carried === undefined || typeof record.carried === "boolean") &&
     (record.version === undefined || typeof record.version === "number")
   )
 }
@@ -193,14 +201,18 @@ export function recordResumePoint(
   claudeSessionId: string,
   prompt: Prompt,
   cliPath: string,
-  /** Where this turn's transcript was written, and whose account that is. */
-  where?: { configDir?: string; account?: string },
+  /**
+   * Where this turn's transcript was written, whose account that is, and
+   * whether that transcript is a copy carried from another account (h #g340).
+   */
+  where?: { configDir?: string; account?: string; carried?: boolean },
 ): void {
   const chain = conversationDigests(prompt)
   if (chain.length === 0) return
   const shape = conversationDigests(prompt, { assistantContent: false })
   const configDir = where?.configDir
   const account = where?.account
+  const carried = where?.carried === true
   const current = load().get(sessionKey)
   if (
     current &&
@@ -209,6 +221,7 @@ export function recordResumePoint(
     current.shape !== undefined &&
     current.configDir === configDir &&
     current.account === account &&
+    (current.carried === true) === carried &&
     current.version === DIGEST_VERSION &&
     current.chain.length === chain.length &&
     current.chain.every((entry, i) => entry.digest === chain[i].digest)
@@ -224,6 +237,7 @@ export function recordResumePoint(
       shape,
       ...(configDir === undefined ? {} : { configDir }),
       ...(account === undefined ? {} : { account }),
+      ...(carried ? { carried: true } : {}),
       version: DIGEST_VERSION,
       updatedAt: Date.now(),
     })
@@ -269,7 +283,7 @@ export function findResumePoint(opts: {
   /** Told why this lookup came back empty, so the turn that then replays the
    *  conversation as text can name the reason in one NOTICE (h #g215). */
   onRefused?: (reason: string) => void
-}): { claudeSessionId: string; matched: number } | undefined {
+}): { claudeSessionId: string; matched: number; carriedIn?: string } | undefined {
   const record = load().get(opts.sessionKey)
   if (!record) {
     opts.onRefused?.("no-session-recorded")
@@ -290,7 +304,19 @@ export function findResumePoint(opts: {
   if (!existsSync(opts.transcriptPath(record.claudeSessionId))) {
     return refuse("transcript-gone")
   }
-  return { claudeSessionId: record.claudeSessionId, matched: record.chain.length }
+  return {
+    claudeSessionId: record.claudeSessionId,
+    matched: record.chain.length,
+    ...carriedIn(record),
+  }
+}
+
+/**
+ * `{carriedIn}`, the config dir a recorded transcript is a carried copy in
+ * (h #g340), for a record that says so; nothing for any other.
+ */
+function carriedIn(record: ResumeRecord): { carriedIn?: string } {
+  return record.carried === true && record.configDir ? { carriedIn: record.configDir } : {}
 }
 
 /**
@@ -428,6 +454,12 @@ export interface SiblingResumePoint {
    * directory is this turn's own.
    */
   siblingCwd?: string
+  /**
+   * The config dir the sibling's transcript is a carried copy in, when its
+   * record says it is one (h #g340), so the resume or the copy made from it
+   * still passes `--allow-account-switch`. Undefined for any other sibling.
+   */
+  carriedIn?: string
 }
 
 export function findSiblingResumePoint(opts: {
@@ -538,6 +570,7 @@ export function findSiblingResumePoint(opts: {
           ? { siblingAccount, siblingConfigDir: record.configDir }
           : {}),
         ...(siblingCwd ? { siblingCwd } : {}),
+        ...carriedIn(record),
       }
     }
   }

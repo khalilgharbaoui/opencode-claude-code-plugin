@@ -244,6 +244,13 @@ import {
   configDirForAccount,
 } from "./account-transcript.js"
 import {
+  ALLOW_ACCOUNT_SWITCH_FLAG,
+  accountDialogEnv,
+  isCarriedTranscript,
+  noteCarriedTranscript,
+  noteTranscriptCarry,
+} from "./account-switch.js"
+import {
   formatStaleBuildNote,
   staleBuildWatch,
   type StaleBuild,
@@ -2317,10 +2324,11 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
       this.config.crossAccountResume !== false &&
       sessionBeforeAccountCheck
     ) {
+      const carryTargetDir = resolveConfigDir(this.skillBridgeSpawn(failover).configDir)
       const carry = await carryTranscriptToAccount({
         sessionId: sessionBeforeAccountCheck,
         cwd,
-        targetConfigDir: resolveConfigDir(this.skillBridgeSpawn(failover).configDir),
+        targetConfigDir: carryTargetDir,
         // Every account's own directory, plus this model's configured one:
         // `configDir` is an option, so an account's directory is not always
         // the `~/.claude-<name>` the name alone would build.
@@ -2333,6 +2341,13 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
           ),
           resolveConfigDir(this.config.configDir),
         ],
+      })
+      // A copy from another account's directory is resumed with
+      // `--allow-account-switch` from now on (h #g340).
+      noteTranscriptCarry({
+        carry,
+        sourceSessionId: sessionBeforeAccountCheck,
+        targetConfigDir: carryTargetDir,
       })
       if (carry.kind === "carried" || carry.kind === "already-there") {
         // A renamed copy is the same conversation under a new id, because the
@@ -2576,6 +2591,11 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
       })
       if (resumePoint) {
         setClaudeSessionId(sk, resumePoint.claudeSessionId)
+        // A transcript an earlier process carried here from another account
+        // is still one (h #g340).
+        if (resumePoint.carriedIn) {
+          noteCarriedTranscript(resumePoint.carriedIn, resumePoint.claudeSessionId)
+        }
         includeHistoryContext = false
         log.notice("resuming the claude session from before the restart instead of replaying it", {
           sessionKey: sk,
@@ -2627,11 +2647,18 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
           let carriedSessionId: string | undefined
           let carryRefused: string | undefined
           const crossAccount = !!(sibling.siblingAccount && sibling.siblingConfigDir)
+          // The sibling's own transcript may itself be a copy an earlier
+          // switch carried in from another account (h #g340): resumed as it
+          // is, or copied on from, it still began there.
+          if (sibling.carriedIn) {
+            noteCarriedTranscript(sibling.carriedIn, sibling.claudeSessionId)
+          }
           if (crossAccount || sibling.siblingCwd) {
+            const carryTargetDir = resolveConfigDir(this.skillBridgeSpawn(failover).configDir)
             const carry = await carryTranscriptToAccount({
               sessionId: sibling.claudeSessionId,
               cwd,
-              targetConfigDir: resolveConfigDir(this.skillBridgeSpawn(failover).configDir),
+              targetConfigDir: carryTargetDir,
               // The sibling's recorded directory first, then every same-group
               // account's. The recorded one can be stale by a turn (it is
               // rewritten only when a turn succeeds), so the conventional
@@ -2647,6 +2674,11 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
                   ]
                 : [configDir],
               ...(sibling.siblingCwd ? { sourceCwds: [sibling.siblingCwd] } : {}),
+            })
+            noteTranscriptCarry({
+              carry,
+              sourceSessionId: sibling.claudeSessionId,
+              targetConfigDir: carryTargetDir,
             })
             if (carry.kind === "carried" || carry.kind === "already-there") {
               carriedSessionId = carry.sessionId
@@ -4154,13 +4186,23 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
                 // The headless spawn's env, so hygiene, effort and the
                 // agent's prompt cache TTL reach both transports alike, plus
                 // what keeps a proxied call in the foreground (h #g210).
-                env: interactiveSpawnEnv(
-                  claudeSpawnEnv({
-                    ignoreAnthropicApiKey: self.config.ignoreAnthropicApiKey,
-                    effort: reasoningEffort,
-                    promptCacheTtl,
-                    enableTodoTools: self.config.enableTodoTools === true,
-                  }),
+                // A resume of a transcript carried here from another account
+                // also turns the TUI's "belongs to another account" dialog
+                // off, which `--allow-account-switch` cannot do: that flag is
+                // print-only (h #g340).
+                env: accountDialogEnv(
+                  interactiveSpawnEnv(
+                    claudeSpawnEnv({
+                      ignoreAnthropicApiKey: self.config.ignoreAnthropicApiKey,
+                      effort: reasoningEffort,
+                      promptCacheTtl,
+                      enableTodoTools: self.config.enableTodoTools === true,
+                    }),
+                  ),
+                  isCarriedTranscript(
+                    resolveConfigDir(self.skillBridgeSpawn(failover).configDir),
+                    resumeSessionId,
+                  ),
                 ),
               })
               ap.proc.once("exit", (code: number | null) =>
@@ -4293,11 +4335,36 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
               enabled: self.config.bridgeOpencodeSkills === true,
               ...self.skillBridgeSpawn(failover),
             })
+            // A plain resume of a transcript the plugin carried here from
+            // another account says so, so Claude Code 2.1.341's refusal to
+            // continue another account's session never stops a carry the
+            // plugin already allowed (h #g340). Asked of the binary's own
+            // `--help` first: 2.1.332 dies at startup on the flag.
+            let allowAccountSwitch = false
+            const resumeAtSpawn = plannedResume(sk, forkFromClaudeSessionId)
+            if (
+              resumeAtSpawn &&
+              !resumeAtSpawn.fork &&
+              isCarriedTranscript(
+                resolveConfigDir(self.skillBridgeSpawn(failover).configDir),
+                resumeAtSpawn.claudeSessionId,
+              )
+            ) {
+              allowAccountSwitch = await Promise.race([
+                detectCliSupportsFlag(cliPath, ALLOW_ACCOUNT_SWITCH_FLAG),
+                turnAbort.whenAborted.then(() => false),
+              ])
+              log.info("resuming a conversation carried here from another account", {
+                sessionKey: sk,
+                allowAccountSwitch,
+              })
+            }
             state.cliArgs = buildCliArgs({
               sessionKey: sk,
               skipPermissions,
               forkFromClaudeSessionId,
               forkAtMessageUuid,
+              allowAccountSwitch,
               model: spawnModelId,
               // `--effort` rather than CLAUDE_CODE_EFFORT_LEVEL where a later
               // effort change may be applied live: the variable beats
@@ -4595,9 +4662,13 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
             // a later by-hand switch can find the FILE: an account's config
             // dir is configurable, so the account name alone cannot name it
             // (h #g226).
+            const recordedConfigDir = resolveConfigDir(self.skillBridgeSpawn(failover).configDir)
             recordResumePoint(sk, msg.session_id, options.prompt, cliPath, {
-              configDir: resolveConfigDir(self.skillBridgeSpawn(failover).configDir),
+              configDir: recordedConfigDir,
               account: failover.target ?? sourceAccount,
+              // So a restart still resumes a carried copy with
+              // `--allow-account-switch` (h #g340).
+              carried: isCarriedTranscript(recordedConfigDir, msg.session_id),
             })
           }
           // What this key's Claude session has now been asked to continue, so

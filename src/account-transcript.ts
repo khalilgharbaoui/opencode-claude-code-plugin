@@ -81,8 +81,19 @@ export type TranscriptCarryRefusal =
 export type TranscriptCarry =
   /** The live transcript is already the target account's own. */
   | { kind: "already-there"; sessionId: string }
-  /** Copied in. `sessionId` is what the target spawn must `--resume`. */
-  | { kind: "carried"; sessionId: string; from: string; to: string; renamed: boolean }
+  /**
+   * Copied in. `sessionId` is what the target spawn must `--resume`, and
+   * `fromConfigDir` the config dir the copied file was in, which says whether
+   * the conversation came from another account (h #g340).
+   */
+  | {
+      kind: "carried"
+      sessionId: string
+      from: string
+      fromConfigDir: string
+      to: string
+      renamed: boolean
+    }
   | { kind: "refused"; reason: TranscriptCarryRefusal; detail?: string }
 
 export interface CarryTranscriptInput {
@@ -134,7 +145,7 @@ export async function carryTranscriptToAccount(
     return { kind: "refused", reason: "target-not-a-file", detail: targetOwn }
   }
 
-  let live: { file: string; size: number } | undefined
+  let live: { file: string; dir: string; size: number } | undefined
   const cwds = [cwd, ...(input.sourceCwds ?? []).filter((other) => other !== cwd)]
   for (const dir of dedupe([targetConfigDir, ...input.accountConfigDirs])) {
     for (const from of cwds) {
@@ -144,7 +155,7 @@ export async function carryTranscriptToAccount(
       // A directory or a symlink where a transcript belongs is not a
       // conversation this plugin wrote, so it is no candidate either.
       if (stat.kind !== "file") continue
-      if (!live || stat.size > live.size) live = { file: candidate, size: stat.size }
+      if (!live || stat.size > live.size) live = { file: candidate, dir, size: stat.size }
     }
   }
 
@@ -167,7 +178,14 @@ export async function carryTranscriptToAccount(
     return { kind: "refused", reason: "copy-failed", detail: String(err) }
   }
 
-  return { kind: "carried", sessionId: carriedId, from: live.file, to: target, renamed }
+  return {
+    kind: "carried",
+    sessionId: carriedId,
+    from: live.file,
+    fromConfigDir: live.dir,
+    to: target,
+    renamed,
+  }
 }
 
 /**

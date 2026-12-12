@@ -2411,6 +2411,14 @@ test("a by-hand account switch carries the conversation on the PTY", async () =>
     const at = beta.argv.indexOf("--resume")
     assert.deepEqual(beta.argv.slice(at, at + 2), ["--resume", alphaId], beta.argv.join(" "))
     assert.equal(beta.env.CLAUDE_CONFIG_DIR, configOf("beta"), "and it tails beta's own dir")
+    // A carried resume turns the TUI's "belongs to another account" dialog off
+    // (h #g340); the fresh spawn on alpha did not, and the print-only flag
+    // reaches neither. An operator's own value would win, so it is compared to
+    // whatever this runner's environment holds.
+    const operatorDialog = process.env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG
+    assert.equal(beta.env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG, operatorDialog ?? "1")
+    assert.equal(children[0]!.env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG, operatorDialog)
+    assert.ok(!beta.argv.includes("--allow-account-switch"), beta.argv.join(" "))
     // The file moved by copy, and the source is still there to switch back to.
     const transcriptIn = (account: string) =>
       interactiveTranscriptPath({ configDir: configOf(account), cwd: dirs.cwd, sessionId: alphaId })

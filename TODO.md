@@ -86,16 +86,12 @@
   `--mark-read claude-code 2.1.337` (the newest Claude Code read).
 - 2026-12-12, from h #g339, for the main session once the 2.1.346 read is merged: mark the upkeep report with
   `upkeep-report.py --mark-read claude-code 2.1.346` (the newest Claude Code read).
-- 2026-12-12, from h #g339: Claude Code 2.1.341 is rolling out a `claude -p` refusal to continue another
-  account's or API key's session ("Nothing was sent: this session can't continue on your current sign-in"),
-  lifted by `--allow-account-switch` (listed in `--help`) or `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1`. It did not
-  fire for the account carry on 2.1.346 (measured on the two real logins), but if it reaches plugin spawns every
-  carried resume (by-hand switch, failover pick, `"auto"`) fails, and keeps failing, because no "No conversation
-  found" clears the session id. Precaution: pass `--allow-account-switch`, help-probed, on exactly the spawns that
-  resume a carried transcript (the plugin has already checked `crossAccountResume` and `accountGroups` there), or
-  fill `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` on both transports, which also turns off the TUI's 2.1.339 dialog. A
-  fake-CLI test can pin the argv; a real refusal cannot be produced on demand. Until then `crossAccountResume:
-  false` is the way out (docs say so).
+- 2026-12-12, noticed while building h #g340, read from the code and not measured: `findResumePoint` checks the
+  transcript under the provider's own config dir and ignores the record's `configDir`. After a restart that drops
+  a failover override (in memory only), the record names the other account's binary and dir: on POSIX the
+  `cliPath` differs, so the conversation is replayed where a carry home would do; on Windows (one `cliPath` for
+  every account, h #g221) it would resume the provider's own copy of the session if an older one sits there under
+  the same id, without the other account's turns. Check with a fake CLI before fixing.
 - 2026-12-11, from h #g337: since Claude Code 2.1.334 a plugin spawn on a 1M model is compacted by Claude Code
   near 400K tokens (telemetry is off on every spawn; measured with a fake API, `pre_tokens: 450010`). The plugin
   already writes its `context compacted` note. The docs line is in `docs/guides/compaction-and-thinking.md` (done
@@ -166,8 +162,9 @@
   the drawn plan dialog and record `test/fixtures/interactive/` for the version measured.
   Added from h #g339 (2.1.339 to 2.1.346): whether 2.1.341's "if you start typing while "Yes" is selected, your
   words now go to Claude as feedback" turns `answerPlanApproval`'s digit keypress into feedback; the 2.1.339
-  "This session belongs to another account" dialog on a carried resume (`CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1`
-  turns it off); prompts that now wait while an unsent message sits in the input (2.1.339; the transport submits
+  "This session belongs to another account" dialog on a carried resume (the plugin fills
+  `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` on a carried TUI resume since h #g340; check the dialog then stays away
+  and the turn continues); prompts that now wait while an unsent message sits in the input (2.1.339; the transport submits
   with Enter); the managed-settings question that now opens on "No, exit Claude Code" (2.1.339, only where an
   organization pushes managed settings); and 2.1.345's startup notice that fast mode draws from usage credits.
   The dialogs' key hints are lower case since 2.1.341, which the case-insensitive classifier already covers.
@@ -357,10 +354,15 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-- 2026-12-12: pass Claude Code's `--allow-account-switch` on a carried resume (a lane, `fix/allow-account-switch`,
-  h #g340). Maintainer, verbatim: "Build it now". The 2026-12-12 backlog item from h #g339 has the detail.
-
 ## Done
+
+- 2026-12-12: **done** (h #g340): Claude Code 2.1.341's rolling-out `claude -p` refusal to continue another
+  account's session (the 2026-12-12 backlog item from h #g339). Maintainer, verbatim: "Build it now", offered as
+  "A lane passes Claude Code's `--allow-account-switch` on a carried resume (only there), with a test and a docs
+  line, so the guard never stops a carry." A plain `--resume` of a transcript the plugin carried from another
+  account passes the flag (help-probed: 2.1.332 dies at startup on it, measured), on the switch and on every later
+  resume of that copy, a restart included; never fresh, same-account, a replay, a cross-group start or a fork. A
+  carried TUI resume gets `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` filled in instead (the flag is print-only).
 
 - 2026-12-12: **done** (v0.81.3, PR [#213](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/213), h #g338): plan-mode text in a non-plan turn (the 2026-12-08 item,
   director session `ses_dd165646bffeY7Oy4yBUm32iwr`). Maintainer, verbatim: "Investigate and fix now

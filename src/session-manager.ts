@@ -1902,6 +1902,14 @@ export function buildCliArgs(opts: {
    * that entry and nothing after it. Already gated on the CLI version.
    */
   forkAtMessageUuid?: string
+  /**
+   * `--allow-account-switch` beside a plain `--resume`, for a spawn resuming a
+   * transcript the plugin carried here from another account (h #g340). Already
+   * decided and gated by the caller (a carried copy, the flag in this binary's
+   * `--help`). Ignored on a fork and on a spawn that resumes nothing: a fork is
+   * a copy, which Claude Code lets the current sign-in continue without it.
+   */
+  allowAccountSwitch?: boolean
   model?: string
   permissionMode?: string
   mcpConfig?: string | string[]
@@ -1943,6 +1951,7 @@ export function buildCliArgs(opts: {
     includeSessionId = true,
     forkFromClaudeSessionId,
     forkAtMessageUuid,
+    allowAccountSwitch,
     model,
     permissionMode,
     mcpConfig,
@@ -2024,6 +2033,7 @@ export function buildCliArgs(opts: {
     const resume = plannedResume(sessionKey, forkFromClaudeSessionId)
     if (resume && !resume.fork) {
       args.push("--resume", resume.claudeSessionId)
+      if (allowAccountSwitch) args.push("--allow-account-switch")
     } else if (resume) {
       // A forked opencode session continuing another session's Claude
       // conversation. `--fork-session` is what makes this safe to point at a

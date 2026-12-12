@@ -66,6 +66,10 @@ const DROPPED_FLAGS: Record<string, number> = {
   "--session-id": 1,
   "--resume-session-at": 1,
   "--fork-session": 0,
+  // A fork is a copy, which Claude Code lets the current sign-in continue
+  // without it ("To continue in a copy on the current sign-in, add
+  // --fork-session", 2.1.346), so the fork never carries it (h #g340).
+  "--allow-account-switch": 0,
   "--mcp-config": -1,
   "--strict-mcp-config": 0,
   "--dangerously-skip-permissions": 0,
