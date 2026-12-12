@@ -41,6 +41,8 @@ import {
 import { describeLogFile, log } from "./logger.js"
 import { snapshotCliModelCatalog, type CliModelCatalogSnapshot } from "./cli-model-catalog.js"
 import { snapshotUserModelLimits, type UserModelLimit } from "./user-model-limits.js"
+import { snapshotApiCredits, type ApiCreditSnapshot } from "./api-credit-ledger.js"
+import { currentFigure } from "./api-credit.js"
 import {
   DAY_MS,
   isLoginExpiryDue,
@@ -266,6 +268,12 @@ export interface DoctorReport {
    * the section is left out when it is empty.
    */
   userModelLimits?: ReadonlyMap<string, UserModelLimit>
+  /**
+   * `apiCredits` (h #g343): each configured account's figure, cycle and calls,
+   * or why its line is not shown. Optional, and the section is left out when
+   * nothing is configured.
+   */
+  apiCredits?: ApiCreditSnapshot
   /** Background subagents: the gate as last read, and what this process did. */
   backgroundSubagents: {
     gate: BackgroundSubagentGate | undefined
@@ -576,6 +584,13 @@ export function formatDoctorReport(report: DoctorReport): string {
     lines.push("**Account logins**")
     lines.push("")
     lines.push(...formatLoginExpiries(report.loginExpiry))
+  }
+
+  if (report.apiCredits?.configured) {
+    lines.push("")
+    lines.push("**API credit**")
+    lines.push("")
+    lines.push(...formatApiCredits(report.apiCredits))
   }
 
   if (report.turnEstimate) {
@@ -893,6 +908,79 @@ function formatLoginExpiries(logins: LoginExpiries, now: number = Date.now()): s
     "The date is Claude Code's own, and the login can end up to 3 days sooner. " +
       "Log in again with `claude auth login` (`CLAUDE_CONFIG_DIR=<dir> claude auth login` for a named account).",
   ]
+}
+
+/** Why an `apiCredits` line is not shown, in words, from its refusal and prefill tokens. */
+const API_CREDIT_REASONS: Record<string, string> = {
+  "no-grant": "no grant: set `grantUsd`",
+  "no-renewal-day": "no renewal day: set `renewalDay`",
+  "not-an-api-key": "Claude Code reported a claude.ai login on this account, which bills the plan, not API credit",
+  "no-credential": "Claude Code reported no credential on this account",
+  "no-max-login": "no configured claude.ai login is on a Max plan to fill it in from",
+  "several-max-logins": "more than one configured login is on a Max plan, so which one funds the credit is unclear",
+  "max-tier-amount-unknown": "the Max login is not on the Max 5x tier, and Anthropic's table names only Max ($100) and Ultra ($200)",
+  "no-subscription-date": "the Max login's file has no subscription date",
+}
+
+const localDay = (ms: number) => {
+  const when = new Date(ms)
+  const pad = (value: number) => String(value).padStart(2, "0")
+  return `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())}`
+}
+
+/**
+ * `apiCredits` (h #g343): per configured account, what is left and of what,
+ * the cycle, the calls counted, where the grant and renewal day came from, and
+ * why a line is not shown. Amounts, dates, counts and account names only.
+ */
+export function formatApiCredits(snapshot: ApiCreditSnapshot, now: number = Date.now()): string[] {
+  const out: string[] = []
+  if (snapshot.accounts.length > 0) {
+    out.push("| account | left | cycle | calls | settings | line |", "|---|---|---|---|---|---|")
+    for (const entry of snapshot.accounts) {
+      const { plan } = entry
+      const from = (field: "grantUsd" | "renewalDay") =>
+        plan.prefilled.includes(field) ? ` (from ${plan.prefillFrom}'s Max login)` : ""
+      const settings = [
+        plan.grantUsd !== undefined ? `grant ${formatUsd(plan.grantUsd)}${from("grantUsd")}` : "no grant",
+        plan.renewalDay !== undefined ? `renews on day ${plan.renewalDay}${from("renewalDay")}` : "no renewal day",
+        ...(plan.calibration
+          ? [`Console balance ${formatUsd(plan.calibration.balanceUsd)} at ${formatResetsAtLocal(plan.calibration.at) ?? "unknown"}`]
+          : []),
+      ].join("; ")
+      const figure = entry.figure ? currentFigure(entry.figure, now) : undefined
+      const left = figure
+        ? `${figure.unpriced > 0 ? (figure.leftUsd < 0 ? "≥" : "≤") : ""}${formatUsd(Math.abs(figure.leftUsd))} ${
+            figure.leftUsd < 0 ? "over" : "of"
+          } ${formatUsd(figure.grantUsd)}`
+        : "-"
+      const cycle = figure ? `${localDay(figure.cycleStart)} to ${localDay(figure.resetsAt)}` : "-"
+      const calls = figure
+        ? `${figure.calls}${figure.unpriced > 0 ? `, ${figure.unpriced} unpriced` : ""}${
+            figure.calibratedAt !== undefined ? " (after the Console balance)" : ""
+          }`
+        : "-"
+      const line = entry.refused
+        ? `not shown: ${API_CREDIT_REASONS[entry.refused] ?? entry.refused}${
+            plan.prefillReason ? ` (${API_CREDIT_REASONS[plan.prefillReason] ?? plan.prefillReason})` : ""
+          }`
+        : figure
+          ? `shown, ${entry.transcripts} transcripts read${entry.login ? `, login: ${entry.login}` : ""}`
+          : "waiting for the first read"
+      out.push(`| ${entry.account} | ${left} | ${cycle} | ${calls} | ${settings} | ${line} |`)
+    }
+    out.push("")
+  }
+  for (const problem of snapshot.problems) {
+    out.push(`- Ignored \`apiCredits\` setting: account \`${problem.account}\`, \`${problem.field}\` (${problem.reason}).`)
+  }
+  if (snapshot.problems.length > 0) out.push("")
+  out.push(
+    "Counted from this machine's transcripts of the account and priced per call at list price, so the figure " +
+      "leads the Console's billing page, which lags behind. Calls Claude Code writes no transcript for (a `/btw` " +
+      "side question, a lean title or generate call) are not counted.",
+  )
+  return out
 }
 
 /**
@@ -1326,6 +1414,7 @@ export async function gatherDoctorReport(
     turnEstimate: assessTurnEstimate(),
     modelCatalog: snapshotCliModelCatalog(),
     userModelLimits: snapshotUserModelLimits(),
+    apiCredits: snapshotApiCredits(),
     backgroundSubagents: {
       gate: snapshotBackgroundSubagentGate(),
       ledgers: snapshotBackgroundTasks(),

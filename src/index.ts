@@ -32,6 +32,7 @@ import {
   resolveAccounts,
 } from "./accounts.js"
 import { readAccountTier, registerSidebarAccounts } from "./account-tier.js"
+import { configureApiCreditLedger } from "./api-credit-ledger.js"
 import { resolveAccountGroups } from "./account-groups.js"
 import {
   resolveLoginExpiryWarnDays,
@@ -873,6 +874,9 @@ const server: OpenCodePlugin = async (input) => {
       // sidebar's `Accounts` section lists them all from its first draw
       // (h #g248). Read here, before the expansion deletes the seed entry.
       registerSidebarAccounts(resolveAccounts(config.provider[PROVIDER_ID]?.options?.accounts))
+      // `apiCredits` (h #g343), off unless configured: what an API-key
+      // account has left of its monthly API credit, read in the background.
+      configureApiCreditLedger(config.provider[PROVIDER_ID]?.options)
 
       const expanded = await expandAccountProviders(config)
       if (expanded) {

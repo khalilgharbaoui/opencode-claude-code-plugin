@@ -58,6 +58,8 @@ import {
   type LoginExpiry,
   type WindowUsage,
 } from "./account-usage.js"
+import type { ApiCreditFigures } from "./api-credit.js"
+import { withApiCreditLines } from "./api-credit-sidebar.js"
 import { SIDEBAR_ROW_WIDTH, truncate, type Segment } from "./subagent-sidebar.js"
 
 export interface AccountUsageLine {
@@ -408,6 +410,7 @@ export function accountUsageLines(
   known: KnownAccounts = new Map(),
   logins: LoginExpiries = new Map(),
   active?: { model?: string; account?: string },
+  credits: ApiCreditFigures = new Map(),
 ): AccountUsageLine[] {
   const drafts: LineDraft[] = []
   const names = [...new Set([...usage.keys(), ...known.keys()])].sort()
@@ -431,7 +434,7 @@ export function accountUsageLines(
   // A reset today keeps `resets` when its own line fits, else drops the word.
   const spellingFor = (draft: LineDraft) =>
     !draft.sameDay ? spelling : segmentsCells(tailSegments(draft, 0, true)) <= budget(draft) ? 0 : 1
-  const lines: AccountUsageLine[] = drafts.map((draft) => {
+  const laidOut: AccountUsageLine[] = drafts.map((draft) => {
     const spelling = spellingFor(draft)
     const full = tailSegments(draft, spelling, true)
     const tail = segmentsCells(full) <= budget(draft) ? full : tailSegments(draft, spelling, false)
@@ -443,6 +446,9 @@ export function accountUsageLines(
       segments: [{ text: draft.name, role: draft.detail ? "muted" : "agent" }, ...fitSegments(tail, budget(draft))],
     }
   })
+  // An API-key account's credit (`apiCredits`, h #g343) in place of its `no
+  // reading yet`, or under its lines; nothing without a configured figure.
+  const lines = withApiCreditLines(laidOut, credits, now, width)
   if (logins.size === 0) return lines
   // A login line goes under the last line of an account that is listed; an
   // account no other line lists (one removed from the config) gets none.
