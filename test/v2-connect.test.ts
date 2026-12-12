@@ -146,7 +146,7 @@ test("with accounts the seed's entry is kept, named, and offers nothing to conne
 test("an account's fix names its config dir", () => {
   assert.equal(loginCommandForTarget(TARGET), "claude auth login")
   // `~/.claude-work` on POSIX; Windows spells the home directory its own way.
-  assert.match(loginCommandForTarget(WORK), /^CLAUDE_CONFIG_DIR=\S*\.claude-work claude auth login$/)
+  assert.match(loginCommandForTarget(WORK), /^\$?(env:)?CLAUDE_CONFIG_DIR='?\S*\.claude-work'?;? claude auth login(; Remove-Item Env:CLAUDE_CONFIG_DIR)?$/)
   if (process.platform !== "win32") {
     assert.equal(loginCommandForTarget(WORK), "CLAUDE_CONFIG_DIR=~/.claude-work claude auth login")
   }
