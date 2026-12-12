@@ -33,6 +33,7 @@ import {
 } from "./accounts.js"
 import { readAccountTier, registerSidebarAccounts } from "./account-tier.js"
 import { configureApiCreditLedger } from "./api-credit-ledger.js"
+import { ensureExtraUsageWatch, resolveShowExtraUsage } from "./extra-usage-fetch.js"
 import { resolveAccountGroups } from "./account-groups.js"
 import {
   resolveLoginExpiryWarnDays,
@@ -384,6 +385,7 @@ export function createClaudeCode(
       bridgeSkipNativeSkills: settings.bridgeSkipNativeSkills !== false,
       turnStats: settings.turnStats === true,
       turnStatsPayer: settings.turnStatsPayer === true,
+      showExtraUsage: resolveShowExtraUsage(settings.showExtraUsage) ?? undefined,
       enableTodoTools: settings.enableTodoTools === true,
       forkSessions: settings.forkSessions === true,
       forkOnRewind: settings.forkOnRewind !== false,
@@ -878,6 +880,12 @@ const server: OpenCodePlugin = async (input) => {
       // `apiCredits` (h #g343), off unless configured: what an API-key
       // account has left of its monthly API credit, read in the background.
       configureApiCreditLedger(config.provider[PROVIDER_ID]?.options)
+      // Each claude.ai account's paid extra usage for the sidebar, opt-in
+      // (`showExtraUsage`, h #g342): one read now and one per interval.
+      ensureExtraUsageWatch(
+        resolveAccounts(config.provider[PROVIDER_ID]?.options?.accounts),
+        resolveShowExtraUsage(config.provider[PROVIDER_ID]?.options?.showExtraUsage),
+      )
 
       const expanded = await expandAccountProviders(config)
       if (expanded) {

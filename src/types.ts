@@ -132,6 +132,8 @@ export interface ClaudeCodeConfig {
   turnStats?: boolean
   /** Name what paid for the turn in that footer (h #g342). Resolved; default false. */
   turnStatsPayer?: boolean
+  /** `showExtraUsage` resolved to its refresh interval in ms; unset is off (h #g342). */
+  showExtraUsage?: number
   /** Turn Claude Code's todo tools on for every model (`CLAUDE_CODE_ENABLE_TODO_TOOLS=1`). */
   enableTodoTools?: boolean
   /** Branch a forked opencode session off the parent's Claude conversation. */
@@ -819,6 +821,21 @@ export interface ClaudeCodeProviderSettings {
    * an existing `turnStats` footer is unchanged; nothing without `turnStats`.
    */
   turnStatsPayer?: boolean
+
+  /**
+   * Show each claude.ai account's paid extra usage in the sidebar, under the
+   * account's usage lines (h #g342): `extra €147.29 of €300`, `extra usage
+   * off`, and while the account is being served on it `in use until 18:00`.
+   * Read from the endpoint Claude Code's own `/usage` panel reads, with that
+   * account's own OAuth login (macOS Keychain, else the config dir's
+   * `.credentials.json`): the token is used for that one request and never
+   * logged or stored, an expired one is never refreshed, and any failure shows
+   * nothing. `true` reads every account at startup and every 15 minutes, a
+   * number sets the minutes (5 to 60); every turn on an account on extra
+   * usage reads it again, at most once a minute. An API-key login has no
+   * extra usage and gets no line. Off by default.
+   */
+  showExtraUsage?: boolean | number
 
   /**
    * Start every `claude` with `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, so the CLI

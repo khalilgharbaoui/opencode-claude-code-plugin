@@ -31,6 +31,8 @@ import {
   snapshotAccountUsage,
 } from "../src/account-usage.js"
 import { _resetRateLimitReports, _resetSystemInitReports } from "../src/cli-events.js"
+import { _setAccountFundsStorePathForTests, snapshotFunds } from "../src/account-funds.js"
+import { _resetExtraUsageRefreshes, _setExtraUsageDepsForTests } from "../src/extra-usage-fetch.js"
 import { createClaudeCode } from "../src/index.js"
 import { setOpencodeClient } from "../src/runtime-status.js"
 import { killAllActiveProcesses } from "../src/session-manager.js"
@@ -43,6 +45,9 @@ const POSIX_ONLY = process.platform === "win32" ? "the fake-CLI harness is POSIX
 after(() => {
   killAllActiveProcesses()
   _setAccountUsageStorePathForTests(null)
+  _setAccountFundsStorePathForTests(null)
+  _setExtraUsageDepsForTests(null)
+  _resetExtraUsageRefreshes()
 })
 
 const HOUR_S = 60 * 60
@@ -138,6 +143,8 @@ async function withFake(
   setOpencodeClient({ tool: { list: async () => ({ data: [] }) } })
   const fake = createFakeCli()
   _setAccountUsageStorePathForTests(join(fake.cwd, "state", "account-usage.json"))
+  _setAccountFundsStorePathForTests(join(fake.cwd, "state", "account-funds.json"))
+  _resetExtraUsageRefreshes()
   const model = createClaudeCode({
     cliPath: fake.cliPath,
     cwd: fake.cwd,
@@ -221,4 +228,71 @@ test("a turn whose init names no credential gets no payer", { skip: POSIX_ONLY, 
     assert.ok(footer.startsWith(TURN_STATS_MARKER), footer)
     assert.doesNotMatch(footer, /\((plan|extra) usage\)|\(API credits\)/, footer)
   })
+})
+
+/** Fake deps for the extra-usage read: a login in the "Keychain" and the measured answer. */
+function fakeEndpoint() {
+  const requests: string[] = []
+  _setExtraUsageDepsForTests({
+    platform: "darwin",
+    readKeychain: async () => JSON.stringify({ claudeAiOauth: { accessToken: "test-token", expiresAt: Date.now() + 3_600_000 } }),
+    readCredentialsFile: async () => undefined,
+    fetchImpl: (async (url: string) => {
+      requests.push(url)
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          extra_usage: { is_enabled: true, used_credits: 14729, monthly_limit: 30000, currency: "EUR", decimal_places: 2 },
+        }),
+      }
+    }) as unknown as typeof fetch,
+  })
+  return requests
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50))
+
+test("with showExtraUsage, a turn paid from extra usage reads the amount again, at most once a minute", { skip: POSIX_ONLY, timeout: 30_000 }, async () => {
+  const requests = fakeEndpoint()
+  try {
+    await withFake({ showExtraUsage: true }, async (fake, model) => {
+      fake.plan({ apiKeySource: "oauth", event: servedOnExtraUsage() })
+      await drain(await model.doStream({ prompt: first, tools: TOOLS } as any))
+      await settle()
+      assert.equal(requests.length, 1)
+      assert.equal(snapshotFunds().extra.get("default")?.usedMinor, 14729)
+
+      // The next turn, still on extra usage, inside the minute: no second read.
+      fake.plan({ apiKeySource: "oauth", event: null })
+      await drain(await model.doStream({ prompt: second, tools: TOOLS } as any))
+      await settle()
+      assert.equal(requests.length, 1)
+    })
+  } finally {
+    _setExtraUsageDepsForTests(null)
+  }
+})
+
+test("without showExtraUsage, or on plan usage, no turn reads anything", { skip: POSIX_ONLY, timeout: 30_000 }, async () => {
+  const requests = fakeEndpoint()
+  try {
+    await withFake({}, async (fake, model) => {
+      fake.plan({ apiKeySource: "oauth", event: servedOnExtraUsage() })
+      await drain(await model.doStream({ prompt: first, tools: TOOLS } as any))
+      await settle()
+      assert.equal(requests.length, 0, "the option is off")
+    })
+    await withFake({ showExtraUsage: true }, async (fake, model) => {
+      fake.plan({
+        apiKeySource: "oauth",
+        event: { status: "allowed", rateLimitType: "five_hour", utilization: 0.2, resetsAt: Math.floor(Date.now() / 1000) + HOUR_S },
+      })
+      await drain(await model.doStream({ prompt: first, tools: TOOLS } as any))
+      await settle()
+      assert.equal(requests.length, 0, "the plan paid")
+    })
+  } finally {
+    _setExtraUsageDepsForTests(null)
+  }
 })

@@ -992,6 +992,30 @@ test("the account logins section lists each login's end, what is left and the no
 })
 
 // ---------------------------------------------------------------------------
+// Extra usage (h #g342)
+// ---------------------------------------------------------------------------
+
+test("the extra usage section lists each reading and each kept consent, and nothing when there are none", () => {
+  const now = Date.now()
+  const text = formatDoctorReport({
+    ...report,
+    funds: {
+      extra: new Map([
+        ["appical", { enabled: true, usedMinor: 14729, limitMinor: 30000, decimals: 2, currency: "EUR", observedAt: now - 120_000 }],
+        ["default", { enabled: false, decimals: 2, observedAt: now }],
+      ]),
+      consents: new Map([["appical", { until: now + 3_600_000, at: now }]]),
+    },
+  })
+  assert.match(text, /\*\*Extra usage\*\*/)
+  assert.match(text, /\| appical \| on \| €147\.29 \| €300 \| 2m ago \|/)
+  assert.match(text, /\| default \| off \| - \| - \|/)
+  assert.match(text, /\| appical \| \d{4}-\d\d-\d\d \d\d:\d\d \|/)
+  assert.doesNotMatch(formatDoctorReport({ ...report, funds: { extra: new Map(), consents: new Map() } }), /Extra usage\*\*/)
+  assert.doesNotMatch(formatDoctorReport(report), /Extra usage\*\*/)
+})
+
+// ---------------------------------------------------------------------------
 // Progress estimate (h #g251)
 // ---------------------------------------------------------------------------
 

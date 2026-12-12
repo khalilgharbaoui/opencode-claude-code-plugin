@@ -1,6 +1,7 @@
 import { getDefaultSubagentCliCaps, type AgentCliCaps } from "./agent-models.js"
 import { formatUsd, snapshotBudgets, type BudgetSessionSnapshot } from "./budget-ledger.js"
 import { snapshotKeepalive, type KeepaliveSnapshot } from "./cache-keepalive.js"
+import { formatMinor, snapshotFunds, type FundsStore } from "./account-funds.js"
 import {
   countRunningBackgroundTasks,
   snapshotBackgroundSubagentGate,
@@ -250,6 +251,12 @@ export interface DoctorReport {
    * said (h #g301). Optional like `accountUsage`.
    */
   loginExpiry?: LoginExpiries
+  /**
+   * Each claude.ai account's paid extra usage as the usage endpoint last
+   * reported it, and the accounts the operator chose to keep on it until a
+   * window resets (h #g342). Optional like `accountUsage`.
+   */
+  funds?: FundsStore
   /**
    * How the sidebar's progress estimate has done on this install's own turns
    * (src/turn-model.ts, h #g251). Optional like `accountUsage`, and absent
@@ -591,6 +598,13 @@ export function formatDoctorReport(report: DoctorReport): string {
     lines.push("**API credit**")
     lines.push("")
     lines.push(...formatApiCredits(report.apiCredits))
+  }
+
+  if (report.funds && (report.funds.extra.size > 0 || report.funds.consents.size > 0)) {
+    lines.push("")
+    lines.push("**Extra usage**")
+    lines.push("")
+    lines.push(...formatFunds(report.funds))
   }
 
   if (report.turnEstimate) {
@@ -981,6 +995,36 @@ export function formatApiCredits(snapshot: ApiCreditSnapshot, now: number = Date
       "side question, a lean title or generate call) are not counted.",
   )
   return out
+}
+
+function formatFunds(funds: FundsStore, now: number = Date.now()): string[] {
+  const lines: string[] = []
+  if (funds.extra.size > 0) {
+    lines.push("| account | extra usage | spent | monthly limit | read |", "|---|---|---|---|---|")
+    for (const account of [...funds.extra.keys()].sort()) {
+      const reading = funds.extra.get(account)!
+      const money = (minor: number | undefined) =>
+        minor === undefined ? "unknown" : formatMinor(minor, reading.decimals, reading.currency)
+      lines.push(
+        `| ${account} | ${reading.enabled ? (reading.limitReached ? "on, limit reached" : "on") : "off"} | ${
+          reading.enabled ? money(reading.usedMinor) : "-"
+        } | ${reading.enabled ? money(reading.limitMinor) : "-"} | ${formatAge(Math.max(0, now - reading.observedAt))} ago |`,
+      )
+    }
+  }
+  if (funds.consents.size > 0) {
+    if (lines.length > 0) lines.push("")
+    lines.push("| account | kept on extra usage until |", "|---|---|")
+    for (const account of [...funds.consents.keys()].sort()) {
+      lines.push(`| ${account} | ${formatResetsAtLocal(funds.consents.get(account)!.until) ?? "unknown"} |`)
+    }
+  }
+  lines.push(
+    "",
+    "Read from Claude's own usage endpoint with each account's login (`showExtraUsage`); " +
+      "an API-key login has no extra usage. A reading older than an hour is dropped.",
+  )
+  return lines
 }
 
 /**
@@ -1411,6 +1455,7 @@ export async function gatherDoctorReport(
     planUsage,
     accountUsage: snapshotAccountUsage(),
     loginExpiry: snapshotLoginExpiries(),
+    funds: snapshotFunds(),
     turnEstimate: assessTurnEstimate(),
     modelCatalog: snapshotCliModelCatalog(),
     userModelLimits: snapshotUserModelLimits(),

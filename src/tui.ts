@@ -108,6 +108,7 @@ import {
 } from "./account-usage.js"
 import { accountUsageLines, type AccountUsageLine } from "./account-sidebar.js"
 import { createApiCreditReader, type ApiCreditFigures } from "./api-credit.js"
+import { createAccountFundsReader, type ExtraUsageReading } from "./account-funds.js"
 import { TOAST_DURATION_MS, TOAST_TITLE, createNoticeToaster } from "./plugin-notice.js"
 
 export const SUBAGENTS_TUI_PLUGIN_ID = "opencode-claude-code-plugin.subagents"
@@ -330,6 +331,13 @@ function createSidebar(host: SidebarHost) {
   // h #g343), from the store the server half writes; one `stat` per tick.
   const creditReader = createApiCreditReader()
   const [credits, setCredits] = createSignal<ApiCreditFigures>(attempt(() => creditReader.read(), new Map()))
+  // Each account's paid extra usage (`showExtraUsage`, h #g342), which the
+  // server half reads from Claude's usage endpoint; the TUI reads only the
+  // file. A missing file (the option off) costs one `stat` a tick.
+  const fundsReader = createAccountFundsReader()
+  const [extra, setExtra] = createSignal<ReadonlyMap<string, ExtraUsageReading>>(
+    attempt(() => fundsReader.read().extra, new Map()),
+  )
   const [usageNow, setUsageNow] = createSignal(Date.now())
   // Which rows' nested lists are unfolded (h #g333), per session drawn for,
   // and the signal a click bumps so the section redraws at once rather than
@@ -369,6 +377,7 @@ function createSidebar(host: SidebarHost) {
     setKnown(attempt(() => usageReader.known(), known()))
     setLogins(attempt(() => usageReader.logins(), logins()))
     setCredits(attempt(() => creditReader.read(), credits()))
+    setExtra(attempt(() => fundsReader.read().extra, extra()))
     const minute = Math.floor(Date.now() / 60_000) * 60_000
     if (minute !== usageNow()) setUsageNow(minute)
   }
@@ -737,7 +746,10 @@ function createSidebar(host: SidebarHost) {
       recordVersion()
       const id = sessionID()
       const active = id ? recordMap.get(id) : undefined
-      return attempt(() => accountUsageLines(usage(), usageNow(), SIDEBAR_ROW_WIDTH, known(), logins(), active, credits()), [] as AccountUsageLine[])
+      return attempt(
+        () => accountUsageLines(usage(), usageNow(), SIDEBAR_ROW_WIDTH, known(), logins(), active, credits(), extra()),
+        [] as AccountUsageLine[],
+      )
     })
     insert(accountsBox, () => {
       const lines = accountLines()

@@ -184,6 +184,7 @@ import {
   getCompressionSummary,
 } from "./compression-store.js"
 import { log } from "./logger.js"
+import { EXTRA_USAGE_TURN_REFRESH_MS, refreshExtraUsage } from "./extra-usage-fetch.js"
 import {
   budgetRoot,
   formatBudgetStopNote,
@@ -5207,6 +5208,10 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
           onRefusalFallback: (model) => {
             if (!compactionMode && affinity !== "default") recordSessionSpawn(affinity, spawnRecordFor(model))
           },
+          onExtraUsage:
+            self.config.showExtraUsage !== undefined
+              ? () => void refreshExtraUsage(spawnedAccount, { minGapMs: EXTRA_USAGE_TURN_REFRESH_MS })
+              : undefined,
           handleControlRequest,
           completeResult,
         })

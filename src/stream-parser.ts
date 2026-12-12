@@ -176,8 +176,9 @@ export interface StreamParserContext {
    */
   onRefusalFallback?: (model: string) => void
   /**
-   * A `rate_limit_event` on this turn said the CLI served it from paid extra
-   * usage (h #g342): the extra-usage reading is refreshed, when it is shown.
+   * A `result` on an account served on paid extra usage, this turn or as the
+   * store still has it (h #g342): the sidebar's extra-usage amount is read
+   * again, when `showExtraUsage` shows it.
    */
   onExtraUsage?: () => void
   handleControlRequest: (
@@ -512,10 +513,7 @@ export function createLineHandler(
         // on. The cost line names it, and the account is recorded as on
         // extra usage until the window resets rather than as refused.
         const onExtraUsage = !!info && isServedOnExtraUsage(info)
-        if (onExtraUsage) {
-          state.servedOnExtraUsage = true
-          ctx.onExtraUsage?.()
-        }
+        if (onExtraUsage) state.servedOnExtraUsage = true
         if (info && isRateLimitRejected(info)) {
           state.accountLimitHit = {
             resetsAt: info.resetsAt ?? info.overageResetsAt,
@@ -1402,6 +1400,13 @@ export function createLineHandler(
         // (`apiCredits`, h #g343): its transcripts are read off the turn, on a
         // timer, once Claude Code has written this turn's last records.
         noteApiCreditResult(ctx.usageAccount)
+
+        // The turn's calls are billed by now: read the extra-usage amount
+        // again for an account that paid with it (h #g342). Only with
+        // `showExtraUsage`, and throttled where it is wired.
+        if (ctx.onExtraUsage && (state.servedOnExtraUsage || extraUsageState(ctx.usageAccount) !== undefined)) {
+          ctx.onExtraUsage()
+        }
 
         // A rewound thread's fork that never started (its cut was not in the
         // parent's transcript) reports the id it would have had, and nothing
