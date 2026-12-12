@@ -79,6 +79,7 @@ function fakeDeps(over: Partial<ExtraUsageDeps> & { body?: unknown; status?: num
   const deps: ExtraUsageDeps = {
     platform: "darwin",
     now: () => NOW,
+    claimSettleMs: 0,
     readKeychain: async () => credentials(NOW + 3_600_000),
     readCredentialsFile: async () => undefined,
     fetchImpl: (async (url: string, init: { headers: Record<string, string> }) => {
@@ -213,7 +214,7 @@ test("no token means no request; an HTTP error, a throw and another shape are re
   assert.deepEqual(await fetchExtraUsage(undefined, throwing.deps), { kind: "refused", reason: "request-failed" })
 })
 
-test("a read records the reading, a refusal deletes it, and the token is never written", async () => {
+test("a read records the reading, a 401 deletes it, and the token is never written", async () => {
   await refreshExtraUsage("appical", { deps: fakeDeps().deps })
   const reading = snapshotFunds(NOW).extra.get("appical")
   assert.equal(reading?.usedMinor, 14729)
@@ -249,12 +250,14 @@ test("the watch is started once per process and replaced only when its accounts 
     ensureExtraUsageWatch(["default", "appical"], 15 * 60_000)
     await settle()
     assert.equal(requests.length, 2, "the same watch, whatever the order")
-    ensureExtraUsageWatch(["appical"], 15 * 60_000)
+    ensureExtraUsageWatch(["appical", "work"], 15 * 60_000)
     await settle()
+    // Restarted, it reads only what no process read this interval (h #g344).
     assert.equal(requests.length, 3, "a changed account list restarts it")
     ensureExtraUsageWatch(null, null)
     // A null account list is the one default account.
     _resetExtraUsageRefreshes()
+    _setAccountFundsStorePathForTests(join(DIR, `state-${fileIndex++}`, "account-funds.json"))
     _setExtraUsageDepsForTests(deps)
     ensureExtraUsageWatch(null, 15 * 60_000)
     await settle()

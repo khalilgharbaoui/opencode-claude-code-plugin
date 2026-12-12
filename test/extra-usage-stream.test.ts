@@ -235,6 +235,7 @@ function fakeEndpoint() {
   const requests: string[] = []
   _setExtraUsageDepsForTests({
     platform: "darwin",
+    claimSettleMs: 0,
     readKeychain: async () => JSON.stringify({ claudeAiOauth: { accessToken: "test-token", expiresAt: Date.now() + 3_600_000 } }),
     readCredentialsFile: async () => undefined,
     fetchImpl: (async (url: string) => {

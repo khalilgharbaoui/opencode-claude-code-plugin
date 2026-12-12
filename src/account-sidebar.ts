@@ -44,9 +44,11 @@
  * usage as Claude's own usage endpoint last reported it: `extra €147.29 of
  * €300`, then `· in use` while the CLI serves the account on it (a window
  * recorded as `extra_usage`), or `· limit reached`; `extra usage off` when it
- * is switched off. A window served on extra usage reads `5h extra usage` in
- * the warning colour, never `0% left`: the plan's share is spent and the
- * account still answers, for money.
+ * is switched off. A reading no read has replaced for two refresh intervals
+ * (the endpoint refusing, h #g344) is drawn muted with the time it was taken:
+ * `extra €147.29 of €300 · as of 00:26`. A window served on extra usage reads
+ * `5h extra usage` in the warning colour, never `0% left`: the plan's share is
+ * spent and the account still answers, for money.
  *
  * Colours, by segment: the name in the text colour; the level in its state's
  * (`limited` in the error colour, 75% used and up in the warning colour, else
@@ -71,7 +73,7 @@ import {
 import type { ApiCreditFigures } from "./api-credit.js"
 import { withApiCreditLines } from "./api-credit-sidebar.js"
 import { SIDEBAR_ROW_WIDTH, truncate, type Segment } from "./subagent-sidebar.js"
-import { formatMinor, type ExtraUsageReading } from "./account-funds.js"
+import { formatMinor, isExtraUsageReadingStale, type ExtraUsageReading } from "./account-funds.js"
 
 export interface AccountUsageLine {
   account: string
@@ -424,19 +426,42 @@ function onExtraUsage(windows: ReadonlyMap<string, WindowUsage> | undefined, now
 }
 
 /**
+ * A reading past its `freshUntil` (h #g344): no read has replaced it for two
+ * intervals, so it is shown muted with the time it was read,
+ * `extra €147.29 of €300 · as of 00:26`, giving up the limit before the time.
+ */
+function staleExtraUsageTail(reading: ExtraUsageReading, now: number, width: number): Segment[] {
+  const asOf: Segment[] = [
+    { text: SEPARATOR, role: "muted" },
+    { text: `as of ${formatResetClock(reading.observedAt, now, false)}`, role: "muted" },
+  ]
+  if (!reading.enabled) return [{ text: "extra usage off", role: "muted" }, ...asOf]
+  const money = (minor: number) => formatMinor(minor, reading.decimals, reading.currency)
+  const spent: Segment[] = [{ text: `extra ${money(reading.usedMinor ?? 0)}`, role: "muted" }]
+  const limit: Segment[] =
+    reading.limitMinor === undefined ? [] : [{ text: ` of ${money(reading.limitMinor)}`, role: "muted" }]
+  const full = [...spent, ...limit, ...asOf]
+  return segmentsCells(full) + 2 <= width ? full : [...spent, ...asOf]
+}
+
+/**
  * The extra-usage line under a claude.ai account (h #g342), set in like the
  * account's other detail lines, giving up its indentation before its amounts.
+ * With `now`, a reading past its `freshUntil` is drawn muted with its time.
  */
 export function extraUsageLine(
   account: string,
   reading: ExtraUsageReading,
   inUse: boolean,
   width: number,
+  now?: number,
 ): AccountUsageLine {
   const name = truncate(account, Math.max(1, Math.floor(width / 2)))
   let tail: Segment[]
   let state: AccountUsageLine["state"] = "ok"
-  if (!reading.enabled) {
+  if (now !== undefined && isExtraUsageReadingStale(reading, now)) {
+    tail = staleExtraUsageTail(reading, now, width)
+  } else if (!reading.enabled) {
     tail = [{ text: "extra usage off", role: "muted" }]
   } else {
     const money = (minor: number) => formatMinor(minor, reading.decimals, reading.currency)
@@ -527,7 +552,7 @@ export function accountUsageLines(
     out.push(line)
     if (lines[index + 1]?.account === line.account) return
     const reading = extra.get(line.account)
-    if (reading) out.push(extraUsageLine(line.account, reading, onExtraUsage(usage.get(line.account), now), width))
+    if (reading) out.push(extraUsageLine(line.account, reading, onExtraUsage(usage.get(line.account), now), width, now))
     const record = logins.get(line.account)
     if (record && isLoginExpiryDue(record, now)) out.push(loginLine(line.account, record, now, width))
   })

@@ -242,6 +242,9 @@ export const BUNDLE_DATA_ALLOWLIST: Readonly<Record<string, BundleValueKind>> = 
 
   ageMs: "duration",
   delayMs: "duration",
+  // How long until an account's extra usage is read again after a refusal
+  // (h #g344): a backoff, never a time of day.
+  retryInMs: "duration",
   deadlineMs: "duration",
   durationApiMs: "duration",
   durationMs: "duration",
@@ -279,6 +282,8 @@ export const BUNDLE_DATA_ALLOWLIST: Readonly<Record<string, BundleValueKind>> = 
   item: "enum",
   kind: "enum",
   level: "enum",
+  // How an account logs in, `loginKindOf`'s three tokens (h #g343, h #g344).
+  login: "enum",
   mode: "enum",
   overageDisabledReason: "enum",
   overageStatus: "enum",

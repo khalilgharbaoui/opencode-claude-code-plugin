@@ -15681,3 +15681,77 @@ package` step's tail and the version document's shasum (`e8f1c12b`), with a GitH
 Shipped as v0.83.0 on 2026-12-13 (PR #219), a minor release: CI green on Linux and Windows on the rebased PR head
 `ecd20fc`, on the merge commit `01fdcb7` before the tag and on the release commit `1cd5f49`, the publish confirmed
 by the `Publish package` step's tail and the version document's shasum (`07d3d3e9`), with a GitHub Release.
+
+## Extra usage reads that tripped the endpoint's rate limit (2026-12-13)
+
+h #g344. Measured the night v0.83.0 shipped (h #g342). The maintainer turned `showExtraUsage` on and restarted
+opencode. At 00:26 local the reads worked (`appical` on, 14729 of 30000 EUR; `default` off). After the restart at
+00:27, `fetchExtraUsage` answered `{kind: "refused", reason: "http-429"}` for both `appical` and `default`, measured
+by calling it directly at about 00:35; `refreshExtraUsage` deleted the reading on any refusal, so the sidebar line
+vanished and `account-funds.json` held `extra: {}`. Three `opencode serve --stdio` processes run on this Mac at once
+(one per window), and the `Symbol.for` watch is per PROCESS, so each read every account at its start, every
+interval and after each paid turn: five reads of each account landed within 100 ms at 23:26:29Z in plugin.log.
+`api/oauth/usage` (the endpoint Claude Code's `/usage` panel reads) rate-limits that.
+
+**Refusals, in two classes.** One that says nothing about the account (HTTP 408, 429, 5xx, a timeout, a network
+error, an expired access token) keeps the last reading. One that does (no claude.ai login, 401, 403, any other HTTP
+error, an answer of another shape) deletes it, as every refusal did before. `isTransientRefusal` is the line,
+`planExtraUsageRead` the whole policy in one place. An expired access token was a deletion before (`no-token`); it
+is `login-expired` now, kept, with no request and no extra wait, because Claude Code's next turn on the account
+refreshes it. On macOS a Keychain item that holds no claude.ai login (an API key) is believed over an expired
+`.credentials.json`, or an API-key account with a stale file would have read as `login-expired` every interval.
+
+**Backoff.** A transient refusal that made a request waits the interval from the attempt (so a first refusal costs
+exactly the next interval), doubling with each refusal in a row (`failures`), capped at 60 minutes, or the answer's
+`retry-after` (whole seconds or an HTTP date, capped at six hours) when that is longer. The first version honoured
+`retry-after` alone; the one live check at the end (below) answered `429` with `retry-after: 0` while the endpoint
+kept refusing, which read literally is no backoff at all, so a `retry-after` can only lengthen the wait. A
+`retry-after` shorter than the interval never makes the watch read sooner either: the watch reads per interval, and
+only a turn (one-minute floor) can read inside it.
+
+**Machine-wide reads.** `account-funds.json` gained `reads`: per account `attemptedAt`, `notBefore`, `refusal`,
+`refusedAt`, `failures`, `apiKeyAt` (times and a reason token; an unknown field is never carried, a bad one is
+dropped, a state untouched for 30 days goes). Before a read a process calls `claimExtraUsageRead`, which refuses an
+account with `apiKeyAt`, one inside `notBefore`, and one any process attempted less than `minGapMs` ago (90% of the
+interval for the watch, `EXTRA_USAGE_TURN_REFRESH_MS` for a turn), else records `attemptedAt` in the same write.
+Two processes can both pass that check in the same instant, so after `EXTRA_USAGE_CLAIM_SETTLE_MS` (100 ms) the
+reader checks that no newer `attemptedAt` landed (`extraUsageClaimStands`); the newer one reads. A claim lost to an
+unrelated write still stands, so a lost write never costs a read. This uses only times, not a claimant id, so the
+store keeps to names, times and reason tokens. The outcome (reading and next state) is one write
+(`recordExtraUsageOutcome`), from the state the file held, so `failures` counts across processes. N windows now
+cost one read per account per interval.
+
+**API-key accounts.** The first read of an account with no claude.ai login records `no-oauth-login` with a six-hour
+`notBefore` (`EXTRA_USAGE_LOGIN_RECHECK_MS`), so the Keychain is not asked again for six hours by any process.
+`noteExtraUsageLogin`, called from the stream parser beside `noteApiCreditLogin`, reads `init`'s `apiKeySource`
+(`loginKindOf`, h #g343): an API key sets `apiKeyAt` and the account is never read; a claude.ai login lifts it and a
+`no-oauth-login` wait, so the next pass reads it. It does nothing unless the watch runs in the process, and costs a
+map lookup when the login did not change.
+
+**What an old reading looks like.** A reading carries `freshUntil`, two intervals after it was taken. Past it the
+sidebar draws it muted with the time it was read, `extra €147.29 · as of 00:26` (the limit is given up before the
+time on a 36-cell row; a reading from another day shows `MM-DD HH:MM`), with no `in use` or `limit reached`, and
+the `extraUsageAsk` question leaves it out. `EXTRA_USAGE_READING_MAX_AGE_MS` went from one hour to 12, because a
+reading kept through a backoff is the point and a `retry-after` may ask for six hours. Since a reading now lingers
+that long, a config pass with `showExtraUsage` off forgets every reading and read state (`forgetExtraUsageReads`;
+the gate's consents stay), so turning it off clears the sidebar at the next start. A reading written by v0.83.0 has
+no `freshUntil` and counts as current for 30 minutes.
+
+**Logging and the doctor.** A refusal is one INFO line, `could not read the account's extra usage` with `account`,
+`reason`, `kept` and `retryInMs`, once per account per change of reason, judged against the reason the store held,
+so N processes log it once; the same reason again is DEBUG. `retryInMs` and `login` joined the bundle allowlist
+(duration, enum), though an INFO line is never bundled. The doctor's `Extra usage` section marks an old reading and
+lists each account's last read, last refusal (with the count in a row) and next read (`in 24m (backoff)`, `next
+pass`, `never (API-key login)`, `off` when the watch does not run in that process).
+
+**Left alone.** A watch an older copy of the plugin started in the same process (a rebuild, h #g268) keeps running
+with the old logic until a restart, because the registry entry only grew (`intervalMs`) and the key is unchanged.
+
+**The one live check**, at the end, as the brief allowed: `fetchExtraUsage(spawnConfigDirEnv("appical"))` at
+2026-12-12T23:51:04Z answered `{kind: "refused", reason: "http-429", retryAfterMs: 0}`: the login was still
+rate-limited about 25 minutes after the burst, and the header is the reason for the longer-wins rule above.
+
+Tests: `test/extra-usage-backoff.test.ts` (17, new), five more in `test/account-funds.test.ts`, one in
+`test/account-sidebar.test.ts`, one in `test/doctor.test.ts`; `test/extra-usage-fetch.test.ts`'s watch test now
+expects a restarted watch to read only what no process read this interval. Gate: typecheck, the full suite, the
+build; `dist/tui.js` holds no logger string.

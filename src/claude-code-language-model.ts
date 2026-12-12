@@ -196,7 +196,12 @@ import {
   formatExtraUsageStopNote,
   startsOperatorTurn,
 } from "./extra-usage-gate.js"
-import { extraUsageReadingFor, hasExtraUsageConsent, recordExtraUsageConsent } from "./account-funds.js"
+import {
+  extraUsageReadingFor,
+  hasExtraUsageConsent,
+  isExtraUsageReadingStale,
+  recordExtraUsageConsent,
+} from "./account-funds.js"
 import {
   budgetRoot,
   formatBudgetStopNote,
@@ -2388,13 +2393,16 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
             offered: candidates.length,
           })
           turnAbort.dispose()
+          // Only a current reading is quoted in the question: one kept through
+          // a backoff (h #g344) may be hours old.
+          const gateReading = extraUsageReadingFor(gateAccount)
           return this.subagentDispatchFormStream(
             createExtraUsageGateCall(sk, {
               account: gateAccount,
               until,
               window: spent.window,
               candidates,
-              reading: extraUsageReadingFor(gateAccount),
+              reading: gateReading && !isExtraUsageReadingStale(gateReading, Date.now()) ? gateReading : undefined,
             }),
             warnings,
             "extra-usage-gate",
