@@ -376,10 +376,13 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
   Split the same evening, after an opencode restart killed the lane at 20:46 (exit 143), maintainer verbatim: "API
   balance first (Recommended)". Item 3 is now its own lane and PR (`feat/api-credit-ledger`, worktree
   `opencode-claude-code-plugin-apicredit`, h #g343); the funds lane builds items 1, 2, 4 and 5 without it.
+  Item 3 shipped as v0.82.0 (PR [#220](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/220)).
+  Items 1, 2, 4 and 5 are PR [#219](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/219),
+  being rebased onto it; maintainer, verbatim: "Rebase, release right after (Recommended)".
   An opencode restart kills every running lane: do not restart while lanes run.
 
 ## Done
-- 2026-12-12: **done in a PR, not merged** (branch `feat/api-credit-ledger`, h #g343): `apiCredits`, the sidebar line
+- 2026-12-12: **done** (v0.82.0, PR [#220](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/220), h #g343): `apiCredits`, the sidebar line
   for what an API-key account has left of its plan's monthly API credit (item 3 of the 2026-12-12 funds plan, split
   into its own lane). Maintainer, verbatim: "API balance first (Recommended)", offered as "A new lane builds only the
   API line (transcripts + cycle, as you chose) from master, in its own small PR"; the source, "Transcripts + cycle

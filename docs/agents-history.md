@@ -15582,3 +15582,7 @@ off this machine. In the backlog.
 Tests: `test/api-credit.test.ts` (13), `test/api-credit-ledger.test.ts` (15), `test/api-credit-sidebar.test.ts` (8),
 `test/api-credit-stream.test.ts` (2, POSIX only, on the Windows skip list) and one in `test/doctor.test.ts`. Gate:
 typecheck, the full suite (2,582 passing), the build; `dist/tui.js` holds no logger string.
+
+Shipped as v0.82.0 on 2026-12-12 (PR #220), a minor release: CI green on Linux and Windows on the PR head, on the
+merge commit `0000354` before the tag and on the release commit `402999b`, the publish confirmed by the `Publish
+package` step's tail and the version document's shasum (`e8f1c12b`), with a GitHub Release.
