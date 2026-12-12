@@ -15108,3 +15108,201 @@ Not run: 2.4.4 to 2.5.0 live (2.5.1 superseded them on this machine), the intera
 the doctor, the sidebar in a TUI, compaction; opencode 1.x has no new release. Gate: typecheck, the full suite
 and the build. The newest opencode verified is 2.5.1, and the newest Claude Code read is 2.1.337: the upkeep
 report's marks after merging are `--mark-read opencode2 2.5.1` and `--mark-read claude-code 2.1.337`.
+
+## Claude Code 2.1.339 to 2.1.346, read for plugin impact (2026-12-12)
+
+h #g339. The maintainer updated this machine to Claude Code 2.1.346 on 2026-12-11 ("Update to newest (2.1.346)"),
+and h #g337 had left 2.1.339 to 2.1.346 unread. The maintainer picked "Read now (Recommended)", offered as: "One
+lane, read-only, same method as today's read; a docs PR for you to approve, or a fix if something broke." The
+releases are 2.1.339, 2.1.340, 2.1.341, 2.1.345 and 2.1.346 (there is no 2.1.338, 2.1.342, 2.1.343 or 2.1.344), and
+2.1.346 is still the newest on 2026-12-12. Docs only: nothing broke, no code changed.
+
+### How it was read
+
+- The CHANGELOG's five entries (lines 3 to 493 of `main` on 2026-12-12, about 490 lines), every line, the VS Code,
+  web, Remote Control, Claude Tag, self-hosted runner and mod ones included.
+- The installed 2.1.346 binary beside the installed 2.1.332 (2.1.337, read in h #g337, was not kept). **From 2.1.339
+  every binary is compiled ahead of time** ("Changed the binaries for every platform to be compiled ahead of time"),
+  and it shows: the strings survive in a packed string table, but the code around them no longer reads with `rg -a`
+  (2.1.332 has 12 `.option("--` registrations in clear, 2.1.346 none, and `function(` fell from 964 to 593), and the
+  pricing table is no longer JSON text. So every question a string could not answer was measured instead, and the
+  next read should start from the probes, not the binary.
+- Mechanical checks, by string: all 33 `--flag`s the plugin's `src/` passes are in 2.1.346, and the help-probed ones
+  (`--fork-session`, `--plugin-dir`, `--max-budget-usd`, and the lean spawn's `--tools`, `--setting-sources`,
+  `--disable-slash-commands`, `--no-session-persistence`) are listed by `--help`; the three version-gated ones that
+  never were (`--thinking-display`, `--resume-session-at`, `--max-turns`) are in the binary. Every Claude Code variable
+  the plugin sets or reads is there (the ten that are not are absent from 2.1.332 too: nine are the plugin's own and
+  `CLAUDE_CODE_SHOW_THINKING_SUMMARIES` is an operator's). Every `--settings` key, stream field, control request and
+  assistant-error kind on h #g331's list is there, and every string the interactive screen classifier keys on is
+  drawn as in 2.1.337 ("OAuth token has expired" was already gone there).
+- Probes on 2.1.332 and 2.1.346 side by side, all with the plugin's hygiene variables. Most ran against a local fake
+  API (`_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL=1`, a made-up key, a scratch `CLAUDE_CONFIG_DIR`); the plugin argv,
+  `initialize` and `get_context_usage` probes ran logged out; two needed the maintainer's real logins (below). Real
+  spend: one Haiku 5.5 turn on the appical login ($0.0037 by its running total) and one request the default login
+  refused at its 5-hour limit, plus free `/cost` spawns. Everything the probes wrote under the two real config dirs
+  was removed, and no `projects` entry was left in either `.claude.json`.
+
+### Verdicts, most important first
+
+1. **Watch, measured not firing today: `claude -p` may refuse to continue another account's session.**
+
+   > Changed `claude -p` to stop before continuing another account's or API key's session (rolling out). `--allow-account-switch` or `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` lets it continue (2.1.341)
+
+   > Added a prompt in the terminal before a conversation continues on a different account or organization than it started on, with options to exit, change login or continue in a copy (2.1.339)
+
+   > Added a "don't ask again" choice to the "This session belongs to another account" dialog, and `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` to turn the dialog off (anthropics/claude-code#113656) (2.1.339)
+
+   This is the plugin's account carry (h #g218, h #g226, h #g236): a by-hand account switch, the failover form's
+   pick and `"auto"` all resume a conversation whose transcript was copied from another account's config dir. The
+   binary holds the refusal ("Nothing was sent: this session can't continue on your current sign-in. To continue it
+   here, sign in again with the account or API key it began with. To keep your current sign-in, start a new
+   session.") and the flag, which `--help` lists: "When resuming, let your claude.ai account continue a session that
+   was started with another account or an API key". The gate is compiled code and could not be read. Measured
+   instead, with the plugin's spawn environment:
+   - Fake API, two made-up API keys: a session resumed on the second key, in its own config dir and as a copy in
+     another one, continued on 2.1.346 exactly as on 2.1.332, with no refusal and the same session id. That does not
+     settle a first-party sign-in: a fake base URL is routed as `customEndpoint` (the new `api-request-route`
+     transcript record says so).
+   - The maintainer's real logins: a Haiku 5.5 session started on the appical (Team) login, its transcript copied into
+     the default (Max) login's config dir, then resumed there under the same id. No refusal: the CLI wrote
+     `system`/`status` `requesting` and got a `rate_limit_event` back, so the request went out on the other login.
+     The default login was at its 5-hour limit, so the reply was the limit (`You've hit your 5-hour limit`), and
+     whether that login's answer keeps the context was not seen.
+   - The transcript still names no account: no record carries an account, user or organization id
+     (`api-request-route` holds a provider and a three-character credential kind), as h #g218 found.
+
+   So the carry works on 2.1.346 today. If the rollout reaches plugin spawns, a carried resume would end on that
+   sentence, the session id would stay mapped (no "No conversation found" on stderr clears it), and every later
+   message in that session would fail the same way until the operator switched back. The precaution is in the
+   backlog: pass `--allow-account-switch` (help-probed) on exactly the spawns that resume a carried transcript, where
+   the plugin has already decided to carry (`crossAccountResume` on, the same `accountGroups` group), or fill
+   `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1`, which also turns off the TUI's dialog. Until then `crossAccountResume:
+   false` is the way out (the switch replays instead). The TUI dialog on the interactive transport's carry is
+   unmeasured.
+
+2. **No change needed, measured: the cryptanalysis switch is the refusal fallback the plugin already turns off.**
+
+   > Added automatic model switching for messages that safeguards flag as cryptanalysis: Fable 5.2 switches to Fable 5.1, and Opus 5.5 to Opus 5 (2.1.345)
+
+   The fake API answered `stop_reason: "refusal"` with `stop_details: {type: "refusal", category: "cryptanalysis"}`.
+   With the variable unset, 2.1.346 noted the refusal, retried once with `fallbacks: [{"model": "claude-opus-5"}]` in
+   the body and the betas `server-side-fallback-2026-06-01,fallback-credit-2026-06-01`, then emitted
+   `model_refusal_fallback` (`fallback_model: "claude-opus-5"`, `api_refusal_category: "cryptanalysis"`, `scope:
+   "session"`) and answered from Opus 5; Fable 5.2 went to `claude-fable-5-1`. With
+   `CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK=1`, which the plugin fills on every spawn (h #g300), neither the body field
+   nor the betas were sent, and the turn ended on `model_refusal_no_fallback`, a `<synthetic>` `invalid_request`
+   reply and an `is_error` result, for `cryptanalysis` and for `cyber` alike. 2.1.332 with the variable unset sent
+   the same `fallbacks` retry but ended on `model_refusal_no_fallback`: the client-side switch to Opus 5 is what is
+   new. An operator who keeps the fallback gets the plugin's existing note and spawn record (h #g300); both targets
+   are registered models.
+
+3. **In the plugin's favour, measured: a side question now uses the conversation's cache TTL.**
+
+   > Fixed `/btw` after a break making your next message pay for the whole conversation again; it now follows `promptCacheTtl`, not `subagentPromptCacheTtl` (2.1.339)
+
+   With `CLAUDE_CODE_PROMPT_CACHE_TTL=1h`, 2.1.332's `side_question` request carried the default 5-minute markers
+   while the turn before it carried `ttl: "1h"`; 2.1.346's carries `1h` too, and the side question still answers.
+   That request is the one behind `/btw` (h #g120), `session.generate` (h #g299) and the cache keepalive (h #g330),
+   whose ping now writes its short tail at the TTL it keeps warm. With `5m` both versions send the default marker.
+
+4. **Unchanged, re-measured: the 400K compaction (h #g337).** Given a 450,000-token reading, 2.1.346 compacted
+   before the next request (`compact_boundary` `trigger: "auto"`, `pre_tokens: 450017`, `post_tokens: 2653`) and
+   2.1.332 did not. `get_context_usage` now reports `autoWindowAhead: 400000` beside `autoCompactThreshold: 967000`
+   (`autocompactSource: "model-default"`), which the plugin does not read, and `compact_boundary` gained
+   `cumulative_dropped_tokens`, `duration_ms`, `preserved_segment` and `preserved_messages`, which the parser
+   ignores. `docs/guides/compaction-and-thinking.md` now says it was measured on both versions.
+
+5. **Needs a live run before `INTERACTIVE_MEASURED_CLI` moves (it stays 2.1.314).**
+
+   > Improved plan approval: if you start typing while "Yes" is selected, your words now go to Claude as feedback (2.1.341)
+
+   > Changed key hints in dialogs to lower case, such as `enter to confirm`; update any scripts that look for the old text (2.1.341)
+
+   > Changed permission prompts and questions to wait while you have an unsent message: send, clear or stash it (Ctrl+S) to answer (2.1.339)
+
+   > Changed the question about your organization's managed settings at startup to open on "No, exit Claude Code" (2.1.339)
+
+   The transport answers a plan dialog with one digit keypress (`answerPlanApproval`, `this.write(key)`, not a
+   paste), and whether 2.1.341 takes a digit as a shortcut or as typing while "Yes" is selected is unmeasured. Every
+   classifier pattern is case-insensitive, `esc to cancel` included, so the lower-case hints change nothing there.
+   The transport submits queued text with Enter and never types into a parked dialog (h #g206). A managed-settings
+   question only appears for an organization that pushes managed settings. Add to the same run: the 2.1.339 account
+   dialog on a carried resume (item 1), and 2.1.345's startup notice that fast mode draws from usage credits (a
+   headless `/cost` with `fastMode` on showed nothing new on the stream or stderr on either login, so it is the TUI's).
+
+6. **Prices and models, measured by behaviour because the table is compiled.** For all 17 registered base models a
+   fake call with input, output, cache-read, 5-minute and 1-hour cache-write tokens cost exactly what 2.1.332 charged
+   and what `apiCallCostUsd` computes, so `test/interactive-usage.test.ts`'s pinned table holds; Haiku 5.5's
+   long-prompt tier matched at 100,000 and 150,000 input tokens. Every registered id went to the API under its own
+   id, with no remap and no warning on stderr or the stream (Opus 4.5 and Sonnet 4.6 included). Anthropic's models
+   page lists Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5, all registered, and the deprecations page is h #g331's:
+   Opus 4.5 retires 2027-01-22 (backlog) and Sonnet 4.6 is active, "Not sooner than February 17, 2027". 2.1.346
+   already carries a settings migration for Sonnet 4.6's retirement (`migration_sonnet46_to_sonnet`, "Could not check
+   or change a saved Sonnet 4.6 model at its retirement"), which acts on a model saved in settings; the plugin passes
+   `--model`.
+
+7. **New shapes, ignored as they should be.** `initialize` gained `work_in_flight` and its command rows
+   `descriptionEnding`, `hostLineRunsOwn` and `menuDescription` (the command probe reads `name`, `description` and
+   `builtin`, h #g322); `get_context_usage` gained `autoWindowAhead` and `toolSearch` (the catalog probe reads `model`
+   and `rawMaxTokens`, h #g279); a "No conversation found" result gained `startup_failure_reason` (the plugin keys on
+   the stderr line, which is unchanged); `init` lists a new built-in plugin, `cc-plugin-verbs`. A new print-mode flag,
+   `--resume-drops-turn`, makes a `--resume-session-at` cut refuse a discarded range holding anything not from the
+   named turn; the plugin's rewind fork passes no such flag and cuts exactly as before (measured below).
+
+### No change needed, checked
+
+- The plugin's headless argv (`--disallowedTools` with six values including `Read(*.env)`, `--thinking-display`,
+  `--settings` with `fastMode` and `claudeMdExcludes`, `--max-turns`, `--max-budget-usd`,
+  `--append-system-prompt-file`, a `--plugin-dir` with one skill, `--no-session-persistence`), logged out, sending
+  `/cost`: exit 0, nothing on stderr, the same 18 tools, the same `init` and `result` keys plus 2.1.337's
+  `written_at`, and the bridged skill loaded as `opencode-skills:probe-skill`.
+- `--resume <id> --resume-session-at <uuid> --fork-session` (h #g282) resumed with turn one only under a new id, and
+  a plain `--resume <id> --fork-session` (h #g187) carried all three turns, the same on both versions.
+- A typed `/cost` and `/model claude-sonnet-5-5`, sent unstamped with project `cost.md` and `model.md` command files,
+  ran the user's commands and switched nothing, on both versions (h #g280's rule holds). The 2.1.346 line "Fixed
+  picking a built-in command such as `/login` in the `/` menu running a skill of the same name" is the TUI's menu.
+- `CLAUDE_CODE_PROMPT_CACHE_TTL` `5m` and `1h` reach the request as before, so 2.1.339's "Fixed numeric environment
+  variables dropping a unit" did not touch it (h #g168); the plugin's other values are plain numbers.
+- An HTTP MCP server declaring `tools: {}` with no `listChanged`, as the proxy does: one `tools/list` per process over
+  three turns on both versions, so 2.1.346's "Fixed Claude not seeing changes to an MCP server's tools until it
+  reconnects, when the server doesn't declare `tools.listChanged`" adds no traffic to the proxy.
+- "Changed `claude login` and `claude logout` to point you to `claude auth login`" (2.1.345): every login hint the
+  plugin prints already says `claude auth login`.
+- "Fixed `CLAUDE.md` imports of Markdown files not loading when a comma or period follows" (2.1.339): `hasLiveImport`
+  already reads every import with trailing punctuation removed too (h #g303), so it was the cautious side before.
+- "Improved compaction speed: `/compact`, auto-compact and `/rewind` now write the summary directly" (2.1.341): the
+  compaction fork (h #g284) sends opencode's instruction as an ordinary message, never Claude Code's `/compact`.
+- In the plugin's favour: resumed sessions missing earlier messages in `claude -p` (2.1.341), messages missing after
+  a kill mid-response (2.1.340), the first message after a resume sent twice (2.1.339), remote MCP servers asking to
+  sign in again after several sessions used them (2.1.341), MCP tools staying unavailable after a slow reply and
+  calls hanging after a bad one (2.1.340), MCP servers skipped for up to 15 minutes and local MCP calls timing out
+  after sleep (2.1.345), an unrelated program ended with a local MCP server (2.1.345), "Prompt is too long" with large
+  MCP tools (2.1.345), pictures and documents removed without notice (2.1.345) and images dropped (2.1.341), and
+  "Fixed Claude Code telling you to run `/login` when the API refuses a request for another reason, such as a blocked
+  IP address" (2.1.346: the account-block note keys on the error kind, h #g30, so this means fewer false login
+  notes; which kind such a refusal now carries is unmeasured).
+- Unmeasured, nothing to change expected: claude.ai connectors an organization limits now "ask before every use"
+  (2.1.341), which in a skip-permissions spawn is Claude Code's policy to enforce; a Team or Enterprise login that
+  expires now usually stops instead of falling back to a saved Console sign-in (2.1.340), which the account-block
+  note covers by kind.
+- Not plugin-facing: `claude -p` with text or JSON output exiting 1 when a skill cannot build its prompt (2.1.346; the
+  plugin reads stream-json), Bash timeouts over 10 minutes (Bash is proxied by default), accept-edits `mv`, auto mode,
+  the sandbox, managed settings such as `lockedEffortLevel`, VS Code, the web, Remote Control, Claude Tag, the
+  self-hosted runner, mods, Bedrock, Vertex and Foundry, and Windows PowerShell.
+
+### Probes
+
+Saved in the toolbox (`projects/opencode-claude-code-plugin/`), each taking the binary as its first argument:
+`cc-account-carry-probe.mjs` (real logins, spends a tiny Haiku 5.5 turn), `cc-refusal-probe.mjs`,
+`cc-price-probe.mjs`, `cc-autocompact-probe.mjs` and `cc-argv-probe.mjs` (fake API or logged out, free). The fake-key
+account probe, the TTL, side-question, command-precedence, rewind, MCP re-list and control-request probes were
+one-off and stayed in the scratch directory, which was removed.
+
+### Can the maintainer stay on 2.1.346
+
+Yes. Every flag, variable, settings key, stream field, error kind and control request the plugin uses is there and
+behaves as on 2.1.332, the prices and model ids are unchanged, the plugin's argv starts clean, the cut and fork
+resumes work, and the two behaviour changes that could have reached the plugin (the account refusal and the
+cryptanalysis switch) are, respectively, not firing for its carry today and already turned off. The newest Claude
+Code read is 2.1.346: the upkeep report's mark after merging is `--mark-read claude-code 2.1.346`. Gate:
+typecheck, the full suite and the build.
