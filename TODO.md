@@ -80,6 +80,17 @@
 
 ## Backlog
 
+- 2026-12-12, maintainer: "i think flow should be warn me when extra usage kicks in / sometimes i rather switch to default account.. than finish that because its 300 per month gijs told me / also i like the plugin to show the extra usage amount from claude in the sidebar beneath its account / as for the api account show how much there is left there / i need more info so i can decide which resources to use when / how can i go about this that its all transparant for me".
+  On scope: "this should not effect other users of the plugin because its open source so we need to be carefull here if not possible just leave it to me to decide and focus on transparancy of where what funds are and how much so i can see and decide", and "make it something good and generic so it work on for all who use this plugin not just only me ... maybe this can be part of the ask that exists or if better seperate".
+
+  Scheduled: one implementor lane after 03:40 on Sat 12 Dec 2026 (appical window reset), in its own worktree, one PR. Decided:
+  1. Extra usage is not a rejection. A `rate_limit_event` with `status: "rejected"` and `isUsingOverage: true` (measured 2026-12-12 on CLI 2.1.346, account appical, five_hour utilization 1.01, `overageStatus: "allowed"`) was served from paid extra usage, yet `isRateLimitRejected` (src/cli-events.ts) counts it as rejected and plugin.log printed "Claude Code rejected this request". Record the account as "on extra usage until the reset" instead.
+  2. Sidebar, under each claude.ai account: extra usage state and the exact amount (`extra $42 of $300 · in use · resets Jan 1`), read from the endpoint Claude Code's own /usage panel uses (`api/oauth/usage`; `extra_usage`, `used_credits` and `monthly_limit` are in the 2.1.346 binary; headless `/usage` does not print them). Needs that account's own OAuth token (macOS Keychain, else the config dir's credentials file): never logged, never stored, opt-in, and shows nothing on any failure. Maintainer chose exact over a local estimate.
+  3. Sidebar, under an API-key account: what this machine spent this cycle (sum of `total_cost_usd`, persisted across restarts), and `~$X of $Y left · resets <date>` when the operator configures a grant amount and reset day. Matched the Console on 2026-12-12 (a $0.0025 test turn took $100.00 to $99.99).
+  4. A generic, opt-in extra-usage gate per account, off by default so nothing changes for other users: before a new turn on an account known to be on extra usage, a form (reuse the `accountFailover: "ask"` form if it fits, else a sibling) offers: carry on with extra usage until the window resets (amount shown), switch to another configured account, or stop. One answer per account per window. The first turn that crosses into extra usage cannot be stopped, because the event arrives with it; `usageSwitchAt` keeps that rare.
+  5. Each turn's cost line names what paid: plan usage, extra usage or API credits.
+  Not doing: classifying conversations as work or private. The maintainer decides that by hand; the plugin only makes the money visible. Interim config on the maintainer's machine: `accountFailover: "ask"`.
+
 - 2026-12-11, from h #g337, for the main session once PR #212 is merged: mark the upkeep report with
   `upkeep-report.py --mark-read opencode2 2.5.1` (the newest opencode verified: tarballs, source, binary and a
   live run; 2.4.5 read without a live run, 2.4.4, 2.4.6 and 2.5.0 not on their own) and
