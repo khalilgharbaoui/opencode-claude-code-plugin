@@ -365,8 +365,10 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
+Nothing in progress.
+
 ## Done
-- 2026-12-12: **in review** (PR [#219](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/219), h #g342, not merged or released): the funds transparency plan,
+- 2026-12-12: **done** (v0.83.0, PR [#219](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/219), h #g342): the funds transparency plan,
   items 1, 2, 4 and 5 of the 2026-12-12 Backlog entry (lane `feat/funds-transparency`). Extra usage is no longer
   read as a refusal (recorded as `extra_usage` until the window resets, never a target for `"auto"`, the usage
   switch or the keepalive); `showExtraUsage` draws `extra €147.29 of €300 · in use` under each claude.ai account

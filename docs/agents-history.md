@@ -15677,3 +15677,7 @@ typecheck, the full suite (2,582 passing), the build; `dist/tui.js` holds no log
 Shipped as v0.82.0 on 2026-12-12 (PR #220), a minor release: CI green on Linux and Windows on the PR head, on the
 merge commit `0000354` before the tag and on the release commit `402999b`, the publish confirmed by the `Publish
 package` step's tail and the version document's shasum (`e8f1c12b`), with a GitHub Release.
+
+Shipped as v0.83.0 on 2026-12-13 (PR #219), a minor release: CI green on Linux and Windows on the rebased PR head
+`ecd20fc`, on the merge commit `01fdcb7` before the tag and on the release commit `1cd5f49`, the publish confirmed
+by the `Publish package` step's tail and the version document's shasum (`07d3d3e9`), with a GitHub Release.
