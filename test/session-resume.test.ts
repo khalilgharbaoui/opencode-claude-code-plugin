@@ -260,6 +260,134 @@ test("a malformed store is an empty one, never an error", () => {
   }
 })
 
+// A record another account wrote (h #g341): a failover override the restart
+// forgot. The end-to-end half, both account plans, is
+// `test/resume-record-account.test.ts`.
+
+test("a record another account wrote is handed back for a carry, whatever its binary", () => {
+  const { dir } = scratchStore()
+  const alphaDir = join(dir, "alpha")
+  const betaDir = join(dir, "beta")
+  const asked: Array<string | undefined> = []
+  const transcript = (id: string, configDir?: string) => {
+    asked.push(configDir)
+    return join(configDir ?? alphaDir, `${id}.jsonl`)
+  }
+  try {
+    mkdirSync(alphaDir)
+    mkdirSync(betaDir)
+    recordResumePoint("key-a", "claude-1", BEFORE, "/wrappers/beta", {
+      configDir: betaDir,
+      account: "beta",
+      carried: true,
+    })
+    writeFileSync(join(betaDir, "claude-1.jsonl"), "")
+    const lookup = (extra: Record<string, unknown> = {}) =>
+      findResumePoint({
+        sessionKey: "key-a",
+        prompt: AFTER,
+        cliPath: "/wrappers/alpha",
+        transcriptPath: transcript,
+        account: "alpha",
+        configDir: alphaDir,
+        ...extra,
+      })
+
+    // Another wrapper is not a refusal here, the transcript asked for is the
+    // record's own, and the carried mark (about beta's copy) is not passed on.
+    assert.deepEqual(lookup(), {
+      claudeSessionId: "claude-1",
+      matched: 3,
+      fromAccount: "beta",
+      fromConfigDir: betaDir,
+    })
+    assert.equal(asked.at(-1), betaDir)
+    // Windows: one binary for every account (h #g221), the same answer.
+    assert.equal(
+      findResumePoint({
+        sessionKey: "key-a",
+        prompt: AFTER,
+        cliPath: "/wrappers/beta",
+        transcriptPath: transcript,
+        account: "alpha",
+        configDir: alphaDir,
+      })?.fromConfigDir,
+      betaDir,
+    )
+
+    // The caller's account test, by its own token.
+    const reasons: string[] = []
+    assert.equal(
+      lookup({
+        refuseAccount: (account: string) => (account === "beta" ? "another-account-group" : undefined),
+        onRefused: (reason: string) => reasons.push(reason),
+      }),
+      undefined,
+    )
+    assert.deepEqual(reasons, ["another-account-group"])
+
+    // A stale original in this account's own directory never stands in for
+    // the record's copy.
+    writeFileSync(join(alphaDir, "claude-1.jsonl"), "")
+    rmSync(join(betaDir, "claude-1.jsonl"))
+    reasons.length = 0
+    assert.equal(lookup({ onRefused: (reason: string) => reasons.push(reason) }), undefined)
+    assert.deepEqual(reasons, ["transcript-gone"])
+  } finally {
+    _setResumeStorePath(null)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("a record of this account, or one with no account, is judged as before", () => {
+  const { dir } = scratchStore()
+  const alphaDir = join(dir, "alpha")
+  const movedDir = join(dir, "alpha-moved")
+  const transcript = (id: string, configDir?: string) => join(configDir ?? alphaDir, `${id}.jsonl`)
+  try {
+    mkdirSync(alphaDir)
+    mkdirSync(movedDir)
+    writeFileSync(join(alphaDir, "claude-1.jsonl"), "")
+    writeFileSync(join(movedDir, "claude-1.jsonl"), "")
+    const lookup = (cliPath: string, configDir = alphaDir) =>
+      findResumePoint({
+        sessionKey: "key-a",
+        prompt: AFTER,
+        cliPath,
+        transcriptPath: transcript,
+        account: "alpha",
+        configDir,
+      })
+
+    // This account's record: the binary test, and the transcript under the
+    // directory this turn spawns against.
+    recordResumePoint("key-a", "claude-1", BEFORE, "/wrappers/alpha", {
+      configDir: alphaDir,
+      account: "alpha",
+    })
+    assert.deepEqual(lookup("/wrappers/alpha"), { claudeSessionId: "claude-1", matched: 3 })
+    assert.equal(lookup("/wrappers/other"), undefined, "another binary")
+    // The same account under a directory the operator has since changed is
+    // still this account's: no carry, the binary test, this turn's directory.
+    assert.deepEqual(lookup("/wrappers/alpha", movedDir), { claudeSessionId: "claude-1", matched: 3 })
+
+    // A record an older version wrote names no account: the binary alone.
+    recordResumePoint("key-a", "claude-1", BEFORE, "/wrappers/beta")
+    assert.equal(lookup("/wrappers/alpha"), undefined)
+    assert.deepEqual(lookup("/wrappers/beta"), { claudeSessionId: "claude-1", matched: 3 })
+
+    // And a caller that names no account gets the lookup as it always was.
+    recordResumePoint("key-a", "claude-1", BEFORE, "/wrappers/beta", {
+      configDir: join(dir, "beta"),
+      account: "beta",
+    })
+    assert.equal(find("key-a", AFTER, (id) => transcript(id), "/wrappers/alpha"), undefined)
+  } finally {
+    _setResumeStorePath(null)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 // ---------------------------------------------------------------------------
 // End to end: a real doStream before and after a simulated restart.
 // ---------------------------------------------------------------------------

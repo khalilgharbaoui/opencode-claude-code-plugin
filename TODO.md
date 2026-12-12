@@ -86,12 +86,6 @@
   `--mark-read claude-code 2.1.337` (the newest Claude Code read).
 - 2026-12-12, from h #g339, for the main session once the 2.1.346 read is merged: mark the upkeep report with
   `upkeep-report.py --mark-read claude-code 2.1.346` (the newest Claude Code read).
-- 2026-12-12, noticed while building h #g340, read from the code and not measured: `findResumePoint` checks the
-  transcript under the provider's own config dir and ignores the record's `configDir`. After a restart that drops
-  a failover override (in memory only), the record names the other account's binary and dir: on POSIX the
-  `cliPath` differs, so the conversation is replayed where a carry home would do; on Windows (one `cliPath` for
-  every account, h #g221) it would resume the provider's own copy of the session if an older one sits there under
-  the same id, without the other account's turns. Check with a fake CLI before fixing.
 - 2026-12-11, from h #g337: since Claude Code 2.1.334 a plugin spawn on a 1M model is compacted by Claude Code
   near 400K tokens (telemetry is off on every spawn; measured with a fake API, `pre_tokens: 450010`). The plugin
   already writes its `context compacted` note. The docs line is in `docs/guides/compaction-and-thinking.md` (done
@@ -354,10 +348,16 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-- 2026-12-12: the resume record's account dir after a restart (a lane, `fix/resume-record-account`, h #g341).
-  Maintainer, verbatim: "Lane: measure, fix if real". The backlog item from h #g340 has the detail.
-
 ## Done
+
+- 2026-12-12: **done** (PR pending, h #g341): the resume record names another account after a restart forgot a
+  failover override (the 2026-12-12 backlog item from h #g340). Maintainer, verbatim: "Lane: measure, fix if real",
+  offered as "A lane reproduces it with a fake CLI first and fixes it only if it is real." Real on both plans,
+  measured with a fake CLI keeping real transcripts per config dir: on POSIX the thread was replayed (INFO reason
+  `another-claude-binary`); on the Windows plan the restart turn resumed the stale original in alpha's own dir,
+  without the turn beta had answered, also with beta's copy deleted and with beta moved to another group. Fixed at
+  the lookup: such a record is carried home from its own config dir (longest copy wins) and resumed with
+  `--allow-account-switch`; every refusal replays and none resumes the stale copy.
 
 - 2026-12-12: **done** (v0.81.4, PR [#215](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/215), h #g340): Claude Code 2.1.341's rolling-out `claude -p` refusal to continue another
   account's session (the 2026-12-12 backlog item from h #g339). Maintainer, verbatim: "Build it now", offered as

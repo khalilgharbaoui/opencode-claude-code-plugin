@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import type { LanguageModelV3 } from "@ai-sdk/provider"
 import { sessionKeyAccount } from "./account-groups.js"
 import { log } from "./logger.js"
@@ -35,7 +35,8 @@ type Prompt = Parameters<LanguageModelV3["doGenerate"]>[0]["prompt"]
  *  - the same session key, so the same opencode session, cwd, model, agent,
  *    effort and cache TTL,
  *  - the same binary, because a transcript lives under one account's config
- *    dir and `--resume` cannot cross accounts,
+ *    dir and `--resume` reads only its own; a record another account wrote is
+ *    carried into this account's directory first instead (h #g341),
  *  - the transcript file is still on disk,
  *  - this turn's history is the recorded conversation plus Claude's own reply,
  *    with no tool round trip open. An edit, a revert or an opencode compaction
@@ -274,16 +275,53 @@ export function moveResumePoint(fromKey: string, toKey: string): void {
  * The Claude session id to resume for this turn, or undefined to replay.
  * `transcriptPath` names the file the CLI would resume from, so a transcript
  * that was deleted, or lives under another config dir, is never asked for.
+ *
+ * A record another ACCOUNT wrote is answered with `fromAccount` and
+ * `fromConfigDir`, and the caller carries that transcript into this turn's
+ * config dir before it resumes anything (h #g341). That is a failover override
+ * a restart forgot: the override is in memory, so while it held the
+ * conversation was carried to the other account and answered there, and the
+ * record names that account's binary, directory and name. Measured with a fake
+ * CLI before this: on POSIX the other account's wrapper failed the binary test
+ * and the whole thread was replayed; on Windows, where every account runs the
+ * same binary (h #g221), the lookup found the original the carry had left in
+ * this account's directory (a carry never moves its source, h #g218) and
+ * resumed it, so Claude went on without the turns it had answered on the other
+ * account. So for such a record the binary test is replaced by the caller's
+ * account test (`refuseAccount`: `crossAccountResume`, `accountGroups`), as the
+ * sibling lookup's is, and the transcript asked for is the one in the record's
+ * own directory: with that copy gone this replays rather than falling back on
+ * a copy that may be stale.
  */
 export function findResumePoint(opts: {
   sessionKey: string
   prompt: Prompt
   cliPath: string
-  transcriptPath: (claudeSessionId: string) => string
+  /** The file a session id names; `configDir` when it is not this turn's. */
+  transcriptPath: (claudeSessionId: string, configDir?: string) => string
+  /**
+   * The account this turn spawns as and the config dir it spawns against.
+   * Both absent keeps a record another account wrote on the binary test alone,
+   * which is the lookup as it was before (h #g341).
+   */
+  account?: string
+  configDir?: string
+  /** Why this turn may not take a conversation from `account`, as a kebab
+   *  token, or undefined when it may. Absent means it may. */
+  refuseAccount?: (account: string) => string | undefined
   /** Told why this lookup came back empty, so the turn that then replays the
    *  conversation as text can name the reason in one NOTICE (h #g215). */
   onRefused?: (reason: string) => void
-}): { claudeSessionId: string; matched: number; carriedIn?: string } | undefined {
+}):
+  | {
+      claudeSessionId: string
+      matched: number
+      carriedIn?: string
+      /** Set for a record another account wrote: the caller carries it here. */
+      fromAccount?: string
+      fromConfigDir?: string
+    }
+  | undefined {
   const record = load().get(opts.sessionKey)
   if (!record) {
     opts.onRefused?.("no-session-recorded")
@@ -297,18 +335,47 @@ export function findResumePoint(opts: {
     opts.onRefused?.(reason)
     return undefined
   }
-  if (record.cliPath !== opts.cliPath) return refuse("another-claude-binary")
+  const foreign = recordedOnAnotherAccount(record, opts.account, opts.configDir)
+  if (foreign) {
+    const refusal = opts.refuseAccount?.(foreign.account)
+    if (refusal) return refuse(refusal)
+  } else if (record.cliPath !== opts.cliPath) {
+    return refuse("another-claude-binary")
+  }
   if (!continuesRecordedConversation(record.chain, opts.prompt, { version: record.version ?? 1 })) {
     return refuse("conversation-changed")
   }
-  if (!existsSync(opts.transcriptPath(record.claudeSessionId))) {
+  if (!existsSync(opts.transcriptPath(record.claudeSessionId, foreign?.configDir ?? opts.configDir))) {
     return refuse("transcript-gone")
   }
   return {
     claudeSessionId: record.claudeSessionId,
     matched: record.chain.length,
-    ...carriedIn(record),
+    // A carried copy in the OTHER account's directory says nothing about the
+    // copy this turn will resume, which the caller's carry decides.
+    ...(foreign
+      ? { fromAccount: foreign.account, fromConfigDir: foreign.configDir }
+      : carriedIn(record)),
   }
+}
+
+/**
+ * The account and config dir of a record written under ANOTHER account than
+ * this turn's, or undefined. Both the account name and the directory have to
+ * differ: the same account under a directory the operator has since changed is
+ * still this account's conversation, and a record with neither field (an older
+ * version wrote it) is judged on the binary alone, as it always was.
+ */
+function recordedOnAnotherAccount(
+  record: ResumeRecord,
+  account: string | undefined,
+  configDir: string | undefined,
+): { account: string; configDir: string } | undefined {
+  if (account === undefined || configDir === undefined) return undefined
+  if (record.account === undefined || record.configDir === undefined) return undefined
+  if (record.account === account) return undefined
+  if (resolve(record.configDir) === resolve(configDir)) return undefined
+  return { account: record.account, configDir: record.configDir }
 }
 
 /**
