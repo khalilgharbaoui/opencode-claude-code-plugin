@@ -15386,3 +15386,61 @@ Shipped as v0.81.3 on 2026-12-12 (PR #213), a patch release: CI green on Linux a
 its rebase onto #214, on the merge commit `20a7e53` before the tag and on the release commit `8679284`, the
 publish confirmed by the `Publish package` step's tail and the version document's shasum (`c3ccd9c9`), with a
 GitHub Release.
+
+## `--allow-account-switch` on a carried resume (2026-12-12)
+
+h #g340. The precaution h #g339 put in the backlog. Claude Code 2.1.341 is rolling out a refusal in `claude -p` to
+continue a session that began on another account or API key ("Nothing was sent: this session can't continue on
+your current sign-in ..."), which is exactly what the account carry resumes (h #g218, h #g226, h #g236), and a
+refused carry would keep failing because nothing on stderr clears the session id. It did not fire on 2.1.346 for
+the two real logins, and a real refusal cannot be produced on demand. The maintainer picked "Build it now",
+offered as: "A lane passes Claude Code's `--allow-account-switch` on a carried resume (only there), with a test and
+a docs line, so the guard never stops a carry."
+
+**What Claude Code says, read out of 2.1.346's strings** (the code is compiled ahead of time, h #g339): "To
+continue on the current sign-in, add --allow-account-switch (same session)" and "To continue in a copy on the
+current sign-in, add --fork-session"; `--help` lists the flag as "When resuming, let your claude.ai account
+continue a session that was started with another account or an API key (only works with --print)". So the flag
+goes beside a plain `--resume` only: a fork is a copy the current sign-in already owns, and the TUI cannot take
+it.
+
+**Measured, no model calls** (logged out, two scratch config dirs, the plugin's hygiene variables, the free
+`/cost`): a session started in one dir and copied into the other resumed there with `--resume <id>
+--allow-account-switch` on 2.1.346 (exit 0, same session id, `num_turns: 0`, $0), and with `--fork-session` beside
+it (a new id). On 2.1.332 the same argv exits 1 at startup with `error: unknown option '--allow-account-switch'`,
+so the flag is help-probed (`detectCliSupportsFlag`) and an older binary never sees it.
+
+**Which spawns get it.** `src/account-switch.ts` remembers carried copies per (config dir, session id), the file
+the CLI resumes. A carry's own result now names the directory it copied from (`fromConfigDir`), and
+`noteTranscriptCarry` counts a copy from another directory, or a moved session's copy (h #g317) of a transcript
+that was itself carried. Both carry sites feed it: the turn-time carry (failover form pick, `"auto"`, the override
+expiring) and the sibling carry (a by-hand switch). The resume record gains `carried`, written at each result from
+the registry, and both lookups (`findResumePoint`, `findSiblingResumePoint`) hand it back as `carriedIn`, so a
+restart or a rebuild hand-over (h #g269) still knows. At the headless spawn, a plain `plannedResume` whose file is
+a carried copy asks the help probe and `buildCliArgs` puts the flag right after `--resume <id>`. That covers the
+switch itself and every later spawn on the copy: an evicted or crashed child, an MCP hot reload, a restart; a
+watchdog respawn keeps it because `appendResumeIfNeeded` keeps the args. Never: a fresh spawn, a resume of a
+conversation that began on the account it runs on, `crossAccountResume: false` (the switch replays, nothing is
+resumed), a cross-group start (nothing is carried or resumed), any fork (`forkSessions`, the rewind and
+checkpoint forks, and the compaction fork, which now drops the flag with the conversation's own `--resume`). One
+INFO, `resuming a conversation carried here from another account` with `allowAccountSwitch`.
+
+**The interactive transport** gets `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` on a carried resume instead
+(`accountDialogEnv`, gap-fill: an operator's own value, `0` included, wins). The CHANGELOG says that variable lets
+`claude -p` continue (2.1.341) and turns the TUI's "This session belongs to another account" dialog off (2.1.339).
+Unmeasured: the dialog has never been drawn on a plugin spawn, and a live TUI run with two real logins is the only
+way to see it. That check joins the interactive live-run backlog item.
+
+Noticed on the way, put in the backlog, not fixed: `findResumePoint` ignores the record's `configDir`, so a
+restart that drops a failover override replays on POSIX (another `cliPath`) and on Windows could resume the
+provider's own older copy of the session.
+
+Tests: `test/account-switch.test.ts` (11, portable: the registry and its bound, `noteTranscriptCarry`,
+`fromConfigDir` on a real carry, `accountDialogEnv`, `buildCliArgs`, `appendResumeIfNeeded`, `compactionForkArgs`,
+the resume record both ways) and `test/account-switch-stream.test.ts` (8, POSIX: a fake CLI whose `--help` lists
+the flag or not, real `doStream` turns over two account providers, the argv every spawn got). With the push in
+`buildCliArgs` disabled, the four cases that expect the flag (by hand, eviction, restart, `"auto"`) fail and the
+four that forbid it pass, so the file tells the two apart. `test/interactive-pty.test.ts`'s by-hand PTY carry now
+also checks the TUI's environment and that the flag is not in its argv. Gate: typecheck, the full suite (2,528
+passing), the build. No NOTICE, WARN or ERROR message added.
+PR [#215](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/215), not yet merged or released.
