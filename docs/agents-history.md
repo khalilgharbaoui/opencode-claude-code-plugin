@@ -15381,3 +15381,8 @@ Tests: `test/replay-instruction-updates.test.ts` (9) and one detector case in `t
 Gate: typecheck, the full suite (2,509 passing), build. No log message added (the `replay bounded` INFO line gained
 an `instructionUpdates` count; INFO lines never reach a bundle).
 PR [#213](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/213), not yet merged or released.
+
+Shipped as v0.81.3 on 2026-12-12 (PR #213), a patch release: CI green on Linux and Windows on the PR head after
+its rebase onto #214, on the merge commit `20a7e53` before the tag and on the release commit `8679284`, the
+publish confirmed by the `Publish package` step's tail and the version document's shasum (`c3ccd9c9`), with a
+GitHub Release.

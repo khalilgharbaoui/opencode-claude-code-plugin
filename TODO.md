@@ -362,7 +362,7 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## Done
 
-- 2026-12-12: **done** (PR [#213](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/213), h #g338, unreleased): plan-mode text in a non-plan turn (the 2026-12-08 item,
+- 2026-12-12: **done** (v0.81.3, PR [#213](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/213), h #g338): plan-mode text in a non-plan turn (the 2026-12-08 item,
   director session `ses_dd165646bffeY7Oy4yBUm32iwr`). Maintainer, verbatim: "Investigate and fix now
   (Recommended)". The session started on the Plan agent; opencode 2 sends that initial instruction state as the
   system prompt until the next compaction and withdrew Plan mode with one `<system-update>` message on 1 Dec, and
