@@ -2580,27 +2580,93 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
       // session out of it (h #g317).
       const transcriptPath = (id: string, dir?: string, from?: string) =>
         join(dir ?? configDir, "projects", encodeCwd(from ?? cwd), `${id}.jsonl`)
+      // The account this turn spawns as and the directory it spawns against,
+      // so a record another account wrote (a failover override the restart
+      // forgot) is carried here rather than replayed or, on Windows, resumed
+      // from a stale copy in this directory (h #g341).
+      const spawnAccount = failover.target ?? sourceAccount
+      const spawnConfigDirResolved = resolveConfigDir(this.skillBridgeSpawn(failover).configDir)
       const resumePoint = findResumePoint({
         sessionKey: sk,
         prompt: options.prompt,
         cliPath,
         transcriptPath,
+        account: spawnAccount,
+        configDir: spawnConfigDirResolved,
+        // The sibling carry's account test (h #g226), with a token per cause.
+        refuseAccount: (account) =>
+          this.config.crossAccountResume === false
+            ? "cross-account-resume-off"
+            : accountsShareGroup(spawnAccount, account, groups)
+              ? undefined
+              : "another-account-group",
         onRefused: (reason) => {
           replayReason = reason
         },
       })
-      if (resumePoint) {
-        setClaudeSessionId(sk, resumePoint.claudeSessionId)
+      let resumeFrom: string | undefined
+      if (resumePoint?.fromConfigDir) {
+        // The other account's copy is the live one: it holds the turns that
+        // account answered. Longest copy wins, a taken path takes a fresh id,
+        // and the source is never written to (`carryTranscriptToAccount`).
+        const carry = await carryTranscriptToAccount({
+          sessionId: resumePoint.claudeSessionId,
+          cwd,
+          targetConfigDir: spawnConfigDirResolved,
+          accountConfigDirs: [
+            resumePoint.fromConfigDir,
+            ...accountsInGroupOf(spawnAccount, this.config.failoverAccounts, groups).map(
+              configDirForAccount,
+            ),
+            configDir,
+          ],
+        })
+        // A copy from another account's directory is resumed with
+        // `--allow-account-switch` (h #g340).
+        noteTranscriptCarry({
+          carry,
+          sourceSessionId: resumePoint.claudeSessionId,
+          targetConfigDir: spawnConfigDirResolved,
+        })
+        if (carry.kind === "carried" || carry.kind === "already-there") {
+          resumeFrom = carry.sessionId
+          if (carry.kind === "carried") {
+            log.notice("carried this conversation's claude transcript to the other account", {
+              sessionKey: sk,
+              renamed: carry.renamed,
+              sessionId: carry.sessionId,
+              failedOver: failover.failedOver,
+            })
+          }
+        } else {
+          replayReason = `carry-${carry.reason}`
+          log.notice("replaying this conversation rather than carrying it across accounts", {
+            sessionKey: sk,
+            reason: carry.reason,
+            account: spawnAccount,
+            from: resumePoint.fromAccount,
+          })
+        }
+      } else if (resumePoint) {
+        resumeFrom = resumePoint.claudeSessionId
         // A transcript an earlier process carried here from another account
         // is still one (h #g340).
         if (resumePoint.carriedIn) {
           noteCarriedTranscript(resumePoint.carriedIn, resumePoint.claudeSessionId)
         }
+      }
+      if (resumePoint && resumeFrom) {
+        setClaudeSessionId(sk, resumeFrom)
         includeHistoryContext = false
         log.notice("resuming the claude session from before the restart instead of replaying it", {
           sessionKey: sk,
           matchedMessages: resumePoint.matched,
+          ...(resumePoint.fromAccount ? { from: resumePoint.fromAccount, account: spawnAccount } : {}),
         })
+      } else if (resumePoint) {
+        // The carry above was refused, and the replay below says why. The
+        // sibling lookup is for another KEY, and this key's own conversation
+        // was found: nothing a sibling holds is newer.
       } else if (this.config.resumeAcrossModelChanges !== false) {
         // Nothing has answered THIS key, but the same opencode conversation
         // may have been answered under another model or another reasoning

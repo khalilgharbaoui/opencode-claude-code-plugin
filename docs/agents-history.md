@@ -15449,3 +15449,57 @@ Shipped as v0.81.4 on 2026-12-12 (PR #215), a patch release: CI green on Linux a
 the merge commit `b67376c` before the tag and on the release commit `0cab302`, the publish confirmed by the
 `Publish package` step's tail and the version document's shasum (`370208fc`), with a GitHub Release. The
 `findResumePoint` question the lane raised went to its own lane ("Lane: measure, fix if real", h #g341).
+
+## A resume record another account wrote, after a restart (2026-12-12)
+
+h #g341. The backlog item h #g340 left, read from the code and not measured: `findResumePoint` asked for the
+transcript under the provider's own config dir and ignored the record's `configDir`. The maintainer's decision,
+verbatim: "Lane: measure, fix if real", offered as "A lane reproduces it with a fake CLI first and fixes it only if
+it is real."
+
+**The case.** A failover override (the switch form's pick, `"auto"`, the usage switch) is in memory only. While it
+holds, a conversation that began on alpha is carried into beta's config dir (h #g218) and answered there, and the
+resume record written at each `result` names beta: beta's `cliPath`, beta's `configDir`, `account: "beta"`, and
+`carried` (h #g340). A restart (or a rebuild hand-over, h #g269) forgets the override, so the next turn on alpha's
+provider spawns as alpha again and the restart lookup reads a record that names the other account.
+
+**Measured, no model calls.** `test/resume-record-account.test.ts` drives real `doStream` turns through a fake
+`claude` that keeps real transcripts under `CLAUDE_CONFIG_DIR/projects/<encoded cwd>/`, fails a `--resume` of a
+missing file the way 2.1.x does, and records which user texts the transcript it resumed held. Turn 1 on alpha
+(MARLIN), an override to beta, turn 2 carried to beta (PIKE), a simulated restart (no child, no session id, no
+carried-copy memory, no override, the store reloaded from disk), turn 3 on alpha. Before the fix, 7 of its 13 cases
+failed:
+
+- **POSIX wrappers**: turn 3 spawned with no `--resume` and the envelope replayed the thread. The lookup logged
+  `not resuming the claude session from before the restart {"reason":"another-claude-binary"}`, and the turn's
+  NOTICE named `no-sibling-recorded` (the sibling lookup runs after it and overwrites the reason, as before).
+- **Windows plan** (`_setAccountRuntimePlatform("win32")`: one `cliPath` for every account, h #g221): the binary
+  matched, the lookup found `claude-on-alpha.jsonl` in alpha's own dir, which is the original the carry left
+  behind (a carry copies and never moves, h #g218), and resumed it: the transcript held MARLIN and not PIKE, so
+  Claude went on without the turn it had answered on beta, and with no `--allow-account-switch`. With beta's copy
+  deleted, and with beta moved to another `accountGroups` group across the restart, it resumed the same stale copy.
+- `crossAccountResume: false` was already right on both plans (the switch had replayed into a fresh session on
+  beta, whose id has no file in alpha's dir).
+
+**The fix, at the lookup.** `findResumePoint` takes the turn's `account` and spawn `configDir`. A record whose
+account AND directory both differ (`recordedOnAnotherAccount`; the same account under a changed directory and a
+record with no account keep the old rule) is judged by the caller's `refuseAccount` instead of the binary, the
+sibling lookup's account test with a token per cause (`cross-account-resume-off`, `another-account-group`). Its
+transcript is checked under its OWN directory, so a gone copy is `transcript-gone` and never a fall back on this
+directory's. It comes back as `fromAccount` / `fromConfigDir`, and the prologue carries it home with
+`carryTranscriptToAccount` (the record's dir first, then the group's, then the provider's; longest copy wins, so the
+stale original loses; a taken path takes a fresh id) and `noteTranscriptCarry`, so the resume passes
+`--allow-account-switch` as every carried copy does (h #g340). A refused carry replays as `carry-<reason>` and does
+not consult siblings, because this key's own conversation was found. No new log message: the carry and refusal
+NOTICEs are the turn-time carry's, and the resume NOTICE gains `from` and `account`, both already allowlisted.
+
+After the fix all 13 pass: on both plans turn 3 resumes a fresh id in alpha's dir whose transcript holds both
+turns, with `--allow-account-switch`, nothing replayed, beta's copy and alpha's original untouched; a second
+restart resumes the same copy, flag kept (its record now says `carried`); beta's copy gone, `crossAccountResume:
+false` and beta in another group each replay with nothing carried into alpha.
+
+Tests: `test/resume-record-account.test.ts` (13, POSIX only: the fake runs behind the bash wrappers on one plan and
+directly on the other) and two portable cases in `test/session-resume.test.ts` (the lookup's return, its token,
+its directory, the stale copy never standing in, and the cases that keep the binary rule). Gate: typecheck, the
+full suite (2,543 passing), the build. No NOTICE, WARN or ERROR message added.
+PR [#216](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/216), not yet merged or released.
