@@ -6,7 +6,8 @@ import {
   normalizeAccountName,
 } from "./accounts.js"
 import { accountsShareGroup, type AccountGroups } from "./account-groups.js"
-import { accountUsageAtOrOver } from "./account-usage.js"
+import { accountUsageAtOrOver, extraUsageState } from "./account-usage.js"
+import { EXTRA_USAGE_GATE_TOOL_CALL_PREFIX } from "./extra-usage-gate.js"
 import {
   describeRateLimitWindow,
   formatResetsAt,
@@ -479,7 +480,7 @@ export function setAccountOverride(
    * Why. `"usage-threshold"` is the switch BEFORE the wall (`usageSwitchAt`,
    * h #g244): the account still has usage, so the WARN must not say it ran out.
    */
-  cause: "usage-limit" | "usage-threshold" = "usage-limit",
+  cause: "usage-limit" | "usage-threshold" | "extra-usage" = "usage-limit",
 ): void {
   const from = normalizeAccountName(source || DEFAULT_ACCOUNT)
   const to = normalizeAccountName(target)
@@ -498,6 +499,14 @@ export function setAccountOverride(
     until = undefined
   }
   accountOverrides.set(from, { target: to, until })
+  if (cause === "extra-usage") {
+    log.notice("claude account is on paid extra usage; new turns move to another account until the window resets", {
+      source: from,
+      target: to,
+      until: until ?? null,
+    })
+    return
+  }
   if (cause === "usage-threshold") {
     log.warn("claude account is near its usage limit; new turns move to another account until the window resets", {
       source: from,
@@ -692,12 +701,19 @@ export function failoverCandidates(
  * things this module keeps about accounts, each on its own existing expiry:
  * an override moving the account's own work elsewhere (`resolveAccountOverride`
  * deletes it once its `until` passes) and a remembered limit whose reset is
- * still ahead (`recallAccountLimit` drops a reset that is not). Read only by
- * the automatic switch, so it never spawns an account just to watch it fail.
+ * still ahead (`recallAccountLimit` drops a reset that is not). Read by the
+ * automatic switch, so it never spawns an account just to watch it fail, and
+ * by the cache keepalive.
+ *
+ * An account the CLI is serving on paid extra usage counts too (h #g342): it
+ * answers, but every request costs money, and nothing automatic may move work
+ * onto it. Before h #g342 such an account read as refused (its event says
+ * `rejected`), so this keeps what the switch did then.
  */
 export function isAccountKnownUnavailable(account: string, now = Date.now()): boolean {
   if (resolveAccountOverride(account, now) !== undefined) return true
-  return recallAccountLimit(account, now).resetsAt !== undefined
+  if (recallAccountLimit(account, now).resetsAt !== undefined) return true
+  return extraUsageState(account, now) !== undefined
 }
 
 /**
@@ -1087,7 +1103,12 @@ export function formatFailoverStopNote(reason: string): string {
 function isFailoverPart(part: any): boolean {
   if (!part || typeof part.toolCallId !== "string") return false
   if (part.type !== "tool-call" && part.type !== "tool-result") return false
-  return part.toolCallId.startsWith(ACCOUNT_FAILOVER_TOOL_CALL_PREFIX)
+  // The extra-usage gate's form (h #g342) is the same kind of exchange:
+  // Claude never issued the call and never saw the answer.
+  return (
+    part.toolCallId.startsWith(ACCOUNT_FAILOVER_TOOL_CALL_PREFIX) ||
+    part.toolCallId.startsWith(EXTRA_USAGE_GATE_TOOL_CALL_PREFIX)
+  )
 }
 
 /**

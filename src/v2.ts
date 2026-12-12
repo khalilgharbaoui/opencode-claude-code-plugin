@@ -10,6 +10,7 @@ import {
 } from "./accounts.js"
 import { readAccountTier, registerSidebarAccounts } from "./account-tier.js"
 import { configureApiCreditLedger } from "./api-credit-ledger.js"
+import { ensureExtraUsageWatch, resolveShowExtraUsage } from "./extra-usage-fetch.js"
 import { log, setToastNotifier, type LogSinkEntry } from "./logger.js"
 import {
   activateCliModelCatalog,
@@ -886,6 +887,9 @@ export function createV2Setup(deps: V2SetupDeps): (ctx: V2Context) => Promise<V2
         // `apiCredits` (h #g343), off unless configured. A later pass with the
         // same settings changes nothing.
         configureApiCreditLedger(seedSettings)
+        // Paid extra usage per claude.ai account, opt-in (h #g342); once per
+        // process however often the transform runs.
+        ensureExtraUsageWatch(resolveAccounts(seedSettings.accounts), resolveShowExtraUsage(seedSettings.showExtraUsage))
         planned.clear()
 
         for (const plan of plans) {

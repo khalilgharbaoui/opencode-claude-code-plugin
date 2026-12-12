@@ -325,6 +325,18 @@ export interface TurnState {
    */
   accountLimitHit: { resetsAt?: number; window?: string; resetsText?: string } | null
   /**
+   * A `rate_limit_event` on this turn said the CLI served it from paid extra
+   * usage (`isServedOnExtraUsage`). Never a limit: the turn continues. Read by
+   * the cost line that names what paid (`turnStatsPayer`).
+   */
+  servedOnExtraUsage: boolean
+  /**
+   * The credential this turn's `system`/`init` frame named (`oauth`, `none`
+   * or a key source), for the cost line's payer (h #g342). Undefined until
+   * an `init` arrives.
+   */
+  apiKeySource?: string
+  /**
    * The sentence of a CLI API-error reply this turn already rendered. A
    * failing `result` repeats it verbatim as `result`, and rendering both put
    * the same sentence on screen twice (measured on a refused model, h #g209).
@@ -567,6 +579,7 @@ export function createTurnState(init: TurnStateInit): TurnState {
     lastReplyEntry: undefined,
     resultFailure: undefined,
     accountLimitHit: null,
+    servedOnExtraUsage: false,
     apiErrorTextShown: null,
     usageLimitNote: false,
     compactionFailureText: null,

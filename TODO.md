@@ -95,6 +95,7 @@
   4. A generic, opt-in extra-usage gate per account, off by default so nothing changes for other users: before a new turn on an account known to be on extra usage, a form (reuse the `accountFailover: "ask"` form if it fits, else a sibling) offers: carry on with extra usage until the window resets (amount shown), switch to another configured account, or stop. One answer per account per window. The first turn that crosses into extra usage cannot be stopped, because the event arrives with it; `usageSwitchAt` keeps that rare.
   5. Each turn's cost line names what paid: plan usage, extra usage or API credits.
   Not doing: classifying conversations as work or private. The maintainer decides that by hand; the plugin only makes the money visible. Interim config on the maintainer's machine: `accountFailover: "ask"`.
+  Status: items 1, 2, 4 and 5 in PR [#219](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/219) (h #g342, see Done); item 3 in its own lane (h #g343).
 
 - 2026-12-11, from h #g337, for the main session once PR #212 is merged: mark the upkeep report with
   `upkeep-report.py --mark-read opencode2 2.5.1` (the newest opencode verified: tarballs, source, binary and a
@@ -364,7 +365,17 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-- 2026-12-12: the funds transparency plan (the 2026-12-12 Backlog entry), all five items in one PR (a lane,
+## Done
+- 2026-12-12: **in review** (PR [#219](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/219), h #g342, not merged or released): the funds transparency plan,
+  items 1, 2, 4 and 5 of the 2026-12-12 Backlog entry (lane `feat/funds-transparency`). Extra usage is no longer
+  read as a refusal (recorded as `extra_usage` until the window resets, never a target for `"auto"`, the usage
+  switch or the keepalive); `showExtraUsage` draws `extra €147.29 of €300 · in use` under each claude.ai account
+  from the `/usage` panel's endpoint with the account's own login (token used once, never stored or refreshed);
+  `extraUsageAsk` asks continue / move / stop before a new message on an account on extra usage; `turnStatsPayer`
+  names the payer in the `turnStats` footer. All three options off by default. Item 3 (the API account's balance)
+  shipped first as v0.82.0 (PR [#220](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/220), h #g343); this PR is rebased onto it and shows
+  both lines side by side. The lane's history, kept from In progress:
+  2026-12-12: the funds transparency plan (the 2026-12-12 Backlog entry), all five items in one PR (a lane,
   `feat/funds-transparency`, worktree `opencode-claude-code-plugin-funds`, h #g342). The first lane stopped at 04:04
   after part of step 1; restarted 20:4x. Maintainer, verbatim: "Run all five now (Recommended)". Item 3's source,
   maintainer verbatim: "Transcripts + cycle (Recommended)", offered as "exact per call, live, opt-in. Sidebar: 'api ·
@@ -378,10 +389,9 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
   `opencode-claude-code-plugin-apicredit`, h #g343); the funds lane builds items 1, 2, 4 and 5 without it.
   Item 3 shipped as v0.82.0 (PR [#220](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/220)).
   Items 1, 2, 4 and 5 are PR [#219](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/219),
-  being rebased onto it; maintainer, verbatim: "Rebase, release right after (Recommended)".
+  rebased onto it on 2026-12-13; maintainer, verbatim: "Rebase, release right after (Recommended)".
   An opencode restart kills every running lane: do not restart while lanes run.
 
-## Done
 - 2026-12-12: **done** (v0.82.0, PR [#220](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/220), h #g343): `apiCredits`, the sidebar line
   for what an API-key account has left of its plan's monthly API credit (item 3 of the 2026-12-12 funds plan, split
   into its own lane). Maintainer, verbatim: "API balance first (Recommended)", offered as "A new lane builds only the

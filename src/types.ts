@@ -130,6 +130,12 @@ export interface ClaudeCodeConfig {
   bridgeSkipNativeSkills?: boolean
   /** Append a one-line cost / duration / cache footer to each finished turn. */
   turnStats?: boolean
+  /** Name what paid for the turn in that footer (h #g342). Resolved; default false. */
+  turnStatsPayer?: boolean
+  /** `showExtraUsage` resolved to its refresh interval in ms; unset is off (h #g342). */
+  showExtraUsage?: number
+  /** `extraUsageAsk` resolved: every account, the named ones, or unset for off (h #g342). */
+  extraUsageAsk?: true | ReadonlySet<string>
   /** Turn Claude Code's todo tools on for every model (`CLAUDE_CODE_ENABLE_TODO_TOOLS=1`). */
   enableTodoTools?: boolean
   /** Branch a forked opencode session off the parent's Claude conversation. */
@@ -805,6 +811,46 @@ export interface ClaudeCodeProviderSettings {
    * `permission_denials` always reach `providerMetadata`.
    */
   turnStats?: boolean
+
+  /**
+   * With `turnStats`, name what paid for the turn after its cost (h #g342):
+   * `$0.0421 (plan usage)`, `(extra usage)` or `(API credits)`. Read off the
+   * turn itself: the credential its `system`/`init` frame named (any key is
+   * API credits), and whether a `rate_limit_event` said the CLI served it from
+   * paid extra usage, or the account is still recorded as on extra usage from
+   * an earlier turn of the same window. A turn that says neither (the
+   * interactive transport writes no `init`) gets no payer. Off by default, so
+   * an existing `turnStats` footer is unchanged; nothing without `turnStats`.
+   */
+  turnStatsPayer?: boolean
+
+  /**
+   * Show each claude.ai account's paid extra usage in the sidebar, under the
+   * account's usage lines (h #g342): `extra €147.29 of €300`, `extra usage
+   * off`, and while the account is being served on it `in use until 18:00`.
+   * Read from the endpoint Claude Code's own `/usage` panel reads, with that
+   * account's own OAuth login (macOS Keychain, else the config dir's
+   * `.credentials.json`): the token is used for that one request and never
+   * logged or stored, an expired one is never refreshed, and any failure shows
+   * nothing. `true` reads every account at startup and every 15 minutes, a
+   * number sets the minutes (5 to 60); every turn on an account on extra
+   * usage reads it again, at most once a minute. An API-key login has no
+   * extra usage and gets no line. Off by default.
+   */
+  showExtraUsage?: boolean | number
+
+  /**
+   * Before a new turn on an account Claude Code is serving on paid extra usage
+   * (h #g342), ask once per window whether to keep paying (`continue`), move
+   * the conversation to another configured account, or stop, with nothing
+   * sent until the answer. `true` asks about every account, a list of account
+   * names about those. Only for a message the operator typed into a top-level
+   * session, and only where opencode offers its `question` tool. The turn
+   * that first crosses into extra usage is already paid for: its own event is
+   * what says so. A `continue` holds until the window resets, across
+   * sessions and restarts; a stop is for that message only. Off by default.
+   */
+  extraUsageAsk?: boolean | string[]
 
   /**
    * Start every `claude` with `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, so the CLI

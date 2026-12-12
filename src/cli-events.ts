@@ -215,11 +215,34 @@ export function rateLimitKey(info: RateLimitInfo): string {
  * served and answered. Treating that as a rejection printed a false "rejected
  * this request" line and, worse, set account failover off on a successful turn.
  * An overage rejection still counts when no status came with it.
+ *
+ * A request served on paid extra usage is not a refusal either, although its
+ * `status` says `rejected` (`isServedOnExtraUsage`).
  */
 export function isRateLimitRejected(info: RateLimitInfo): boolean {
+  if (isServedOnExtraUsage(info)) return false
   if (info.status === "rejected") return true
   if (info.status === "allowed" || info.status === "allowed_warning") return false
   return info.overageStatus === "rejected"
+}
+
+/**
+ * Whether the CLI served this request from paid extra usage: the plan window
+ * is used up (`status: "rejected"`), and the request went out anyway because
+ * extra usage is on and has room (`isUsingOverage: true`, `overageStatus`
+ * `allowed` or `allowed_warning`). Measured on Claude Code 2.1.346 on
+ * 2026-12-12: `{status: "rejected", rateLimitType: "five_hour",
+ * isUsingOverage: true, overageStatus: "allowed"}` with a five-hour
+ * utilization of 1.01 arrived on a turn that went on to make tool calls and
+ * answer. Counting it as a refusal printed "Claude Code rejected this request"
+ * and marked a serving account out (`rememberAccountLimit`). It is a fact about
+ * the money instead: the account is on extra usage until the window resets.
+ */
+export function isServedOnExtraUsage(info: RateLimitInfo): boolean {
+  return (
+    info.isUsingOverage === true &&
+    (info.overageStatus === "allowed" || info.overageStatus === "allowed_warning")
+  )
 }
 
 export interface RateLimitReport {
@@ -254,6 +277,18 @@ export function describeRateLimit(info: RateLimitInfo): RateLimitReport | null {
   const resets = formatResetsAt(info.resetsAt)
   const overageResets = formatResetsAt(info.overageResetsAt)
   const key = rateLimitKey(info)
+
+  if (isServedOnExtraUsage(info)) {
+    const resetAt = resets ?? overageResets
+    return {
+      key: `${key}|extra`,
+      level: "notice",
+      message: `Claude Code is serving this account on paid extra usage${
+        window ? `: ${window} is used up` : ""
+      }${resetAt ? ` until ${resetAt}` : ""}.`,
+      transcript: null,
+    }
+  }
 
   if (isRateLimitRejected(info)) {
     const parts: string[] = []

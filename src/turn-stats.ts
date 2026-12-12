@@ -25,6 +25,29 @@ export interface TurnStats {
   modelUsage?: Record<string, unknown>
   /** Tool calls the permission layer refused during the turn. */
   permissionDenials?: unknown[]
+  /** What paid for the turn (`turnPayer`, h #g342); absent when it is not known. */
+  payer?: TurnPayer
+}
+
+/**
+ * What paid for a turn (h #g342): the plan's own usage, paid extra usage on
+ * top of it, or API credits (any key the CLI authenticated with).
+ */
+export type TurnPayer = "plan usage" | "extra usage" | "API credits"
+
+/**
+ * The payer, from the credential the turn's `system`/`init` frame named and
+ * whether the account was served on extra usage: an API key is API credits
+ * whatever else is true, a claude.ai login (`oauth`) is extra usage while the
+ * plan's window is spent and plan usage otherwise. No `init` (the interactive
+ * transport writes none) and `none` say nothing about a login, so only an
+ * extra-usage event names the payer there.
+ */
+export function turnPayer(input: { apiKeySource?: string; onExtraUsage: boolean }): TurnPayer | undefined {
+  const source = input.apiKeySource
+  if (source && source !== "oauth" && source !== "none") return "API credits"
+  if (input.onExtraUsage) return "extra usage"
+  return source === "oauth" ? "plan usage" : undefined
 }
 
 /**
@@ -115,7 +138,11 @@ export function formatTokens(tokens: number): string {
  */
 export function formatTurnStatsLine(stats: TurnStats): string | null {
   const parts: string[] = []
-  if (stats.costUsd !== undefined) parts.push(formatCost(stats.costUsd))
+  if (stats.costUsd !== undefined) {
+    parts.push(stats.payer ? `${formatCost(stats.costUsd)} (${stats.payer})` : formatCost(stats.costUsd))
+  } else if (stats.payer) {
+    parts.push(stats.payer)
+  }
   if (stats.durationMs !== undefined) parts.push(formatDuration(stats.durationMs))
   if (stats.numTurns !== undefined) {
     parts.push(`${stats.numTurns} CLI ${stats.numTurns === 1 ? "turn" : "turns"}`)
@@ -151,5 +178,6 @@ export function turnStatsLogPayload(stats: TurnStats): Record<string, unknown> {
     cacheWriteTokens: stats.cacheWriteTokens ?? null,
     modelUsage: stats.modelUsage ?? null,
     permissionDenials: stats.permissionDenials?.length ?? 0,
+    ...(stats.payer ? { payer: stats.payer } : {}),
   }
 }
