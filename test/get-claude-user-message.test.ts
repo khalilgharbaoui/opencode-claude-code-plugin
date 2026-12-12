@@ -14,8 +14,11 @@ import {
   compactConversationHistory,
   filterSideQuestionHistory,
   getClaudeUserMessage,
+  instructionUpdateText,
+  MAX_REPLAY_INSTRUCTION_UPDATE_CHARS,
   MAX_REPLAY_RECENT_MESSAGE_CHARS,
   MAX_REPLAY_TOTAL_CHARS,
+  MIN_REPLAY_INSTRUCTION_UPDATE_CHARS,
   shouldStripContextReminders,
 } from "../src/message-builder.js"
 
@@ -681,6 +684,44 @@ test("the fresh-session history is bounded, dropping the oldest messages under o
   const short = compactConversationHistory(p(messages.slice(390)))!
   assert.doesNotMatch(short, /earlier messages omitted/)
   assert.match(short, /message 390 /)
+})
+
+// h #g338: opencode 2 lowers a system message on the aisdk route into a user
+// message of its own, one text part, `<system-update>\n...\n</system-update>`
+// (`wrapSystemUpdate`, its text XML-escaped). That shape is the only
+// provenance the plugin is handed; the bounded replay keeps these messages.
+test("instructionUpdateText recognises opencode's lowering of a system message and nothing else", () => {
+  const wrapped = "<system-update>\nYou are no longer the Plan agent.\n</system-update>"
+  const user = (content: unknown) => ({ role: "user", content }) as any
+  assert.equal(instructionUpdateText(user([{ type: "text", text: wrapped }])), wrapped)
+  assert.equal(instructionUpdateText(user(wrapped)), wrapped, "string content")
+  assert.equal(instructionUpdateText(user([{ type: "text", text: `${wrapped}\n@41@` }])), wrapped, "a dcp ref after it")
+  assert.equal(
+    instructionUpdateText(user([
+      { type: "text", text: wrapped },
+      { type: "text", text: "<dcp-message-id>m0041</dcp-message-id>" },
+    ])),
+    wrapped,
+    "dcp's reference as a part of its own",
+  )
+
+  assert.equal(instructionUpdateText({ role: "assistant", content: [{ type: "text", text: wrapped }] } as any), null)
+  assert.equal(instructionUpdateText({ role: "system", content: wrapped } as any), null)
+  assert.equal(instructionUpdateText(user([{ type: "text", text: `see ${wrapped}` }])), null, "text in front")
+  assert.equal(instructionUpdateText(user([{ type: "text", text: `${wrapped} now?` }])), null, "text after")
+  assert.equal(instructionUpdateText(user([{ type: "text", text: `${wrapped}\n${wrapped}` }])), null, "two blocks")
+  assert.equal(
+    instructionUpdateText(user([{ type: "text", text: "<system-update>Note: The user opened the file \"a\".</system-update>" }])),
+    null,
+    "not the wrapSystemUpdate layout",
+  )
+  assert.equal(
+    instructionUpdateText(user([{ type: "text", text: wrapped }, { type: "file", mediaType: "image/png", data: "" }])),
+    null,
+    "anything but text",
+  )
+  assert.equal(instructionUpdateText(user([])), null)
+  assert.ok(MIN_REPLAY_INSTRUCTION_UPDATE_CHARS < MAX_REPLAY_INSTRUCTION_UPDATE_CHARS)
 })
 
 // Issue #114's other half: what a reused Claude session missed while the

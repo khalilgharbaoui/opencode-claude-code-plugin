@@ -15306,3 +15306,78 @@ resumes work, and the two behaviour changes that could have reached the plugin (
 cryptanalysis switch) are, respectively, not firing for its carry today and already turned off. The newest Claude
 Code read is 2.1.346: the upkeep report's mark after merging is `--mark-read claude-code 2.1.346`. Gate:
 typecheck, the full suite and the build.
+
+## A long session that started on Plan was told it was still in Plan mode (2026-12-12)
+
+h #g338. The backlog item of 2026-12-08: in a `director` session (`ses_dd165646bffeY7Oy4yBUm32iwr`, project
+`Uitvaart/Descript`) the Claude system prompt carried opencode's "You are in Plan mode ... You remain in Plan mode
+until the user switches agents" while opencode had the turns on `build` (5 Dec 22:41) and `director` (5 Dec 22:42
+on, 8 Dec 22:26), and the agent refused to act for several messages. The maintainer picked "Investigate and fix
+now (Recommended)", offered as: "A lane finds where the text comes from (a stale prompt kept by a resumed or
+replayed Claude session, or the plan agent's prompt sent for another agent), fixes it with tests and opens a PR.
+It blocked real work."
+
+**Where the text comes from: opencode's own system prompt, as designed, with the plugin's replay dropping the one
+message that withdrew it.** Read-only, from opencode's database and the Claude transcripts:
+
+- The session started on the Plan agent (30 Nov 23:36) and switched to `director` on 1 Dec 01:20 (an
+  `agent-switched` message, then a `system` message: "You are no longer the Plan agent, so you are NO LONGER in Plan
+  mode. ..."). `instruction_state` holds `epoch_start` 3 and `initial_values` whose `core/agent` blob is the Plan
+  agent's `{id: "plan", active, inactive, changed}`; `current_values` has no `core/agent`. No compaction ever ran.
+- opencode 2.5.1 builds the provider's system prompt from `initial_values` (the context-usage code in the binary
+  mirrors it: `Rn(db, initialValues)`, instruction notices before the epoch filtered), its `core/agent` source
+  renders `initial` as `active` and a change as `inactive`, and the `aisdk` route (`prompt()` in `@opencode/core`
+  2.5.1) turns every later system message into its own `{role: "user", content: [{type: "text", text:
+  wrapSystemUpdate(...)}]}`. The epoch moves only when a compaction ends (`advanceEpoch` on `Compaction.Ended`). So
+  for the life of an uncompacted session that started on Plan, every turn's system prompt says Plan mode, whatever
+  the agent, and the update is what withdraws it. opencode itself sends every message since the epoch, so it never
+  loses the update. h #g303's "for its life" was this, measured on an `AGENTS.md` edit; it is "until the next
+  compaction".
+- The plugin forwarded that system prompt as it came (`attachment.systemPrompt[11]` and `shape.system[2]` in every
+  transcript), on every agent's key. Of the session's Claude sessions after Dec 1, four were fresh replays:
+  `87a99747` (5 Dec 22:02, `[1001 earlier messages omitted ...]`), `fb3e3f12` (22:40, 1033), the build key's
+  `a84da8b7` (22:41, 1031) and `24e8df1d` (8 Dec 00:26, 1099). None held "You are no longer the Plan agent"; all
+  held the Plan text in their system prompt. The director's replay of 1 Dec 01:43 (`3e77d43c`, 124,292 characters,
+  under the cap, nothing omitted) held the update and behaved for four days.
+
+So neither of the two guesses in the item: no stale prompt is carried across agents (h #g223 holds, every key got
+its own fresh session), and the plan agent's prompt is not sent for another agent by the plugin. opencode sends
+the session's initial instruction state with every turn by design, and the bounded replay (h #g238) kept that
+and dropped the delta. "Build the system prompt from the turn's agent" would mean rewriting opencode's prompt
+from outside, which the plugin cannot do correctly (it does not know the current values) and which would break
+the prompt cache opencode keeps the prompt stable for.
+
+**The fix.** `renderReplay` keeps opencode's instruction updates from the messages it drops: rendered after the
+`[N earlier messages omitted ...]` line (whose count now leaves them out), oldest first, ahead of the kept
+stretch, which is newer than all of them, under one line naming how many. A message counts when it is a user
+message whose text parts are exactly `<system-update>\n...\n</system-update>` after any trailing dcp reference
+(`instructionUpdateText`): opencode XML-escapes the inner text, so the closing tag can only end it, and the
+message carries no metadata, so the shape is the only provenance. A user typing that exact shape gets the same
+treatment, which only ever keeps a message. Bounded: the updates share `MAX_REPLAY_INSTRUCTION_UPDATE_CHARS`
+(40,000, on top of the 180,000) evenly, each clipped in the middle like an older message, never below 400, and
+the oldest go past it. Measured over 239 opencode 2 sessions on this machine before choosing it: one epoch's
+updates reach 79 messages and 1.3M characters (a `core/instructions` diff alone reaches 389,000; `core/agent`
+is 199), and at a flat 2,000 characters each they come to 2,040 at p50, 14,500 at p90, 70,300 at p99 and 120,000
+at most. The `<missed_conversation>` catch-up (h #g239) goes through the same function. No option: the replay was
+wrong, and keeping a delta whose base is sent is not a choice.
+
+**Before and after.** `test/replay-instruction-updates.test.ts` imports only what existed before the fix: on the
+old `src/message-builder.ts` 8 of its 9 cases fail on their assertions (the ninth is the control, a replay with
+no updates, and passes on both); with the fix 9 of 9 pass. Live on opencode 2.5.1 (`--standalone`, scratch XDG
+dirs including `XDG_CONFIG_HOME`, `env -i`, the two builds as scratch copies with the worktree's `node_modules`
+linked beside them): a session on `plan`, a switch to `build` (opencode wrote the same `agent-switched` plus
+"no longer the Plan agent" system message, seq 17), 99 more turns to push the start past the cap, then a
+`--fork --agent director` turn (a new key, so a replay) with each build. The `default` login was out of its 5-hour
+window and `~/.claude-appical` is out of bounds for this repo, so every turn ended on the CLI's synthetic limit
+reply at no cost; the CLI still records the system prompt and the user message it was handed, which is what this
+is about. Unfixed: system prompt with the Plan text, `[26 earlier messages omitted ...]`, no update in the replay
+(`replay bounded ... {"omitted":26,"kept":88,"chars":179425}`). Fixed: the same system prompt, `[25 earlier
+messages omitted ...]`, then `[Kept from those messages, in order: the instruction update opencode sent after the
+system prompt]` and the update (`{"omitted":25,"kept":88,"chars":179425,"instructionUpdates":1}`). Not measured:
+the model's answer to it (no usage left on the one login this repo may use); the transcripts show it read the
+Plan text as binding when nothing withdrew it.
+
+Tests: `test/replay-instruction-updates.test.ts` (9) and one detector case in `test/get-claude-user-message.test.ts`.
+Gate: typecheck, the full suite (2,509 passing), build. No log message added (the `replay bounded` INFO line gained
+an `instructionUpdates` count; INFO lines never reach a bundle).
+PR [#213](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/213), not yet merged or released.

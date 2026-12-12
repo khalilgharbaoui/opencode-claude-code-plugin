@@ -27,6 +27,7 @@ import {
   UNATTENDED_REPLAY_MARKER,
 } from "./cli-events.js"
 import { BUDGET_MARKER } from "./budget-ledger.js"
+import { withoutTrailingDcpMessageRefs } from "./dcp-message-refs.js"
 import { DOCTOR_MARKER, parseDoctorCommandContent } from "./doctor.js"
 import { log } from "./logger.js"
 import { userEnvelope } from "./user-envelope.js"
@@ -357,6 +358,90 @@ export const MAX_REPLAY_RECENT_MESSAGE_CHARS = 12_000
  * Newest first, so what goes is the oldest.
  */
 export const MAX_REPLAY_TOTAL_CHARS = 180_000
+/**
+ * The instruction updates a bounded replay keeps from the messages it drops
+ * (h #g338), on top of `MAX_REPLAY_TOTAL_CHARS`. opencode 2 builds the system
+ * prompt from the instruction values the session had when its last compaction
+ * ended (or when it started) and sends every change since as a
+ * `<system-update>` message, so the system prompt the plugin forwards is only
+ * right together with every update after it: a replay that keeps the first and
+ * drops an update told a session that had left the Plan agent days earlier
+ * that it was still in Plan mode. The updates share this budget evenly, each
+ * clipped in the middle like an older message, never below
+ * `MIN_REPLAY_INSTRUCTION_UPDATE_CHARS`; past the budget the oldest go.
+ * Measured over 239 opencode 2 sessions on one machine: one epoch's updates
+ * reach 79 messages and 1.3M characters (a `core/instructions` diff alone
+ * reaches 389,000), and at a flat 2,000 characters each they still come to
+ * 14,500 at p90 and 120,000 at most, so a flat clip either costs too much or
+ * drops the oldest.
+ */
+export const MAX_REPLAY_INSTRUCTION_UPDATE_CHARS = 40_000
+export const MIN_REPLAY_INSTRUCTION_UPDATE_CHARS = 400
+/** "User: ", the clip marker and the "\n\n" join, per kept update. */
+const REPLAY_ENTRY_OVERHEAD_CHARS = 48
+
+/**
+ * How opencode 2 lowers a system message on the `aisdk` route
+ * (`ProviderShared.wrapSystemUpdate`, read out of `@opencode/core` 2.5.1): a
+ * user message of its own whose only content is one text part,
+ * `<system-update>\n<text>\n</system-update>`, with the text XML-escaped, so
+ * the closing tag can only be the last thing in it. The message carries no
+ * metadata, so this shape is the only provenance there is. opencode 1 writes
+ * none.
+ */
+const SYSTEM_UPDATE_OPEN = "<system-update>\n"
+const SYSTEM_UPDATE_CLOSE = "\n</system-update>"
+
+/**
+ * The text of an opencode instruction update (a system message opencode 2
+ * lowered into a user message), with any dcp reference after it taken off, or
+ * null for every other message. A user who types exactly that shape gets the
+ * same treatment, which only ever keeps a message in a replay.
+ */
+export function instructionUpdateText(msg: { role: string; content?: unknown }): string | null {
+  if (msg.role !== "user") return null
+  const parts =
+    typeof msg.content === "string"
+      ? [{ type: "text", text: msg.content }]
+      : Array.isArray(msg.content)
+        ? (msg.content as any[])
+        : []
+  if (parts.length === 0) return null
+  if (!parts.every((part) => part?.type === "text" && typeof part.text === "string")) return null
+  const text = withoutTrailingDcpMessageRefs(parts.map((part) => part.text).join("\n")).trim()
+  if (!text.startsWith(SYSTEM_UPDATE_OPEN) || !text.endsWith(SYSTEM_UPDATE_CLOSE)) return null
+  if (text.indexOf("</system-update>") !== text.length - "</system-update>".length) return null
+  return text
+}
+
+/**
+ * The instruction updates among the messages a bounded replay drops, rendered
+ * as replay entries in order, under `MAX_REPLAY_INSTRUCTION_UPDATE_CHARS`.
+ */
+function keptInstructionUpdates(dropped: Prompt): string[] {
+  const updates: string[] = []
+  for (const msg of dropped) {
+    const text = instructionUpdateText(msg)
+    if (text !== null) updates.push(text)
+  }
+  if (updates.length === 0) return []
+  const share = Math.max(
+    MIN_REPLAY_INSTRUCTION_UPDATE_CHARS,
+    Math.min(
+      MAX_REPLAY_MESSAGE_CHARS,
+      Math.floor(MAX_REPLAY_INSTRUCTION_UPDATE_CHARS / updates.length) - REPLAY_ENTRY_OVERHEAD_CHARS,
+    ),
+  )
+  const kept: string[] = []
+  let total = 0
+  for (let i = updates.length - 1; i >= 0; i--) {
+    const entry = `User: ${clipMiddle(updates[i], share)}`
+    if (total + entry.length > MAX_REPLAY_INSTRUCTION_UPDATE_CHARS) break
+    kept.push(entry)
+    total += entry.length + 2
+  }
+  return kept.reverse()
+}
 
 /** Keep the start and, above all, the end; drop the middle. */
 function clipMiddle(text: string, max: number): string {
@@ -444,7 +529,8 @@ function isConversationMessage(msg: { role: string }): boolean {
  *   at MAX_REPLAY_RECENT_MESSAGE_CHARS each, everything older at
  *   MAX_REPLAY_MESSAGE_CHARS, and the whole replay at MAX_REPLAY_TOTAL_CHARS,
  *   dropping the oldest messages first under one `[N earlier messages
- *   omitted ...]` line (issues #114 and #116). Used when starting a fresh CLI
+ *   omitted ...]` line (issues #114 and #116), except opencode's instruction
+ *   updates, which are kept in order under their own budget (h #g338). Used when starting a fresh CLI
  *   session that lost its prior session id. It used to filter to
  *   user/assistant only and reduce tool content to `[Called N tool(s)]`
  *   placeholders, which silently dropped subagent output entirely (issue #29).
@@ -529,14 +615,30 @@ function renderReplay(messages: Prompt): string | null {
 
   entries.reverse()
   if (omitted > 0) {
+    // opencode's instruction updates among the dropped messages stay, oldest
+    // first, ahead of everything kept (which is newer than all of them): each
+    // one amends the system prompt, and the system prompt is still sent whole.
+    const updates = keptInstructionUpdates(messages.slice(0, omitted))
+    const dropped = omitted - updates.length
     log.info("replay bounded: the oldest messages were dropped", {
-      omitted,
+      omitted: dropped,
       kept: entries.length,
       chars: total,
+      instructionUpdates: updates.length,
     })
-    entries.unshift(
-      `[${omitted} earlier message${omitted === 1 ? "" : "s"} omitted: the replay is capped at ${MAX_REPLAY_TOTAL_CHARS} characters]`,
-    )
+    const head: string[] = []
+    if (dropped > 0) {
+      head.push(
+        `[${dropped} earlier message${dropped === 1 ? "" : "s"} omitted: the replay is capped at ${MAX_REPLAY_TOTAL_CHARS} characters]`,
+      )
+    }
+    if (updates.length > 0) {
+      head.push(
+        `[Kept from those messages, in order: the ${updates.length === 1 ? "instruction update" : `${updates.length} instruction updates`} opencode sent after the system prompt]`,
+        ...updates,
+      )
+    }
+    entries.unshift(...head)
   }
   return entries.join("\n\n")
 }
