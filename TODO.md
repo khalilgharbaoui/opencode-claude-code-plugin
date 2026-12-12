@@ -368,6 +368,10 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
   Console page. Measured read-only the same day: no endpoint returns a Console org's credit balance (Claude Code's
   own `prepaid/credits` answers only for the token's claude.ai org; the api login keeps only its API key); the
   api login's transcripts priced per call give $4.5321 since 26 Nov, and the Console lags behind them.
+  Split the same evening, after an opencode restart killed the lane at 20:46 (exit 143), maintainer verbatim: "API
+  balance first (Recommended)". Item 3 is now its own lane and PR (`feat/api-credit-ledger`, worktree
+  `opencode-claude-code-plugin-apicredit`, h #g343); the funds lane builds items 1, 2, 4 and 5 without it.
+  An opencode restart kills every running lane: do not restart while lanes run.
 
 ## Done
 
