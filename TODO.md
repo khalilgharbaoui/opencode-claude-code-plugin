@@ -79,6 +79,11 @@
 - Dropped 2026-09-06 at the user's request: live observation of `idleProcessTimeoutMs: 900000`. The 15-minute eviction and subsequent resume remain unverified in the user's window; no test is planned.
 
 ## Backlog
+- 2026-12-12, from h #g343: `apiCredits` counts only calls a transcript holds. Not counted: a `/btw` side question
+  (headless `side_question`), `leanGenerate` and `titleModel` (`--no-session-persistence`), and the calls of the
+  compaction fork and the interactive aside fork, whose transcript copies the plugin deletes (`retireCompactionFork`,
+  `askAside`). Counting them would mean reading the result frame's cost on those paths, or reading a fork's copy
+  before deleting it. Small amounts; measure how often they occur on an API-key account before building anything.
 
 - 2026-12-12, maintainer: "i think flow should be warn me when extra usage kicks in / sometimes i rather switch to default account.. than finish that because its 300 per month gijs told me / also i like the plugin to show the extra usage amount from claude in the sidebar beneath its account / as for the api account show how much there is left there / i need more info so i can decide which resources to use when / how can i go about this that its all transparant for me".
   On scope: "this should not effect other users of the plugin because its open source so we need to be carefull here if not possible just leave it to me to decide and focus on transparancy of where what funds are and how much so i can see and decide", and "make it something good and generic so it work on for all who use this plugin not just only me ... maybe this can be part of the ask that exists or if better seperate".
@@ -370,6 +375,17 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
   api login's transcripts priced per call give $4.5321 since 26 Nov, and the Console lags behind them.
 
 ## Done
+- 2026-12-12: **done in a PR, not merged** (branch `feat/api-credit-ledger`, h #g343): `apiCredits`, the sidebar line
+  for what an API-key account has left of its plan's monthly API credit (item 3 of the 2026-12-12 funds plan, split
+  into its own lane). Maintainer, verbatim: "API balance first (Recommended)", offered as "A new lane builds only the
+  API line (transcripts + cycle, as you chose) from master, in its own small PR"; the source, "Transcripts + cycle
+  (Recommended)", offered as "exact per call, live, opt-in. Sidebar: 'api · $95.47 of $100 left · resets 12-26'.
+  Grant and renewal day are settings, prefilled from your Max plan where it's unambiguous."; the scope, "this should
+  not effect other users of the plugin because its open source so we need to be carefull here" and "make it
+  something good and generic so it work on for all who use this plugin not just only me". Off unless an account is
+  named, display only. Live: `~/.claude-api` gives $95.47 of $100 (24 calls, $4.5321, cycle 26 Nov to 26 Dec, both
+  settings prefilled from `default`'s Max 5x login), and a scratch opencode 2.5.1 TUI drew
+  `api · $95.47 of $100 left · 12-26`. To turn it on: `"apiCredits": { "api": {} }` under the provider's options.
 
 - 2026-12-12: **done** (v0.81.5, PR [#216](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/216), h #g341): the resume record names another account after a restart forgot a
   failover override (the 2026-12-12 backlog item from h #g340). Maintainer, verbatim: "Lane: measure, fix if real",

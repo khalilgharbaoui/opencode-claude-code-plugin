@@ -195,6 +195,7 @@ Defaults below describe normal headless opencode use when the key is absent.
 | `usageWarnThresholds` | number[] | `[50, 75, 90, 95]` | Percent levels of a usage window at which a SERVED turn ends with one `▌ **usage:**` note (its own text part, stripped from rebuilt transcripts): account, window, utilization, reset in local time. Read from every headless `rate_limit_event` (not only a rejected one), whose `utilization` is a FRACTION (`0.9` is 90%) and is ABSENT on an `allowed` event with headroom, which is unknown, never zero, and crosses nothing. The same event's `unifiedWindows` carries every window's own utilization and reset (measured on CLI 2.1.293), and each listed window is recorded, so the 7-day window has readings and notes while the 5-hour one limits. Readings persist per account per window in `$XDG_STATE_HOME/opencode-claude-code-plugin/account-usage.json` (`0600`, names, numbers and times only), and so does the dedup: each threshold is said once per account per window across reused processes, sessions and restarts, again only after the window's reset. A crossing in a `/compact` turn or a child session is not said there and is said by the next ordinary turn on the account. Never on `doGenerate`, never turns a served turn into a failure. `[]` turns the notes off but keeps the readings. The single-account name is `default`. Interactive transport: no event, so only a limit reply is recorded (`limited`). Log: `claude account usage crossed a warning threshold` (NOTICE). |
 | `usageSwitchAt` | number / `false` | `90` | Percent at which work leaves an account BEFORE the wall, when another `failoverCandidates` account (same `accountGroups` group) exists and is not itself at that level per the store. `accountFailover: "auto"`: sets the existing account override (keyed on the account, until the window's reset; in memory, lost on restart) so the NEXT turn spawns on the other account, carried like a limit switch; the note says `New turns move to the "<account>" account until HH:MM`. `"ask"` / `"off"`: nothing moves and no form (the form only ends a FAILED turn); the note names the other account to pick a model from. The turn that crossed finishes as served. Also a threshold in its own right, so the switch is said exactly once per window. `false` or `0` never. Log: `claude account is near its usage limit; new turns move to another account until the window resets` (WARN). |
 | `loginExpiryWarnDays` | number / `false` | `10` | Days before an account's stored claude.ai login ends at which a SERVED turn ends with one `▌ **login:**` note (its own text part, stripped from rebuilt transcripts) naming the account, the date in local time and `loginCommandFor(configDir)` (`claude auth login`, or `CLAUDE_CONFIG_DIR=~/.claude-<account> claude auth login`). Read from `credential_expires_at` on every `result` (CLI 2.1.318+; measured on 2.1.322: an ISO 8601 string on every numbered result, a free `/cost` included, never on `system`/`init`; the end of the login's REFRESH chain, which the CLI's own token refresh does not move; the server's date or a 30-day estimate, up to 3 days late; absent for an API key, an env token, other providers). Kept per account under `logins` in `account-usage.json` (a date, never a token). Said once per login (per date) across processes, sessions and restarts; a re-login is a new date. Not on compaction, `doGenerate`, a child session or a failed turn; the next ordinary turn says it. The sidebar adds `login ends by 11-19 09:39` (warning colour) or `login may have ended` (error colour) under the account from the same day. `false` or `0` turns both off; at most `30`. Interactive transport: no `result` field, nothing. Log: `claude account login ends soon` (NOTICE, `daysLeft`). |
+| `apiCredits` | object | unset (off) | Per configured account (`default` with no `accounts`): `true` or `{grantUsd?, renewalDay?, consoleBalanceUsd?, consoleBalanceAt?}`. Shows what an API-key account has left of its plan's monthly API credit under it in the sidebar (`api · $95.47 of $100 left · resets 12-26`), counted from its own transcripts and priced per call. A missing grant or renewal day is prefilled from the one configured Max login (Max 5x: $100; renewal day from `subscriptionCreatedAt`). Display only. See "API credit left on an API-key account" below. |
 | `bridgeOpencodeSkills` | boolean | `false` | Stage the user's opencode skills for Claude's native Skill tool as `opencode-skills:<name>`, on the headless and interactive spawns (never compaction). Covers every root opencode reads: project `.opencode/`, `.claude/`, `.agents/` walking up, the opencode config dirs (`skill/` and `skills/`), and global `~/.claude/skills` and `~/.agents/skills` under opencode's own `OPENCODE_DISABLE_EXTERNAL_SKILLS` / `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS` switches. Requires the CLI's `--help` to advertise `--plugin-dir`; otherwise no-op. Bridged skills are also listed in opencode's forwarded system prompt, so a large skill set costs prompt tokens twice, which is why it is off by default; `true` opts the user's skills in. Bundled skill staging ignores this option, but still requires flag support and successful discovery/staging. |
 | `bridgeSkipNativeSkills` | boolean | `true` | Leave a skill unbridged when the Claude session already loads it: from `<CLAUDE_CONFIG_DIR>/skills`, the project's `.claude/skills`, or an installed plugin's `skills/`. Matched by resolved directory, by byte-identical SKILL.md, or (user/project scope only, since plugin skills are namespaced `<plugin>:<name>`) by name. A name match means `Skill("<name>")` answers from Claude's copy, not opencode's, so it is logged at WARN with both paths. The plugin scan reads `installed_plugins.json` and does not check whether the plugin is enabled. `false` bridges everything and reinstates the duplicates. |
 | `transport` | `"auto"` / `"headless"` / `"interactive"` | unset (headless) | Explicit choice wins over `interactive` and its env var. `auto` prefers headless and probes required headless flags with free help/argument parsing and no prompt. Only definitive unsupported flags select the PTY; timeout, auth failure, missing binary and unknown output stay headless. Never retries a submitted request. Explicit or automatic PTY selection requires `Bun.Terminal`, otherwise errors. Title stubs do not probe. `/compact` follows the selected transport. On the PTY, `read-only` is `--restricted` plus `dontAsk` (CLI 2.1.263+, refused below rather than weakened) and plan mode parks `ExitPlanMode`'s dialog for the operator. `/claude-code-doctor usage` reports the free headless check unavailable when those flags are absent; it does not run a PTY inference prompt. |
@@ -519,6 +520,56 @@ days, and the login can end up to 3 days sooner. Log in again with
 - Where to look: the sidebar's login line under the account, and the doctor's
   `Account logins` table (date, days left, `said` / `due` / `off`). "No date yet" means an
   API key, an env token, an older CLI or the interactive transport.
+
+### API credit left on an API-key account
+
+`apiCredits` (off unless set, display only, never changes a turn) shows what an account
+that logs in with an API key has left of the monthly API credit a Max ($100), Ultra
+($200) or Team ($20 / $100 per seat, pooled to $500) plan includes, under the account in
+the sidebar: `api · $95.47 of $100 left · resets 12-26` (the row gives up `resets`, then
+`of $100`, then the date before it is cut; on a 36-cell row with an account called `api`
+it reads `api · $95.47 of $100 left · 12-26`).
+
+```json
+"apiCredits": { "api": { "grantUsd": 100, "renewalDay": 26 } }
+```
+
+- Keyed by configured account (`default` with no `accounts`); an entry is `true` or an
+  object. `grantUsd` positive dollars; `renewalDay` 1 to 31 (past a month's end: its last
+  day); `consoleBalanceUsd` plus `consoleBalanceAt` (ISO 8601 or epoch ms, both or
+  neither, not in the future) start the count from a balance read off the Console. A bad
+  value is dropped with one WARN (`ignoring an apiCredits setting`, `account`, `field`,
+  `reason`), never thrown.
+- Prefill, only where a setting is missing and only when unambiguous: exactly one
+  configured account is a claude.ai login with `organizationType: "claude_max"`. Its
+  renewal day is the local day of its `subscriptionCreatedAt`; its grant is $100 only on
+  `default_claude_max_5x` (another Max tier may be Ultra). Team logins do not count.
+  Otherwise no line, one WARN (`the apiCredits line for this account is off`, `reason`
+  `no-grant` / `no-renewal-day`, `source` `no-max-login` / `several-max-logins` /
+  `max-tier-amount-unknown` / `no-subscription-date`), and the doctor says so. Only three
+  `oauthAccount` fields are read (`organizationType`, `organizationRateLimitTier`,
+  `subscriptionCreatedAt`), never the email, uuids or organization name, and no key.
+- The source: the account's own transcripts (`<configDir>/projects/**/*.jsonl`), each
+  call counted once per `message.id` across every file (one call is several records; a
+  fork copies its parent's), a `<synthetic>` zero record not a call (`isApiCallRecord`),
+  priced with `apiCallCostUsd`. A call counts only when its record is later than its
+  file's birth time, which leaves out what a carried copy of another account's
+  conversation brought (measured on macOS: a `COPYFILE_EXCL` copy is born at the source's
+  last write); a filesystem with no birth time counts it. Read incrementally (byte offset
+  per file, partial lines held back, a truncated or replaced file re-read), at startup and
+  1 s after each `result` on the account, off the turn. No network call, no Keychain.
+- The cycle starts at local midnight on the renewal day. With a Console balance read in
+  the current cycle the line is that balance minus the calls after its time (the Console
+  lags, so a balance read just after some calls can count them twice).
+- Only an API-key login: an init frame with `apiKeySource` `oauth` or `none` turns the
+  line off (remembered across restarts); any other source turns it back on.
+- An unpriced model makes the amount a bound (`≤$95.47`). The figure leads the Console.
+  Not counted: other machines, scripts, the playground, and calls Claude Code writes no
+  transcript for (`/btw`, `leanGenerate`, `titleModel`).
+- Stored in `$XDG_STATE_HOME/opencode-claude-code-plugin/api-credit.json` (`0600`;
+  names, amounts, counts, dates, the login kind). The doctor's `API credit` table: left,
+  cycle, calls (and unpriced), where the grant and renewal day came from, why a line is
+  off. A figure whose cycle ended reads as the whole grant until the next read.
 
 ### When an account runs out of usage
 

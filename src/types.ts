@@ -1049,6 +1049,29 @@ export interface ClaudeCodeProviderSettings {
   loginExpiryWarnDays?: number | false
 
   /**
+   * Show what an API-key account has left of the monthly API credit that
+   * comes with a Max, Ultra or Team plan, under that account in the sidebar's
+   * Accounts section: `api · $95.47 of $100 left · resets 12-26`. Off unless
+   * set; keyed by account (`default` on an install with no `accounts`), each
+   * entry `true` or `{ grantUsd?, renewalDay?, consoleBalanceUsd?,
+   * consoleBalanceAt? }`. Counted from the account's own transcripts and
+   * priced per call at list price, so it leads the Console's billing page. A
+   * missing grant or renewal day is filled in from the operator's one Max
+   * login when that is unambiguous. Display only: never changes a turn. See
+   * docs/configuration/accounts.md.
+   */
+  apiCredits?: Record<
+    string,
+    | boolean
+    | {
+        grantUsd?: number
+        renewalDay?: number
+        consoleBalanceUsd?: number
+        consoleBalanceAt?: string | number
+      }
+  >
+
+  /**
    * Routing for Claude's built-in `WebSearch` tool.
    *
    * - `"claude"` (default): Claude CLI runs WebSearch internally via

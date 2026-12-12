@@ -17,6 +17,7 @@ account-failover.test.ts
 account-usage-stream.test.ts
 agent-file-refresh-stream.test.ts
 always-load-verbatim.test.ts
+api-credit-stream.test.ts
 btw-command.test.ts
 budget.test.ts
 claude-command-probe.test.ts

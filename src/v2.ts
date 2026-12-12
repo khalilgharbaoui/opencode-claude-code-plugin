@@ -9,6 +9,7 @@ import {
   resolveAccounts,
 } from "./accounts.js"
 import { readAccountTier, registerSidebarAccounts } from "./account-tier.js"
+import { configureApiCreditLedger } from "./api-credit-ledger.js"
 import { log, setToastNotifier, type LogSinkEntry } from "./logger.js"
 import {
   activateCliModelCatalog,
@@ -882,6 +883,9 @@ export function createV2Setup(deps: V2SetupDeps): (ctx: V2Context) => Promise<V2
         // Every configured account into the usage store, so the sidebar's
         // `Accounts` section lists them all from its first draw (h #g248).
         registerSidebarAccounts(resolveAccounts(seedSettings.accounts))
+        // `apiCredits` (h #g343), off unless configured. A later pass with the
+        // same settings changes nothing.
+        configureApiCreditLedger(seedSettings)
         planned.clear()
 
         for (const plan of plans) {

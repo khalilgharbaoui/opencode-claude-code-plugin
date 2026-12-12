@@ -23,6 +23,7 @@ import {
   parsePromptBlock,
   parseRateLimitEvent,
   parseRefusalFallback,
+  parseSystemInit,
   reportCompactBoundary,
   reportConversationReset,
   reportRefusalFallback,
@@ -38,6 +39,7 @@ import {
   recordUsageReading,
   resolveLoginExpiryWarnDays,
 } from "./account-usage.js"
+import { noteApiCreditLogin, noteApiCreditResult } from "./api-credit-ledger.js"
 import {
   accountBlockKind,
   formatAccountBlockNote,
@@ -364,6 +366,9 @@ export function createLineHandler(
           })
         }
         reportFastModeState(msg, ctx.fastMode, "init")
+        // How the account logs in, for `apiCredits` (h #g343): only an API
+        // key spends the API credit. A map lookup unless it is configured.
+        noteApiCreditLogin(ctx.usageAccount, parseSystemInit(msg)?.apiKeySource)
         reportSystemInit(msg, {
           ignoreAnthropicApiKey: ctx.config.ignoreAnthropicApiKey,
           configDir: ctx.accountConfigDir,
@@ -1371,6 +1376,10 @@ export function createLineHandler(
         if (loginEnds !== undefined) {
           recordLoginExpiry(ctx.usageAccount, loginEnds, resolveLoginExpiryWarnDays(ctx.config.loginExpiryWarnDays))
         }
+        // What an API-key account has left of its monthly API credit
+        // (`apiCredits`, h #g343): its transcripts are read off the turn, on a
+        // timer, once Claude Code has written this turn's last records.
+        noteApiCreditResult(ctx.usageAccount)
 
         // A rewound thread's fork that never started (its cut was not in the
         // parent's transcript) reports the id it would have had, and nothing

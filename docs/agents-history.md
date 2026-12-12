@@ -15507,3 +15507,78 @@ PR [#216](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/21
 Shipped as v0.81.5 on 2026-12-12 (PR #216), a patch release: CI green on Linux and Windows on the PR head, on
 the merge commit `03e65fd` before the tag and on the release commit `82e2c2b`, the publish confirmed by the
 `Publish package` step's tail and the version document's shasum (`7ed5982e`), with a GitHub Release.
+
+## API credit left on an API-key account (2026-12-12)
+
+h #g343. The maintainer has one API-key account (`api`, config dir `~/.claude-api`, `apiKeySource` `/login managed
+key`) in a Console organization whose balance is the $100 monthly API credit his Max plan includes, and the sidebar
+showed nothing about it. His decisions, verbatim: "API balance first (Recommended)", offered as "A new lane builds only
+the API line (transcripts + cycle, as you chose) from master, in its own small PR"; the source, "Transcripts + cycle
+(Recommended)", offered as "exact per call, live, opt-in. Sidebar: 'api · $95.47 of $100 left · resets 12-26'. Grant
+and renewal day are settings, prefilled from your Max plan where it's unambiguous." His scope rule: "this should not
+effect other users of the plugin because its open source so we need to be carefull here", and "make it something
+good and generic so it work on for all who use this plugin not just only me". So `apiCredits` is off unless the
+operator names an account, display only, and never changes a turn. The rest of the funds plan is h #g342's lane.
+
+**No endpoint knows the balance.** Measured read-only on 2026-12-12 before the lane: the docs index and the Admin API
+reference have no balance route, no response header carries one, Claude Code's own
+`/api/oauth/organizations/:org/prepaid/credits` answers only for a claude.ai token's own organization, and an
+API-key login keeps no OAuth token. So the figure is counted, with no network call and no Keychain read.
+
+**The source.** Every `isApiCallRecord` record under `<configDir>/projects/**/*.jsonl`, counted once per
+`message.id` across every file (one call is one record per content block, each repeating its final usage, h #g174;
+a fork copies its parent's records, ids included), priced with `apiCallCostUsd` (the list price the CLI's
+`cost-state` agrees with to the digit, h #g208). On `~/.claude-api` since 2026-11-26: 3 transcripts, 24 calls, none
+unpriced, $4.5321, which is what the throwaway probe computed the same day.
+
+**The carry hazard, measured.** A copy carried in from another account (h #g218) holds that account's calls. Rule:
+a call counts only when its record is LATER than its file's birth time. On this Mac, `copyFile(src, dst,
+COPYFILE_EXCL)` (what `carryTranscriptToAccount` calls) gave the copy a birth time equal to the source's last
+modification (a probe: source born 20:03:51.100, last written 52.601, copied at 54.103; the copy's birth read 52.601),
+so every record the copy brought is at or before it. Linux (statx) and Windows give a new file the copy's own time,
+later still. Over every transcript of the maintainer's three config dirs (678 files, 36,628 calls, read-only), no
+call was at or before its own file's birth, so the rule drops nothing native; none of them held a carried copy or a
+fork either, so on this machine the rule changes nothing today. A filesystem with no birth time (Node reports 0, or
+exactly the change time when libuv has no statx) counts everything, which the docs say. Same-account forks rely on
+the id dedupe as well, since nothing measured says Claude Code keeps a copied record's time.
+
+**Prefill.** Only where a setting is missing and only when unambiguous: exactly one configured account whose
+`.claude.json` says `organizationType: "claude_max"`. Its renewal day is the local day of `subscriptionCreatedAt`;
+its grant is $100 only on `default_claude_max_5x`. Anthropic's page now names Max $100 and Ultra $200 (the CLI's own
+strings say "Max or Ultra"), and no organization type or tier in 2.1.346 names Ultra, so a Max login on another tier
+may be Ultra and its grant is left to the operator. Team logins do not count (Team credits are claimed by an owner,
+per seat). On this machine: `default` is `claude_max` / `default_claude_max_5x`, subscription 2026-04-26T18:03Z
+(the 26th, local), `appical` is `claude_team`, `api` has no organization type, so `"api": {}` resolves to $100 and the
+26th. Only those three `oauthAccount` fields are read.
+
+**The cycle and the Console.** From local midnight on the renewal day; a day past a month's end is its last day. The
+Console's billing page lags: a $0.0025 turn at 01:17 moved it from $100.00 to $99.99 although $2.40 had been spent
+23:18 to 00:04, and it later showed $98.04 after $4.53 had been spent. So the plugin's figure leads it, and a
+`consoleBalanceUsd` read at `consoleBalanceAt` inside the cycle is counted down by the calls after it, with the
+documented risk of counting the lag's calls twice.
+
+**Built.** `src/api-credit.ts` (the store `api-credit.json`, the cycle, `figureFromCalls`, `currentFigure`, the TUI's
+changed-only reader; imports nothing that logs), `src/api-credit-ledger.ts` (settings, prefill, the incremental read:
+an offset per file, partial lines and UTF-8 sequences held back, a shrunk or replaced file read again from 0, async a
+megabyte at a time; at startup beside `registerSidebarAccounts` on both majors, and 1 s after each `result` on the
+account; `noteApiCreditLogin` on every init: `oauth` or `none` deletes the figure and keeps it off across restarts),
+`src/api-credit-sidebar.ts` (the line, in place of `no reading yet`, else under the account's lines; it gives up
+`resets`, then `of $100`, then the date, before it cuts; on a 36-cell row `api · $95.47 of $100 left · 12-26`), and
+the doctor's `API credit` table. Two WARNs, both regenerated into `src/log-messages.ts`, data keys already allowlisted.
+A first test run found one real bug: a figure the subscription guard had deleted was never written back when the key
+returned, because the "unchanged" check compared against this process's last write; `noteApiCreditLogin` now forgets
+it.
+
+**Live.** The ledger against the real `~/.claude-api` (scratch state dir): $95.47 of $100, 2026-11-26 to 2026-12-26,
+24 calls, both settings prefilled from `default`. A scratch opencode 2.5.1 TUI (`oc2-tui-probe.sh`, scratch XDG dirs,
+this worktree's `dist`, `apiCredits: { api: {} }`): the server half wrote the figure at startup, and after one Haiku
+5.5 turn on `default` the Accounts section read `api · $95.47 of $100 left · 12-26` (amount 158,231,122, date
+118,153,254, separators 128,128,128), above `appical · Team · no reading yet` and `default · 5h 72% left`.
+
+**Not counted, documented.** Calls Claude Code writes no transcript for or whose transcript the plugin deletes (a
+`/btw` side question, `leanGenerate`, `titleModel`, the compaction fork and the interactive aside fork), and anything
+off this machine. In the backlog.
+
+Tests: `test/api-credit.test.ts` (13), `test/api-credit-ledger.test.ts` (15), `test/api-credit-sidebar.test.ts` (8),
+`test/api-credit-stream.test.ts` (2, POSIX only, on the Windows skip list) and one in `test/doctor.test.ts`. Gate:
+typecheck, the full suite (2,582 passing), the build; `dist/tui.js` holds no logger string.

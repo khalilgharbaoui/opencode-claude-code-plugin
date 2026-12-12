@@ -111,6 +111,55 @@ in 9 days, and the login can end up to 3 days sooner. Log in again with
 
 **Limits.** Only a stored claude.ai login has a date: an API key, a token from the environment (`claude setup-token`) and other providers report none, and neither does a Claude Code before 2.1.318, so for those nothing changes. Claude Code does not ask the server, so a login revoked early still shows its date. The [interactive transport](../guides/interactive-transport.md) has no answer frame to read it from. The date is stored beside the usage readings in `account-usage.json`; it is a date, never a token.
 
+### API credit left on an API-key account
+
+Max, Ultra and Team plans include monthly Claude API credits (Max $100, Ultra $200, Team $20 or $100 per seat pooled up to $500), claimed into one Claude Console organization. They arrive each billing cycle shortly after the plan payment, are spent before any credits you bought, and expire at the cycle's end ([Anthropic's page](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)). If one of your accounts logs in with an API key from that organization, the plugin can show what is left of that credit under the account in the sidebar:
+
+```text
+api · $95.47 of $100 left · resets 12-26
+```
+
+It is off unless you turn it on, per account:
+
+```json
+{
+  "provider": {
+    "claude-code": {
+      "options": {
+        "accounts": ["work", "api"],
+        "apiCredits": {
+          "api": { "grantUsd": 100, "renewalDay": 26 }
+        }
+      }
+    }
+  }
+}
+```
+
+- `grantUsd` is the monthly credit in dollars, and `renewalDay` the day of the month your plan renews (1 to 31; a day past a month's end is that month's last day). Both are taken from your plan when that is unambiguous: if exactly one of your configured accounts is a claude.ai login on a Max plan, its renewal day is the day its subscription started, and its grant is $100 when it is on the Max 5x tier. A Max login on another tier may be Ultra, so set `grantUsd` there; Team logins are not used (Team credits are claimed by the team's owner, per seat). With everything taken from your plan, `"api": {}` (or `"api": true`) is enough.
+- The account must log in with an API key. Once Claude Code reports a claude.ai login (or no credential) on it, the line goes and the doctor says why.
+- On an install with no `accounts`, the one account is called `default`.
+
+**How it is counted.** Every API call Claude Code makes is written into the account's own session transcripts (`~/.claude-api/projects/` for an account called `api`). The plugin reads them, counts each call once, prices it at the list price of the model that served it (the same price Claude Code's own cost figure uses), and takes this cycle's total off the grant. It reads once at startup and again a second after each turn on the account, only the part of each file it has not read yet. A cycle starts at local midnight on the renewal day; Anthropic grants the credit shortly after the plan payment that day, so calls made on the renewal day before it arrives count against the new cycle.
+
+**It leads the Console.** The Console's billing page lags behind the calls: on 12 Dec 2026 a turn costing $0.0025 moved it from $100.00 to $99.99 although $2.40 of calls had been made in the two hours before, and it later showed $98.04 when $4.53 had been spent. So the plugin's figure is usually lower than the Console's. To start the count from a balance you read off the billing page, add it with the time you read it:
+
+```json
+"api": { "consoleBalanceUsd": 98.04, "consoleBalanceAt": "2026-12-12T10:00:00+01:00" }
+```
+
+The line then shows that balance minus the calls made after that time, until the cycle ends. Because of the lag, a balance read a few minutes after some calls may not include them yet, and those calls are then counted twice.
+
+**Limits.**
+
+- Only calls this machine's transcripts hold are counted: use of the same API key from another machine, a script or the Console's playground is not. Calls Claude Code writes no transcript for (a `/btw` side question, a lean title or generate call) are not counted either.
+- A model the plugin cannot price makes the amount a bound: `≤$95.47 of $100 left`, and the doctor names how many calls were unpriced.
+- Copies of another account's conversations carried into this account (when you switch accounts, see [Switching account by hand](#switching-account-by-hand)) are not counted, by the time each copy arrived. A filesystem that records no file creation time cannot tell, and counts them.
+- Give the API key its own account: everything in the account's transcripts is counted as API spend.
+- Which balance Anthropic draws a call from is Anthropic's decision. Its page lists the Agent SDK as covered and Claude Code itself as not; in the case measured above, the Console balance moved with the plugin's calls.
+
+**Where you see it.** The sidebar line replaces the account's `no reading yet`. The amount is in the success colour, the warning colour from 75% spent, and the error colour once nothing is left (`$3.20 over $100`). [`/claude-code-doctor`](../guides/doctor.md) lists the figure, the cycle, the calls counted, where the grant and renewal day came from, and why a line is not shown. The figure lives in `$XDG_STATE_HOME/opencode-claude-code-plugin/api-credit.json` (`0600`): account names, amounts, counts and dates.
+
 ### When an account runs out of usage
 
 By default the turn ends with one line in the conversation and nothing else:

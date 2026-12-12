@@ -1150,3 +1150,59 @@ test("the doctor lists the model limits the operator set, and nothing when there
   // Model ids and numbers only, so a bundle keeps the table whole.
   assert.match(formatDoctorReport(withholdFreeText({ ...report, userModelLimits })), /\| 123456 \|/)
 })
+
+// ---------------------------------------------------------------------------
+// API credit (h #g343)
+// ---------------------------------------------------------------------------
+
+test("the API credit section shows each configured account's figure, or why its line is off", () => {
+  const local = (year: number, month: number, day: number) => new Date(year, month - 1, day).getTime()
+  const now = local(2026, 12, 12) + 21 * 60 * 60 * 1000
+  const apiCredits = {
+    configured: true,
+    accounts: [
+      {
+        account: "api",
+        plan: {
+          account: "api",
+          configDir: "/config/api",
+          grantUsd: 100,
+          renewalDay: 26,
+          prefilled: ["grantUsd", "renewalDay"] as Array<"grantUsd" | "renewalDay">,
+          prefillFrom: "default",
+        },
+        login: "api-key" as const,
+        figure: {
+          grantUsd: 100,
+          leftUsd: 95.4679,
+          spentUsd: 4.5321,
+          calls: 24,
+          unpriced: 1,
+          renewalDay: 26,
+          cycleStart: local(2026, 11, 26),
+          resetsAt: local(2027, 12, 26),
+          computedAt: now,
+        },
+        transcripts: 3,
+      },
+      {
+        account: "work-api",
+        plan: { account: "work-api", configDir: "/config/work-api", renewalDay: 3, prefilled: [], prefillReason: "several-max-logins", refused: "no-grant" as const },
+        refused: "no-grant" as const,
+        transcripts: 0,
+      },
+    ],
+    problems: [{ account: "api", field: "grantUsd", reason: "not-a-positive-amount" }],
+  }
+  const text = formatDoctorReport({ ...report, apiCredits })
+  assert.match(text, /\*\*API credit\*\*/)
+  assert.match(text, /\| api \| ≤\$95\.47 of \$100 \| 2026-11-26 to 2027-12-26 \| 24, 1 unpriced \| grant \$100 \(from default's Max login\); renews on day 26 \(from default's Max login\) \| shown, 3 transcripts read, login: api-key \|/)
+  assert.match(text, /\| work-api \| - \| - \| - \| no grant; renews on day 3 \| not shown: no grant: set `grantUsd` \(more than one configured login is on a Max plan/)
+  assert.match(text, /Ignored `apiCredits` setting: account `api`, `grantUsd` \(not-a-positive-amount\)/)
+  assert.match(text, /leads the Console's billing page/)
+  // Nothing configured, or a report built without the field: no section.
+  assert.doesNotMatch(formatDoctorReport(report), /API credit/)
+  assert.doesNotMatch(formatDoctorReport({ ...report, apiCredits: { configured: false, accounts: [], problems: [] } }), /API credit/)
+  // Amounts, dates and names only, so a bundle keeps the row.
+  assert.match(formatDoctorReport(withholdFreeText({ ...report, apiCredits })), /\| api \| ≤\$95\.47 of \$100 \|/)
+})
