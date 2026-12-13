@@ -376,7 +376,9 @@ Nothing in progress.
   login, 401, 403, another HTTP error or another shape deletes it. Reads are machine-wide through
   `account-funds.json` (`reads`), so N windows cost one read per account per interval; an API-key account is never
   read once a turn shows the key. An old reading is drawn muted `as of HH:MM`; the doctor shows last read, last
-  refusal and next read; a refusal is one INFO line per change of reason. The lane's entry, kept from In progress:
+  refusal and next read; a refusal is one INFO line per change of reason. The watch moved to a `.v2` key and every
+  pass stops a v0.83.0 watch left on `.v1`, so a window that loads the build without a restart (h #g268) stops
+  the old per-process reads. The lane's entry, kept from In progress:
   2026-12-13: `showExtraUsage` deletes a reading on any refused read, and after the maintainer's restart every read
   of `api/oauth/usage` answered HTTP 429 (three opencode servers, each running its own watch), so the `appical`
   line vanished (a lane, `fix/extra-usage-429`, h #g344): keep the reading on 429/5xx/timeout with a backoff,

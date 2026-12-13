@@ -530,17 +530,63 @@ export function startExtraUsageWatch(options: {
   return () => clearInterval(timer)
 }
 
-const WATCH_KEY = Symbol.for("opencode-claude-code-plugin.extra-usage-watch.v1")
+/**
+ * Where this process's watch lives: one entry on `globalThis` under a
+ * versioned `Symbol.for` key, shared by every copy of the plugin a process
+ * loads. opencode 2 re-imports a rebuild into every running opencode and the
+ * new copy takes over at the first quiet turn (h #g268, h #g269), so the
+ * entry is a contract between builds, as `src/plugin-copies.ts`'s is: its
+ * shape (`WatchEntry`) may only grow, and a change an older build's code
+ * could not run under takes a new key, with the old key added to
+ * `RETIRED_WATCH_KEYS` so the new build stops what an old one left running.
+ */
+const WATCH_KEY = Symbol.for("opencode-claude-code-plugin.extra-usage-watch.v2")
 
+/**
+ * Keys an older build kept its watch under. `.v1` is v0.83.0's (h #g342): it
+ * read per process and deleted the reading on a 429, and its key string is the
+ * same `"<interval>|<accounts>"` this build writes, so without retiring it a
+ * window that loads this build without a restart kept the old watch (h #g344).
+ * Every `.v1` entry has `stop()`.
+ */
+const RETIRED_WATCH_KEYS = [Symbol.for("opencode-claude-code-plugin.extra-usage-watch.v1")]
+
+/**
+ * The watch entry. A contract between builds: fields may be added, never
+ * removed, renamed or given another meaning (h #g344).
+ */
 interface WatchEntry {
+  /** `"<interval ms>|<sorted accounts>"`: the settings the watch runs with. */
   key: string
+  /** Stops the watch's timer. Never throws in this build; an older one's is called inside a try. */
   stop: () => void
-  /** Added in h #g344; a watch an older copy of the plugin started has none. */
+  /** The interval in ms (h #g344). */
   intervalMs?: number
 }
 
 function watchRegistry(): Record<symbol, WatchEntry | undefined> {
   return globalThis as unknown as Record<symbol, WatchEntry | undefined>
+}
+
+/**
+ * Stop and clear every watch an older build left under a retired key. A
+ * throwing `stop()` is swallowed, because what matters is that this build's
+ * watch starts; the entry is cleared either way. Cheap when there is none:
+ * one property read per retired key.
+ */
+function retireOlderWatches(): void {
+  const registry = watchRegistry()
+  for (const key of RETIRED_WATCH_KEYS) {
+    const entry = registry[key]
+    if (!entry) continue
+    try {
+      entry.stop()
+    } catch (error) {
+      log.debug("could not stop an older build's extra usage watch", { error: String(error) })
+    }
+    registry[key] = undefined
+    log.info("stopped an older build's extra usage watch")
+  }
 }
 
 /** The running watch's interval, or null when `showExtraUsage` is off in this process. */
@@ -561,13 +607,16 @@ function stopWatch(): void {
  * majors call this on every configuration pass (opencode 2 on every provider
  * reload) and every copy of the plugin a rebuild loads calls it too
  * (h #g268), so the running watch is kept on a process-wide key and replaced
- * only when the accounts or the interval changed. `intervalMs` null stops it
- * and forgets every reading, because nothing would refresh them (h #g344).
+ * only when the accounts or the interval changed. A watch an older build left
+ * under a retired key is stopped first, on every pass, so a rebuild loaded
+ * without a restart never runs beside it. `intervalMs` null stops it and
+ * forgets every reading, because nothing would refresh them (h #g344).
  */
 export function ensureExtraUsageWatch(
   accounts: readonly string[] | null | undefined,
   intervalMs: number | null,
 ): void {
+  retireOlderWatches()
   const registry = watchRegistry()
   const list = (accounts && accounts.length > 0 ? accounts : [DEFAULT_ACCOUNT])
     .map((account) => normalizeAccountName(account) || DEFAULT_ACCOUNT)

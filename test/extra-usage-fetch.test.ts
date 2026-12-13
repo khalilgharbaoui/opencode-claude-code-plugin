@@ -268,3 +268,81 @@ test("the watch is started once per process and replaced only when its accounts 
     _setExtraUsageDepsForTests(null)
   }
 })
+
+// ---------------------------------------------------------------------------
+// A rebuild loaded without a restart (h #g268, h #g269, h #g344)
+// ---------------------------------------------------------------------------
+
+/** The keys as an opencode process holds them: literal, so a renamed key fails here. */
+const V1 = Symbol.for("opencode-claude-code-plugin.extra-usage-watch.v1")
+const V2 = Symbol.for("opencode-claude-code-plugin.extra-usage-watch.v2")
+type Registry = Record<symbol, { key: string; stop: () => void; intervalMs?: number } | undefined>
+const registry = globalThis as unknown as Registry
+
+test("v0.83.0's watch, left on the v1 key by an older copy of the plugin, is stopped and replaced", async () => {
+  const { deps, requests } = fakeDeps()
+  _setExtraUsageDepsForTests(deps)
+  let stopped = 0
+  // v0.83.0's entry, with the very key string this build writes for the same settings.
+  registry[V1] = { key: `${15 * 60_000}|appical,default`, stop: () => (stopped += 1) }
+  try {
+    ensureExtraUsageWatch(["appical", "default"], 15 * 60_000)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.equal(stopped, 1, "the old watch's timer is stopped")
+    assert.equal(registry[V1], undefined, "and its entry cleared")
+    const running = registry[V2]
+    assert.ok(running, "this build's watch runs on the v2 key")
+    assert.equal(running.key, `${15 * 60_000}|appical,default`)
+    assert.equal(running.intervalMs, 15 * 60_000)
+    assert.equal(requests.length, 2, "and read both accounts")
+
+    // A second pass with the same settings keeps it: same entry, no restart.
+    ensureExtraUsageWatch(["default", "appical"], 15 * 60_000)
+    assert.equal(registry[V2], running)
+    assert.equal(stopped, 1)
+  } finally {
+    ensureExtraUsageWatch(null, null)
+    registry[V1] = undefined
+    _setExtraUsageDepsForTests(null)
+  }
+})
+
+test("an old watch whose stop throws is cleared, and this build's watch still starts", async () => {
+  const { deps, requests } = fakeDeps()
+  _setExtraUsageDepsForTests(deps)
+  registry[V1] = {
+    key: `${15 * 60_000}|default`,
+    stop: () => {
+      throw new Error("an older build broke")
+    },
+  }
+  try {
+    assert.doesNotThrow(() => ensureExtraUsageWatch(null, 15 * 60_000))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.equal(registry[V1], undefined)
+    assert.ok(registry[V2])
+    assert.equal(requests.length, 1)
+  } finally {
+    ensureExtraUsageWatch(null, null)
+    registry[V1] = undefined
+    _setExtraUsageDepsForTests(null)
+  }
+})
+
+test("an old watch put back on the v1 key after this build started is stopped at the next pass", () => {
+  _setExtraUsageDepsForTests(fakeDeps().deps)
+  try {
+    ensureExtraUsageWatch(null, 15 * 60_000)
+    const running = registry[V2]
+    let stopped = 0
+    registry[V1] = { key: `${15 * 60_000}|default`, stop: () => (stopped += 1) }
+    ensureExtraUsageWatch(null, 15 * 60_000)
+    assert.equal(stopped, 1)
+    assert.equal(registry[V1], undefined)
+    assert.equal(registry[V2], running, "this build's watch is untouched")
+  } finally {
+    ensureExtraUsageWatch(null, null)
+    registry[V1] = undefined
+    _setExtraUsageDepsForTests(null)
+  }
+})

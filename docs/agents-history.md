@@ -15744,14 +15744,27 @@ so N processes log it once; the same reason again is DEBUG. `retryInMs` and `log
 lists each account's last read, last refusal (with the count in a row) and next read (`in 24m (backoff)`, `next
 pass`, `never (API-key login)`, `off` when the watch does not run in that process).
 
-**Left alone.** A watch an older copy of the plugin started in the same process (a rebuild, h #g268) keeps running
-with the old logic until a restart, because the registry entry only grew (`intervalMs`) and the key is unchanged.
+**A rebuild loaded without a restart.** opencode 2 re-imports a rebuild into every running opencode and the new
+copy takes over at the first quiet turn (h #g268, h #g269), but the watch is one process-wide entry and
+`ensureExtraUsageWatch` returns early when the running entry's key string matches. v0.83.0 kept its watch under
+`Symbol.for("opencode-claude-code-plugin.extra-usage-watch.v1")` with the same `"<interval>|<accounts>"` string, so
+a window that loaded this build without a restart kept v0.83.0's watch: per-process reads that delete a reading on
+a 429. Three opencode windows run on this Mac, two since before v0.83.0, and the maintainer should not have to quit
+windows that may hold running sessions. So the watch moved to `...extra-usage-watch.v2`, and every pass of
+`ensureExtraUsageWatch` first stops every entry under a key in `RETIRED_WATCH_KEYS` (`.v1`; every v0.83.0 entry has
+`stop()`, called inside a try, so a throwing one cannot keep this build's watch from starting) and clears it, before
+the early return, so an old watch put back on `.v1` later is stopped at the next pass too. The entry is a contract
+between builds, as `src/plugin-copies.ts`'s is: it may only grow, and a change an older build could not run under
+takes a new key, with the old key added to `RETIRED_WATCH_KEYS`. In-flight reads the old watch had started finish
+with its old logic; nothing new starts. Three tests in `test/extra-usage-fetch.test.ts` (a v1 entry with the same
+key string stopped and replaced, a second pass keeping the v2 entry, a throwing `stop()`, and a v1 entry put back
+after the v2 watch started), all three failing against the previous commit's source.
 
 **The one live check**, at the end, as the brief allowed: `fetchExtraUsage(spawnConfigDirEnv("appical"))` at
 2026-12-12T23:51:04Z answered `{kind: "refused", reason: "http-429", retryAfterMs: 0}`: the login was still
 rate-limited about 25 minutes after the burst, and the header is the reason for the longer-wins rule above.
 
 Tests: `test/extra-usage-backoff.test.ts` (17, new), five more in `test/account-funds.test.ts`, one in
-`test/account-sidebar.test.ts`, one in `test/doctor.test.ts`; `test/extra-usage-fetch.test.ts`'s watch test now
-expects a restarted watch to read only what no process read this interval. Gate: typecheck, the full suite, the
+`test/account-sidebar.test.ts`, one in `test/doctor.test.ts`, three in `test/extra-usage-fetch.test.ts` for the
+retired key; that file's watch test now expects a restarted watch to read only what no process read this interval. Gate: typecheck, the full suite, the
 build; `dist/tui.js` holds no logger string.
