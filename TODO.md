@@ -368,7 +368,7 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 Nothing in progress.
 
 ## Done
-- 2026-12-13: **done** (lane `fix/extra-usage-429`, h #g344, in review): extra usage reads no longer trip the
+- 2026-12-13: **done** (v0.83.1, PR [#221](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/221), h #g344): extra usage reads no longer trip the
   endpoint's rate limit. After a restart of three opencode windows, `api/oauth/usage` answered `429` for both
   claude.ai logins and v0.83.0 deleted both readings. A refusal that says nothing about the account (408, 429, 5xx,
   a timeout, a network error, an expired login) now keeps the reading and backs off (the interval doubling to an

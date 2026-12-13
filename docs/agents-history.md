@@ -15768,3 +15768,7 @@ Tests: `test/extra-usage-backoff.test.ts` (17, new), five more in `test/account-
 `test/account-sidebar.test.ts`, one in `test/doctor.test.ts`, three in `test/extra-usage-fetch.test.ts` for the
 retired key; that file's watch test now expects a restarted watch to read only what no process read this interval. Gate: typecheck, the full suite, the
 build; `dist/tui.js` holds no logger string.
+
+Shipped as v0.83.1 on 2026-12-13 (PR #221), a patch release: CI green on Linux and Windows on the PR head `c6c2ab4`,
+on the merge commit `feb8d3f` before the tag and on the release commit `351c7df`, the publish confirmed by the
+`Publish package` step's tail and the version document's shasum (`4778d19b`), with a GitHub Release.
