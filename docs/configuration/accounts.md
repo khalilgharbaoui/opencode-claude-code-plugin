@@ -177,7 +177,16 @@ default · 5h 64% left · resets 21:10
           extra usage off
 ```
 
-The figures are read from the endpoint Claude Code's own `/usage` panel reads, in the account's own currency, exactly; `in use` means Claude Code is paying from it right now, and `limit reached` (in the error colour) that the month's budget is spent. The endpoint names no date the monthly budget renews, so none is shown. Each read uses the account's own claude.ai login, from the macOS Keychain (else `.credentials.json` in its config dir): the token is used for that one request and dropped, never logged or stored, and an expired token is **not** refreshed, because refreshing would rotate the login under Claude Code; the reading waits for Claude Code's next turn on the account to renew it. Any failure shows nothing rather than an old figure, and a reading older than an hour leaves the sidebar. An API-key login has no extra usage and gets no line; what it has left of its API credit is [its own line](#api-credit-left-on-an-api-key-account), and both show at once when you have both kinds of account. [`/claude-code-doctor`](../guides/doctor.md) lists every reading.
+The figures are read from the endpoint Claude Code's own `/usage` panel reads, in the account's own currency, exactly; `in use` means Claude Code is paying from it right now, and `limit reached` (in the error colour) that the month's budget is spent. The endpoint names no date the monthly budget renews, so none is shown. Each read uses the account's own claude.ai login, from the macOS Keychain (else `.credentials.json` in its config dir): the token is used for that one request and dropped, never logged or stored, and an expired token is **not** refreshed, because refreshing would rotate the login under Claude Code; the reading waits for Claude Code's next turn on the account to renew it. An API-key login has no extra usage and gets no line, and once a turn on that account shows the key it is not read at all; what it has left of its API credit is [its own line](#api-credit-left-on-an-api-key-account), and both show at once when you have both kinds of account.
+
+**When the endpoint refuses.** The endpoint rate-limits, so reads are shared by every opencode window on the machine: each account is read at most once per interval, and once a minute after a paid turn, whichever window gets there first, and a refusal is recorded for all of them. A refusal that says nothing about the account (too many requests, a server error, a timeout, an expired login) keeps the last figure and waits before the next read: one interval, doubling with each refusal in a row up to an hour, or longer when the answer's `retry-after` asks for longer (up to six hours). A figure no read has replaced for two intervals is drawn muted with the time it was read:
+
+```text
+appical · 5h extra usage · 18:00
+          extra €147.29 · as of 00:26
+```
+
+A figure older than 12 hours leaves the sidebar. A refusal that does say something about the account (no claude.ai login, a 401 or 403) removes the line; no login is checked again after six hours, or sooner once a turn on the account shows one. Turning `showExtraUsage` off removes every line at the next start. [`/claude-code-doctor`](../guides/doctor.md) lists every reading, when each account was last read, the last refusal and when the next read may happen.
 
 ### Asking before extra usage
 

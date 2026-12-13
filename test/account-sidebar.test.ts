@@ -663,6 +663,43 @@ test("extra usage switched off, at its limit, and for an account nothing lists",
   assert.equal(roleOf(full[1], "limit reached"), "error")
 })
 
+test("a reading kept through a backoff is muted with the time it was read, giving up the limit before the time (h #g344)", () => {
+  const lines = (reading_: ExtraUsageReading, width: number = SIDEBAR_ROW_WIDTH) =>
+    accountUsageLines(
+      usage({ appical: { five_hour: reading({ utilization: 1.01, status: EXTRA_USAGE_STATUS }) } }),
+      NOW,
+      width,
+      new Map(),
+      new Map(),
+      undefined,
+      new Map(),
+      new Map([["appical", reading_]]),
+    )
+  const readAt = NOW - 50 * 60_000
+  const old = extraReading({ observedAt: readAt, freshUntil: NOW - 20 * 60_000 })
+  const clock = formatResetClock(readAt, NOW, false)
+
+  const narrow = lines(old)[1]
+  assert.equal(lineText(narrow).trim(), `extra €147.29 · as of ${clock}`)
+  assert.ok(lineText(narrow).length <= SIDEBAR_ROW_WIDTH, lineText(narrow))
+  assert.ok(narrow.segments.every((segment) => segment.role === "muted"), "every piece muted, nothing reads as current")
+  assert.equal(narrow.state, "ok", "no `in use` or warning on an old figure")
+
+  assert.equal(lineText(lines(old, 60)[1]).trim(), `extra €147.29 of €300 · as of ${clock}`, "the limit when it fits")
+  const off = lines(extraReading({ enabled: false, observedAt: readAt, freshUntil: NOW - 1 }))[1]
+  assert.equal(lineText(off).trim(), `extra usage off · as of ${clock}`)
+
+  // Still current: unchanged.
+  const current = lines(extraReading({ observedAt: readAt, freshUntil: NOW + 1 }))[1]
+  assert.equal(lineText(current).trim(), "extra €147.29 of €300 · in use")
+  // Read on another day: the date too.
+  const yesterday = NOW - 20 * 60 * 60_000
+  assert.match(
+    lineText(lines(extraReading({ observedAt: yesterday, freshUntil: yesterday + 1 }))[1]),
+    /as of \d\d-\d\d \d\d:\d\d$|as of \d\d:\d\d$/,
+  )
+})
+
 test("the extra-usage line sits above the login line, and gives up indentation before its amounts", () => {
   const lines = accountUsageLines(
     usage({ "a-very-long-account-name": { five_hour: reading({ status: EXTRA_USAGE_STATUS, utilization: 1.01 }) } }),

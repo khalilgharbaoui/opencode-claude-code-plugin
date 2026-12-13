@@ -4,7 +4,8 @@
  * the operator chose to keep on extra usage until a window resets. The same
  * discipline as the other stores: merge-on-write, `0600` in `0700`, bounded,
  * an unreadable file is an empty store, nothing but names, numbers, a currency
- * code and times.
+ * code, reason tokens and times. Since h #g344 it also holds when each account
+ * was last read by any process and when it may be read next.
  *
  * Usage: npx tsx --test test/account-funds.test.ts
  */
@@ -17,13 +18,20 @@ import { after, beforeEach, test } from "node:test"
 
 import {
   CONSENT_RESET_SLACK_MS,
+  EXTRA_USAGE_DEFAULT_FRESH_MS,
+  EXTRA_USAGE_READ_STATE_MAX_AGE_MS,
   EXTRA_USAGE_READING_MAX_AGE_MS,
   MAX_FUNDS_ACCOUNTS,
   _setAccountFundsStorePathForTests,
   createAccountFundsReader,
   extraUsageReadingFor,
+  claimExtraUsageRead,
+  forgetExtraUsageReads,
   hasExtraUsageConsent,
+  isExtraUsageReadingStale,
   recordExtraUsageConsent,
+  recordExtraUsageLogin,
+  recordExtraUsageOutcome,
   recordExtraUsageReading,
   snapshotFunds,
 } from "../src/account-funds.js"
@@ -57,7 +65,7 @@ test("a reading round-trips, in a 0600 file in a 0700 directory", () => {
   assert.deepEqual(Object.keys(raw).sort(), ["consents", "extra", "version"])
 })
 
-test("a reading older than an hour is gone, and null deletes one", () => {
+test("a reading older than twelve hours is gone, and null deletes one", () => {
   recordExtraUsageReading("appical", MEASURED, NOW)
   assert.ok(extraUsageReadingFor("appical", NOW + EXTRA_USAGE_READING_MAX_AGE_MS - 1))
   assert.equal(extraUsageReadingFor("appical", NOW + EXTRA_USAGE_READING_MAX_AGE_MS + 1), undefined)
@@ -124,4 +132,91 @@ test("the TUI's reader re-parses only when the file changed, and drops an old re
   assert.equal(reader.read(), first, "unchanged: the same store")
   clock = NOW + EXTRA_USAGE_READING_MAX_AGE_MS + 61_000
   assert.equal(reader.read().extra.size, 0)
+})
+
+// ---------------------------------------------------------------------------
+// Reads shared by every process (h #g344)
+// ---------------------------------------------------------------------------
+
+test("a reading is current until its freshUntil, then stale, and kept for twelve hours", () => {
+  recordExtraUsageReading("appical", { ...MEASURED, freshUntil: NOW + HOUR / 2 }, NOW)
+  const reading = extraUsageReadingFor("appical", NOW)!
+  assert.equal(reading.freshUntil, NOW + HOUR / 2)
+  assert.equal(isExtraUsageReadingStale(reading, NOW + HOUR / 2), false)
+  assert.equal(isExtraUsageReadingStale(reading, NOW + HOUR / 2 + 1), true)
+  assert.ok(extraUsageReadingFor("appical", NOW + 11 * HOUR), "kept through a long backoff")
+  assert.equal(EXTRA_USAGE_READING_MAX_AGE_MS, 12 * HOUR)
+  // A reading from before the field counts as current for two default intervals.
+  recordExtraUsageReading("default", MEASURED, NOW)
+  const old = extraUsageReadingFor("default", NOW)!
+  assert.equal(old.freshUntil, undefined)
+  assert.equal(isExtraUsageReadingStale(old, NOW + EXTRA_USAGE_DEFAULT_FRESH_MS), false)
+  assert.equal(isExtraUsageReadingStale(old, NOW + EXTRA_USAGE_DEFAULT_FRESH_MS + 1), true)
+  // A freshUntil before the reading itself is dropped, not believed.
+  recordExtraUsageReading("default", { ...MEASURED, freshUntil: NOW - 1 }, NOW)
+  assert.equal(extraUsageReadingFor("default", NOW)?.freshUntil, undefined)
+})
+
+test("an attempt is recorded for every process, and a backoff, an API-key login and a recent attempt refuse the next", () => {
+  assert.deepEqual(claimExtraUsageRead("appical", 60_000, NOW), { claimed: true })
+  assert.deepEqual(snapshotFunds(NOW).reads.get("appical"), { attemptedAt: NOW })
+  assert.deepEqual(claimExtraUsageRead("appical", 60_000, NOW + 30_000), { claimed: false, why: "recent" })
+  assert.deepEqual(claimExtraUsageRead("appical", 60_000, NOW + 60_000), { claimed: true })
+
+  recordExtraUsageOutcome("appical", { next: (previous) => ({ ...previous, notBefore: NOW + HOUR }) }, NOW + 60_000)
+  assert.deepEqual(claimExtraUsageRead("appical", 0, NOW + HOUR - 1), { claimed: false, why: "backoff" })
+  assert.deepEqual(claimExtraUsageRead("appical", 0, NOW + HOUR), { claimed: true })
+
+  assert.equal(recordExtraUsageLogin("api", true, NOW), true)
+  assert.equal(recordExtraUsageLogin("api", true, NOW + 1), false, "already marked")
+  assert.deepEqual(claimExtraUsageRead("api", 0, NOW + 100 * HOUR), { claimed: false, why: "api-key" })
+  assert.equal(recordExtraUsageLogin("api", false, NOW), true)
+  assert.deepEqual(claimExtraUsageRead("api", 0, NOW + 100 * HOUR), { claimed: true })
+  assert.deepEqual(claimExtraUsageRead("../evil", 0, NOW), { claimed: false, why: "recent" })
+})
+
+test("an outcome writes the reading and the read state in one go, and hands back the state before it", () => {
+  const first = recordExtraUsageOutcome(
+    "appical",
+    { reading: MEASURED, next: () => ({ attemptedAt: NOW, refusal: "http-429", refusedAt: NOW, failures: 1 }) },
+    NOW,
+  )
+  assert.equal(first, undefined)
+  const second = recordExtraUsageOutcome("appical", { reading: undefined, next: (previous) => previous }, NOW)
+  assert.equal(second?.refusal, "http-429")
+  assert.equal(extraUsageReadingFor("appical", NOW)?.usedMinor, 14729, "undefined keeps the reading")
+  recordExtraUsageOutcome("appical", { reading: null, next: () => ({}) }, NOW)
+  assert.equal(extraUsageReadingFor("appical", NOW), undefined, "null deletes it")
+  assert.equal(snapshotFunds(NOW).reads.has("appical"), false, "an empty state is not kept")
+})
+
+test("a read state with a bad field drops the field, and one untouched for thirty days goes", () => {
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(
+    file,
+    JSON.stringify({
+      reads: {
+        appical: { attemptedAt: NOW, refusal: "HTTP 429 Too Many", refusedAt: NOW, failures: "many", notBefore: -1 },
+        default: { attemptedAt: NOW - EXTRA_USAGE_READ_STATE_MAX_AGE_MS - 1 },
+        token: { attemptedAt: NOW, secret: "sk-ant-not-here" },
+      },
+    }),
+  )
+  const reads = snapshotFunds(NOW).reads
+  assert.deepEqual(reads.get("appical"), { attemptedAt: NOW }, "only what is a time or a reason token")
+  assert.equal(reads.has("default"), false)
+  assert.deepEqual(reads.get("token"), { attemptedAt: NOW }, "an unknown field is never carried")
+})
+
+test("forgetting the readings keeps the consents, and writes nothing when there is nothing to forget", () => {
+  assert.equal(forgetExtraUsageReads(NOW), true)
+  assert.throws(() => statSync(file), "no file was created")
+  recordExtraUsageReading("appical", MEASURED, NOW)
+  claimExtraUsageRead("appical", 0, NOW)
+  recordExtraUsageConsent("appical", NOW + HOUR, NOW)
+  assert.equal(forgetExtraUsageReads(NOW), true)
+  const store = snapshotFunds(NOW)
+  assert.equal(store.extra.size, 0)
+  assert.equal(store.reads.size, 0)
+  assert.equal(store.consents.size, 1)
 })

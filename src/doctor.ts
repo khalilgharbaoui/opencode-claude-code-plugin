@@ -1,7 +1,14 @@
 import { getDefaultSubagentCliCaps, type AgentCliCaps } from "./agent-models.js"
 import { formatUsd, snapshotBudgets, type BudgetSessionSnapshot } from "./budget-ledger.js"
 import { snapshotKeepalive, type KeepaliveSnapshot } from "./cache-keepalive.js"
-import { formatMinor, snapshotFunds, type FundsStore } from "./account-funds.js"
+import {
+  formatMinor,
+  isExtraUsageReadingStale,
+  snapshotFunds,
+  type ExtraUsageReadState,
+  type FundsStore,
+} from "./account-funds.js"
+import { extraUsageWatchIntervalMs } from "./extra-usage-fetch.js"
 import {
   countRunningBackgroundTasks,
   snapshotBackgroundSubagentGate,
@@ -254,9 +261,12 @@ export interface DoctorReport {
   /**
    * Each claude.ai account's paid extra usage as the usage endpoint last
    * reported it, and the accounts the operator chose to keep on it until a
-   * window resets (h #g342). Optional like `accountUsage`.
+   * window resets (h #g342), with when each account was last read and may be
+   * read next (h #g344). Optional like `accountUsage`.
    */
   funds?: FundsStore
+  /** The extra-usage watch's interval in this process, or null when `showExtraUsage` is off (h #g344). */
+  extraUsageIntervalMs?: number | null
   /**
    * How the sidebar's progress estimate has done on this install's own turns
    * (src/turn-model.ts, h #g251). Optional like `accountUsage`, and absent
@@ -600,11 +610,14 @@ export function formatDoctorReport(report: DoctorReport): string {
     lines.push(...formatApiCredits(report.apiCredits))
   }
 
-  if (report.funds && (report.funds.extra.size > 0 || report.funds.consents.size > 0)) {
+  if (
+    report.funds &&
+    (report.funds.extra.size > 0 || report.funds.consents.size > 0 || report.funds.reads.size > 0)
+  ) {
     lines.push("")
     lines.push("**Extra usage**")
     lines.push("")
-    lines.push(...formatFunds(report.funds))
+    lines.push(...formatFunds(report.funds, Date.now(), report.extraUsageIntervalMs ?? null))
   }
 
   if (report.turnEstimate) {
@@ -997,7 +1010,21 @@ export function formatApiCredits(snapshot: ApiCreditSnapshot, now: number = Date
   return out
 }
 
-function formatFunds(funds: FundsStore, now: number = Date.now()): string[] {
+/**
+ * When each account is read next (h #g344): never for an API-key login, the
+ * end of a backoff, else the interval after the last attempt any process
+ * made; `off` when the watch is not running in this process.
+ */
+function nextExtraUsageRead(state: ExtraUsageReadState, intervalMs: number | null, now: number): string {
+  if (state.apiKeyAt !== undefined) return "never (API-key login)"
+  if (intervalMs === null) return "off"
+  const at = Math.max(state.notBefore ?? 0, state.attemptedAt === undefined ? 0 : state.attemptedAt + intervalMs)
+  if (at <= now) return "next pass"
+  const backoff = state.notBefore !== undefined && state.notBefore >= at
+  return `in ${formatAge(at - now)}${backoff ? " (backoff)" : ""}`
+}
+
+function formatFunds(funds: FundsStore, now: number = Date.now(), intervalMs: number | null = null): string[] {
   const lines: string[] = []
   if (funds.extra.size > 0) {
     lines.push("| account | extra usage | spent | monthly limit | read |", "|---|---|---|---|---|")
@@ -1005,11 +1032,30 @@ function formatFunds(funds: FundsStore, now: number = Date.now()): string[] {
       const reading = funds.extra.get(account)!
       const money = (minor: number | undefined) =>
         minor === undefined ? "unknown" : formatMinor(minor, reading.decimals, reading.currency)
+      const age = `${formatAge(Math.max(0, now - reading.observedAt))} ago`
       lines.push(
         `| ${account} | ${reading.enabled ? (reading.limitReached ? "on, limit reached" : "on") : "off"} | ${
           reading.enabled ? money(reading.usedMinor) : "-"
-        } | ${reading.enabled ? money(reading.limitMinor) : "-"} | ${formatAge(Math.max(0, now - reading.observedAt))} ago |`,
+        } | ${reading.enabled ? money(reading.limitMinor) : "-"} | ${
+          isExtraUsageReadingStale(reading, now) ? `${age}, old` : age
+        } |`,
       )
+    }
+  }
+  if (funds.reads.size > 0) {
+    if (lines.length > 0) lines.push("")
+    lines.push("| account | last read | last refusal | next read |", "|---|---|---|---|")
+    for (const account of [...funds.reads.keys()].sort()) {
+      const state = funds.reads.get(account)!
+      const attempted =
+        state.attemptedAt === undefined ? "-" : `${formatAge(Math.max(0, now - state.attemptedAt))} ago`
+      const refusal =
+        state.refusal === undefined
+          ? "-"
+          : `${state.refusal}, ${formatAge(Math.max(0, now - (state.refusedAt ?? now)))} ago${
+              state.failures && state.failures > 1 ? ` (${state.failures} in a row)` : ""
+            }`
+      lines.push(`| ${account} | ${attempted} | ${refusal} | ${nextExtraUsageRead(state, intervalMs, now)} |`)
     }
   }
   if (funds.consents.size > 0) {
@@ -1021,8 +1067,11 @@ function formatFunds(funds: FundsStore, now: number = Date.now()): string[] {
   }
   lines.push(
     "",
-    "Read from Claude's own usage endpoint with each account's login (`showExtraUsage`); " +
-      "an API-key login has no extra usage. A reading older than an hour is dropped.",
+    "Read from Claude's own usage endpoint with each account's login (`showExtraUsage`), at most once per " +
+      "interval per account over every opencode process on this machine; an API-key login has no extra usage " +
+      "and is not read. A refusal that says nothing about the account (429, 5xx, a timeout) keeps the reading " +
+      "and backs off; one that does (no login, 401, 403) deletes it. A reading not replaced for two intervals " +
+      "is old, and one older than 12 hours is dropped.",
   )
   return lines
 }
@@ -1456,6 +1505,7 @@ export async function gatherDoctorReport(
     accountUsage: snapshotAccountUsage(),
     loginExpiry: snapshotLoginExpiries(),
     funds: snapshotFunds(),
+    extraUsageIntervalMs: extraUsageWatchIntervalMs(),
     turnEstimate: assessTurnEstimate(),
     modelCatalog: snapshotCliModelCatalog(),
     userModelLimits: snapshotUserModelLimits(),

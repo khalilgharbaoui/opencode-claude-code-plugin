@@ -43,6 +43,7 @@ import {
   resolveLoginExpiryWarnDays,
 } from "./account-usage.js"
 import { noteApiCreditLogin, noteApiCreditResult } from "./api-credit-ledger.js"
+import { noteExtraUsageLogin } from "./extra-usage-fetch.js"
 import {
   accountBlockKind,
   formatAccountBlockNote,
@@ -380,6 +381,9 @@ export function createLineHandler(
         // How the account logs in, for `apiCredits` (h #g343): only an API
         // key spends the API credit. A map lookup unless it is configured.
         noteApiCreditLogin(ctx.usageAccount, apiKeySource)
+        // And for `showExtraUsage` (h #g344): an API-key account is never
+        // read. A map lookup unless the watch runs and the login changed.
+        noteExtraUsageLogin(ctx.usageAccount, apiKeySource)
         // Which credential this turn bills to, for the cost line's payer
         // (h #g342). A reused process writes `init` on every turn, so this is
         // always the current one.
