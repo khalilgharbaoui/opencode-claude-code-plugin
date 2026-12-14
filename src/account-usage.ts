@@ -141,6 +141,20 @@ export interface LoginExpiry {
 /** account -> its login's end. */
 export type LoginExpiries = Map<string, LoginExpiry>
 
+/**
+ * The status a window's reading takes when the CLI served the request from
+ * paid extra usage (`isServedOnExtraUsage` in `src/cli-events.ts`): the plan
+ * window is used up, so it counts as at or over every threshold, but the
+ * account is serving, so it is never a refusal. Not a status the CLI sends; the
+ * stream parser writes it in place of the event's `rejected`.
+ */
+export const EXTRA_USAGE_STATUS = "extra_usage"
+
+/** Whether a reading is a refusal or a window served on extra usage: either way the plan's share is gone. */
+export function isPlanWindowSpent(entry: Pick<WindowUsage, "status">): boolean {
+  return entry.status === "rejected" || entry.status === EXTRA_USAGE_STATUS
+}
+
 export const DEFAULT_USAGE_WARN_THRESHOLDS: readonly number[] = [50, 75, 90, 95]
 export const DEFAULT_USAGE_SWITCH_AT = 90
 
@@ -416,6 +430,8 @@ export function usagePercent(utilization: number): number {
  * The thresholds this reading crosses that no note announced yet. None for a
  * reading that is no longer current, one whose utilization is unknown, and a
  * rejection: a window that ran out gets the `▌ **usage limit:**` note instead.
+ * A window served on extra usage is past every threshold too, and says so in
+ * the sidebar rather than in a note.
  */
 export function pendingCrossings(
   entry: WindowUsage,
@@ -423,7 +439,7 @@ export function pendingCrossings(
   now: number = Date.now(),
 ): number[] {
   if (!isReadingCurrent(entry, now)) return []
-  if (entry.utilization === null || entry.status === "rejected") return []
+  if (entry.utilization === null || isPlanWindowSpent(entry)) return []
   const percent = usagePercent(entry.utilization)
   return [...new Set(thresholds)]
     .filter((threshold) => percent >= threshold && !entry.noted.includes(threshold))
@@ -526,9 +542,10 @@ export function usageReadingsFromObservation(
   for (const [window, own] of Object.entries(windows)) {
     if (window === limiting || !finite(own.utilization)) continue
     const before = previous(window)
-    const stillRefused =
-      before !== undefined && before.status === "rejected" && isReadingCurrent(before, now) && own.utilization >= 1
-    out.push([window, { utilization: own.utilization, resetsAt: own.resetsAt, status: stillRefused ? "rejected" : "allowed" }])
+    // A window served on extra usage stays so on the same terms as a refusal.
+    const stillSpent =
+      before !== undefined && isPlanWindowSpent(before) && isReadingCurrent(before, now) && own.utilization >= 1
+    out.push([window, { utilization: own.utilization, resetsAt: own.resetsAt, status: stillSpent ? before.status : "allowed" }])
   }
   return out
 }
@@ -658,8 +675,8 @@ export function usageCrossings(
 
 /**
  * Whether any current window of `account` is at or over `percent`, or was
- * refused outright. What a switch at a threshold reads, so it never moves new
- * turns onto an account that is no better off.
+ * refused outright, or is served on extra usage. What a switch at a threshold
+ * reads, so it never moves new turns onto an account that is no better off.
  */
 export function accountUsageAtOrOver(
   account: string,
@@ -668,10 +685,40 @@ export function accountUsageAtOrOver(
 ): boolean {
   for (const entry of cached(now).get(account)?.values() ?? []) {
     if (!isReadingCurrent(entry, now)) continue
-    if (entry.status === "rejected") return true
+    if (isPlanWindowSpent(entry)) return true
     if (entry.utilization !== null && usagePercent(entry.utilization) >= percent) return true
   }
   return false
+}
+
+/** When an account's extra usage stops: the window it serves on and that window's reset. */
+export interface ExtraUsageState {
+  window: string
+  /** Epoch ms the window resets at, when the CLI said. */
+  resetsAt?: number
+}
+
+/**
+ * Whether `account` is being served on paid extra usage right now, from the
+ * windows the CLI last reported (`EXTRA_USAGE_STATUS`): the window and when it
+ * resets, the latest reset when several are. Undefined when no current reading
+ * says so. `fresh` re-reads the file, for a decision another opencode process
+ * may have learned the answer to (the extra-usage gate asks once per new turn).
+ */
+export function extraUsageState(
+  account: string,
+  now: number = Date.now(),
+  fresh = false,
+): ExtraUsageState | undefined {
+  const usage = fresh ? refreshed(now) : cached(now)
+  let found: ExtraUsageState | undefined
+  for (const [window, entry] of usage.get(account) ?? []) {
+    if (entry.status !== EXTRA_USAGE_STATUS || !isReadingCurrent(entry, now)) continue
+    if (!found || (entry.resetsAt ?? 0) > (found.resetsAt ?? 0)) {
+      found = { window, ...(entry.resetsAt === undefined ? {} : { resetsAt: entry.resetsAt }) }
+    }
+  }
+  return found
 }
 
 /** Every recorded reading, read fresh off disk. For `/claude-code-doctor`. */

@@ -79,6 +79,23 @@
 - Dropped 2026-09-06 at the user's request: live observation of `idleProcessTimeoutMs: 900000`. The 15-minute eviction and subsequent resume remain unverified in the user's window; no test is planned.
 
 ## Backlog
+- 2026-12-12, from h #g343: `apiCredits` counts only calls a transcript holds. Not counted: a `/btw` side question
+  (headless `side_question`), `leanGenerate` and `titleModel` (`--no-session-persistence`), and the calls of the
+  compaction fork and the interactive aside fork, whose transcript copies the plugin deletes (`retireCompactionFork`,
+  `askAside`). Counting them would mean reading the result frame's cost on those paths, or reading a fork's copy
+  before deleting it. Small amounts; measure how often they occur on an API-key account before building anything.
+
+- 2026-12-12, maintainer: "i think flow should be warn me when extra usage kicks in / sometimes i rather switch to default account.. than finish that because its 300 per month gijs told me / also i like the plugin to show the extra usage amount from claude in the sidebar beneath its account / as for the api account show how much there is left there / i need more info so i can decide which resources to use when / how can i go about this that its all transparant for me".
+  On scope: "this should not effect other users of the plugin because its open source so we need to be carefull here if not possible just leave it to me to decide and focus on transparancy of where what funds are and how much so i can see and decide", and "make it something good and generic so it work on for all who use this plugin not just only me ... maybe this can be part of the ask that exists or if better seperate".
+
+  Scheduled: one implementor lane after 03:40 on Sat 12 Dec 2026 (appical window reset), in its own worktree, one PR. Decided:
+  1. Extra usage is not a rejection. A `rate_limit_event` with `status: "rejected"` and `isUsingOverage: true` (measured 2026-12-12 on CLI 2.1.346, account appical, five_hour utilization 1.01, `overageStatus: "allowed"`) was served from paid extra usage, yet `isRateLimitRejected` (src/cli-events.ts) counts it as rejected and plugin.log printed "Claude Code rejected this request". Record the account as "on extra usage until the reset" instead.
+  2. Sidebar, under each claude.ai account: extra usage state and the exact amount (`extra $42 of $300 · in use · resets Jan 1`), read from the endpoint Claude Code's own /usage panel uses (`api/oauth/usage`; `extra_usage`, `used_credits` and `monthly_limit` are in the 2.1.346 binary; headless `/usage` does not print them). Needs that account's own OAuth token (macOS Keychain, else the config dir's credentials file): never logged, never stored, opt-in, and shows nothing on any failure. Maintainer chose exact over a local estimate.
+  3. Sidebar, under an API-key account: what this machine spent this cycle (sum of `total_cost_usd`, persisted across restarts), and `~$X of $Y left · resets <date>` when the operator configures a grant amount and reset day. Matched the Console on 2026-12-12 (a $0.0025 test turn took $100.00 to $99.99).
+  4. A generic, opt-in extra-usage gate per account, off by default so nothing changes for other users: before a new turn on an account known to be on extra usage, a form (reuse the `accountFailover: "ask"` form if it fits, else a sibling) offers: carry on with extra usage until the window resets (amount shown), switch to another configured account, or stop. One answer per account per window. The first turn that crosses into extra usage cannot be stopped, because the event arrives with it; `usageSwitchAt` keeps that rare.
+  5. Each turn's cost line names what paid: plan usage, extra usage or API credits.
+  Not doing: classifying conversations as work or private. The maintainer decides that by hand; the plugin only makes the money visible. Interim config on the maintainer's machine: `accountFailover: "ask"`.
+  Status: items 1, 2, 4 and 5 in PR [#219](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/219) (h #g342, see Done); item 3 in its own lane (h #g343).
 
 - 2026-12-11, from h #g337, for the main session once PR #212 is merged: mark the upkeep report with
   `upkeep-report.py --mark-read opencode2 2.5.1` (the newest opencode verified: tarballs, source, binary and a
@@ -351,6 +368,58 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 Nothing in progress.
 
 ## Done
+- 2026-12-13: **done** (v0.83.1, PR [#221](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/221), h #g344): extra usage reads no longer trip the
+  endpoint's rate limit. After a restart of three opencode windows, `api/oauth/usage` answered `429` for both
+  claude.ai logins and v0.83.0 deleted both readings. A refusal that says nothing about the account (408, 429, 5xx,
+  a timeout, a network error, an expired login) now keeps the reading and backs off (the interval doubling to an
+  hour, or a longer `retry-after` up to six hours; the endpoint was measured answering `retry-after: 0`); only no
+  login, 401, 403, another HTTP error or another shape deletes it. Reads are machine-wide through
+  `account-funds.json` (`reads`), so N windows cost one read per account per interval; an API-key account is never
+  read once a turn shows the key. An old reading is drawn muted `as of HH:MM`; the doctor shows last read, last
+  refusal and next read; a refusal is one INFO line per change of reason. The watch moved to a `.v2` key and every
+  pass stops a v0.83.0 watch left on `.v1`, so a window that loads the build without a restart (h #g268) stops
+  the old per-process reads. The lane's entry, kept from In progress:
+  2026-12-13: `showExtraUsage` deletes a reading on any refused read, and after the maintainer's restart every read
+  of `api/oauth/usage` answered HTTP 429 (three opencode servers, each running its own watch), so the `appical`
+  line vanished (a lane, `fix/extra-usage-429`, h #g344): keep the reading on 429/5xx/timeout with a backoff,
+  share reads across processes through the store, log refusals at INFO.
+- 2026-12-12: **done** (v0.83.0, PR [#219](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/219), h #g342): the funds transparency plan,
+  items 1, 2, 4 and 5 of the 2026-12-12 Backlog entry (lane `feat/funds-transparency`). Extra usage is no longer
+  read as a refusal (recorded as `extra_usage` until the window resets, never a target for `"auto"`, the usage
+  switch or the keepalive); `showExtraUsage` draws `extra €147.29 of €300 · in use` under each claude.ai account
+  from the `/usage` panel's endpoint with the account's own login (token used once, never stored or refreshed);
+  `extraUsageAsk` asks continue / move / stop before a new message on an account on extra usage; `turnStatsPayer`
+  names the payer in the `turnStats` footer. All three options off by default. Item 3 (the API account's balance)
+  shipped first as v0.82.0 (PR [#220](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/220), h #g343); this PR is rebased onto it and shows
+  both lines side by side. The lane's history, kept from In progress:
+  2026-12-12: the funds transparency plan (the 2026-12-12 Backlog entry), all five items in one PR (a lane,
+  `feat/funds-transparency`, worktree `opencode-claude-code-plugin-funds`, h #g342). The first lane stopped at 04:04
+  after part of step 1; restarted 20:4x. Maintainer, verbatim: "Run all five now (Recommended)". Item 3's source,
+  maintainer verbatim: "Transcripts + cycle (Recommended)", offered as "exact per call, live, opt-in. Sidebar: 'api ·
+  $95.47 of $100 left · resets 12-26'. Grant and renewal day are settings, prefilled from your Max plan where it's
+  unambiguous", after he asked for "something even better" than a local turn ledger, Admin API or a headless
+  Console page. Measured read-only the same day: no endpoint returns a Console org's credit balance (Claude Code's
+  own `prepaid/credits` answers only for the token's claude.ai org; the api login keeps only its API key); the
+  api login's transcripts priced per call give $4.5321 since 26 Nov, and the Console lags behind them.
+  Split the same evening, after an opencode restart killed the lane at 20:46 (exit 143), maintainer verbatim: "API
+  balance first (Recommended)". Item 3 is now its own lane and PR (`feat/api-credit-ledger`, worktree
+  `opencode-claude-code-plugin-apicredit`, h #g343); the funds lane builds items 1, 2, 4 and 5 without it.
+  Item 3 shipped as v0.82.0 (PR [#220](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/220)).
+  Items 1, 2, 4 and 5 are PR [#219](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/219),
+  rebased onto it on 2026-12-13; maintainer, verbatim: "Rebase, release right after (Recommended)".
+  An opencode restart kills every running lane: do not restart while lanes run.
+
+- 2026-12-12: **done** (v0.82.0, PR [#220](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/220), h #g343): `apiCredits`, the sidebar line
+  for what an API-key account has left of its plan's monthly API credit (item 3 of the 2026-12-12 funds plan, split
+  into its own lane). Maintainer, verbatim: "API balance first (Recommended)", offered as "A new lane builds only the
+  API line (transcripts + cycle, as you chose) from master, in its own small PR"; the source, "Transcripts + cycle
+  (Recommended)", offered as "exact per call, live, opt-in. Sidebar: 'api · $95.47 of $100 left · resets 12-26'.
+  Grant and renewal day are settings, prefilled from your Max plan where it's unambiguous."; the scope, "this should
+  not effect other users of the plugin because its open source so we need to be carefull here" and "make it
+  something good and generic so it work on for all who use this plugin not just only me". Off unless an account is
+  named, display only. Live: `~/.claude-api` gives $95.47 of $100 (24 calls, $4.5321, cycle 26 Nov to 26 Dec, both
+  settings prefilled from `default`'s Max 5x login), and a scratch opencode 2.5.1 TUI drew
+  `api · $95.47 of $100 left · 12-26`. To turn it on: `"apiCredits": { "api": {} }` under the provider's options.
 
 - 2026-12-12: **done** (v0.81.5, PR [#216](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/216), h #g341): the resume record names another account after a restart forgot a
   failover override (the 2026-12-12 backlog item from h #g340). Maintainer, verbatim: "Lane: measure, fix if real",

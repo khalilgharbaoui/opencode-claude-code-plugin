@@ -79,6 +79,8 @@ import {
 } from "./account-groups.js"
 import {
   buildFailoverContinuationPrompt,
+  isAccountKnownUnavailable,
+  stripAccountFailoverParts,
   consumeAccountFailoverAnswer,
   createAccountFailoverQuestionCall,
   describeAccountBlock,
@@ -103,6 +105,7 @@ import {
   type FailoverSpawn,
 } from "./account-failover.js"
 import {
+  extraUsageState,
   DAY_MS,
   LOGIN_EARLY_END_DAYS,
   accountUsageAtOrOver,
@@ -185,6 +188,21 @@ import {
   getCompressionSummary,
 } from "./compression-store.js"
 import { log } from "./logger.js"
+import { EXTRA_USAGE_TURN_REFRESH_MS, refreshExtraUsage } from "./extra-usage-fetch.js"
+import {
+  EXTRA_USAGE_SWITCH_REASON,
+  asksAboutAccount,
+  consumeExtraUsageGateAnswer,
+  createExtraUsageGateCall,
+  formatExtraUsageStopNote,
+  startsOperatorTurn,
+} from "./extra-usage-gate.js"
+import {
+  extraUsageReadingFor,
+  hasExtraUsageConsent,
+  isExtraUsageReadingStale,
+  recordExtraUsageConsent,
+} from "./account-funds.js"
 import {
   budgetRoot,
   formatBudgetStopNote,
@@ -778,6 +796,36 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
   }
 
   /**
+   * The extra-usage gate's stop (h #g342): its note and a `stop` finish,
+   * nothing spawned and nothing sent. Not an error: the operator chose it.
+   */
+  private extraUsageStopStream(
+    note: string,
+    warnings: SharedV3Warning[],
+  ): Awaited<ReturnType<LanguageModelV3["doStream"]>> {
+    const toUsage = this.toUsage.bind(this)
+    const stream = new ReadableStream<LanguageModelV3StreamPart>({
+      start(controller) {
+        controller.enqueue({ type: "stream-start", warnings })
+        const id = generateId()
+        controller.enqueue({ type: "text-start", id } as any)
+        controller.enqueue({ type: "text-delta", id, delta: note })
+        controller.enqueue({ type: "text-end", id })
+        controller.enqueue({
+          type: "finish",
+          finishReason: { unified: "stop" as const, raw: "extra_usage_declined" },
+          usage: toUsage({ input_tokens: 0, output_tokens: 0 }),
+          providerMetadata: {
+            "claude-code": { path: "extra-usage-stop", synthetic: true, usageUnavailable: true },
+          },
+        })
+        controller.close()
+      },
+    })
+    return { stream, request: { body: { text: "" } } }
+  }
+
+  /**
    * A dispatch form, as a turn: one synthetic `question` tool call and a
    * `tool-calls` finish, which is how the operator's answer comes back on the
    * next `doStream` as a `tool-result` with the same id. The same mechanism
@@ -788,6 +836,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
   private subagentDispatchFormStream(
     call: QuestionToolCall,
     warnings: SharedV3Warning[],
+    path = "subagent-dispatch-form",
   ): Awaited<ReturnType<LanguageModelV3["doStream"]>> {
     const toUsage = this.toUsage.bind(this)
     const toFinishReason = this.toFinishReason.bind(this)
@@ -812,7 +861,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
           finishReason: toFinishReason("tool-calls"),
           usage: toUsage({ input_tokens: 0, output_tokens: 0 }),
           providerMetadata: {
-            "claude-code": { synthetic: true, path: "subagent-dispatch-form" },
+            "claude-code": { synthetic: true, path },
           },
         })
         controller.close()
@@ -2000,6 +2049,25 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
       return this.subagentDispatchReleaseStream(dispatchStep, sk, warnings)
     }
 
+    // The operator's answer to the extra-usage gate (h #g342), asked on the
+    // step before this one. Read here, before anything counts this prompt's
+    // messages, and the gate's form taken out of the prompt at once: Claude
+    // never issued that call, and the operator's own message, which was never
+    // sent, is the newest message again.
+    const gateAnswer =
+      compactionMode || mode === "generate"
+        ? null
+        : consumeExtraUsageGateAnswer(sk, options.prompt as any)
+    if (gateAnswer) {
+      options = { ...options, prompt: stripAccountFailoverParts(options.prompt as any) as typeof options.prompt }
+      log.info("extra usage gate answered", { sessionKey: sk, account: gateAnswer.account, answer: gateAnswer.kind })
+      if (gateAnswer.kind === "continue") recordExtraUsageConsent(gateAnswer.account, gateAnswer.until)
+      if (gateAnswer.kind === "stop") {
+        turnAbort.dispose()
+        return this.extraUsageStopStream(formatExtraUsageStopNote(gateAnswer), warnings)
+      }
+    }
+
     // The session budget (h #g245). Null unless `maxBudgetUsd` is set and this
     // turn has a real opencode session, so a default install does no lookup
     // and keeps no ledger. A child's spend counts toward the conversation that
@@ -2139,6 +2207,9 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
     // its own to read either: it follows the account override and no more.
     // An automatic switch IS this answer, already given: the rest of the
     // prologue makes it exactly as it makes the form's pick.
+    // The extra-usage gate's switch is the form's switch too, with the
+    // provider's own account as the key the override is stored under.
+    const gateSwitch = gateAnswer?.kind === "switch" ? gateAnswer : null
     const failoverAnswer = autoSwitch
       ? {
           kind: "switch" as const,
@@ -2146,6 +2217,15 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
           sourceAccount: autoSwitch.sourceAccount,
           resetsAt: autoSwitch.resetsAt,
         }
+      : gateSwitch
+        ? {
+            kind: "switch" as const,
+            target: gateSwitch.target,
+            sourceAccount,
+            failedAccount: gateSwitch.account,
+            reason: EXTRA_USAGE_SWITCH_REASON,
+            resetsAt: gateSwitch.until,
+          }
       : compactionMode || mode === "generate"
         ? null
         : consumeAccountFailoverAnswer(sk, options.prompt as any, {
@@ -2212,6 +2292,8 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
         failoverAnswer.sourceAccount,
         failoverAnswer.target,
         failoverUntil(failoverAnswer.resetsAt),
+        Date.now(),
+        gateSwitch ? "extra-usage" : "usage-limit",
       )
       failover = await resolveFailoverSpawn({
         account: sourceAccount,
@@ -2308,6 +2390,58 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
       asideTransportRef.cliPath = cliPath
       // Both switches' notes are written below the carry, because they say
       // whether the conversation was carried or replayed.
+    }
+
+    // The extra-usage gate (`extraUsageAsk`, h #g342): before the operator's
+    // new message reaches an account Claude Code is serving on paid extra
+    // usage, ask once per window. Here, before anything is spawned, killed,
+    // carried or sent, so a stop costs nothing. The usage store is read fresh,
+    // because another opencode process may have learned it.
+    if (
+      this.config.extraUsageAsk &&
+      !compactionMode &&
+      mode !== "generate" &&
+      !autoSwitch &&
+      !failoverAnswer &&
+      !gateAnswer &&
+      startsOperatorTurn(options.prompt, getPendingProxyCalls(sk).length)
+    ) {
+      const gateAccount = failover.target ?? sourceAccount
+      const spent = asksAboutAccount(this.config.extraUsageAsk, gateAccount)
+        ? extraUsageState(gateAccount, Date.now(), true)
+        : undefined
+      const until = spent ? spent.resetsAt ?? Date.now() + 5 * 60 * 60 * 1000 : 0
+      if (spent && !hasExtraUsageConsent(gateAccount, until)) {
+        const gateTools = this.createLiveToolInfoLoader()
+        const canAsk =
+          (await gateTools()).hasQuestion && !(await fetchSessionParentId(affinity))
+        if (canAsk) {
+          const candidates = failoverCandidates(this.config.failoverAccounts, sourceAccount, groups).filter(
+            (account) => account !== gateAccount && !isAccountKnownUnavailable(account),
+          )
+          log.notice("asking before a turn on paid extra usage", {
+            sessionKey: sk,
+            account: gateAccount,
+            rateLimitType: spent.window,
+            offered: candidates.length,
+          })
+          turnAbort.dispose()
+          // Only a current reading is quoted in the question: one kept through
+          // a backoff (h #g344) may be hours old.
+          const gateReading = extraUsageReadingFor(gateAccount)
+          return this.subagentDispatchFormStream(
+            createExtraUsageGateCall(sk, {
+              account: gateAccount,
+              until,
+              window: spent.window,
+              candidates,
+              reading: gateReading && !isExtraUsageReadingStale(gateReading, Date.now()) ? gateReading : undefined,
+            }),
+            warnings,
+            "extra-usage-gate",
+          )
+        }
+      }
     }
 
     // A live process belongs to the account it was spawned with, so it cannot
@@ -3196,8 +3330,10 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
       : getPendingProxyCalls(sk)
     // On a switch the dialog comes out of the transcript and a short note
     // telling the fresh session to carry on goes in as the current message.
+    // The gate's switch sends the operator's own message as written: it was
+    // never sent anywhere, so there is nothing to continue.
     const effectivePrompt =
-      failoverAnswer?.kind === "switch"
+      failoverAnswer?.kind === "switch" && !gateSwitch
         ? buildFailoverContinuationPrompt(
             options.prompt,
             failoverAnswer.target,
@@ -5241,6 +5377,10 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
           onRefusalFallback: (model) => {
             if (!compactionMode && affinity !== "default") recordSessionSpawn(affinity, spawnRecordFor(model))
           },
+          onExtraUsage:
+            self.config.showExtraUsage !== undefined
+              ? () => void refreshExtraUsage(spawnedAccount, { minGapMs: EXTRA_USAGE_TURN_REFRESH_MS })
+              : undefined,
           handleControlRequest,
           completeResult,
         })

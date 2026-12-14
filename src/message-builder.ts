@@ -27,6 +27,7 @@ import {
   UNATTENDED_REPLAY_MARKER,
 } from "./cli-events.js"
 import { BUDGET_MARKER } from "./budget-ledger.js"
+import { EXTRA_USAGE_MARKER } from "./extra-usage-gate.js"
 import { withoutTrailingDcpMessageRefs } from "./dcp-message-refs.js"
 import { DOCTOR_MARKER, parseDoctorCommandContent } from "./doctor.js"
 import { log } from "./logger.js"
@@ -74,6 +75,7 @@ const PLUGIN_NOTE_MARKERS = [
   REFUSAL_FALLBACK_MARKER,
   PROMPT_BLOCKED_MARKER,
   REQUEST_RESENT_MARKER,
+  EXTRA_USAGE_MARKER,
 ]
 
 function isPluginNote(part: any): boolean {

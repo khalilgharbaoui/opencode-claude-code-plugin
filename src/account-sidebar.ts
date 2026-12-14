@@ -40,6 +40,16 @@
  * `login ends by 11-19 09:39` with the date in the warning colour, or, once
  * that date has passed, `login may have ended` in the error colour.
  *
+ * Under a claude.ai account, with `showExtraUsage` (h #g342), its paid extra
+ * usage as Claude's own usage endpoint last reported it: `extra €147.29 of
+ * €300`, then `· in use` while the CLI serves the account on it (a window
+ * recorded as `extra_usage`), or `· limit reached`; `extra usage off` when it
+ * is switched off. A reading no read has replaced for two refresh intervals
+ * (the endpoint refusing, h #g344) is drawn muted with the time it was taken:
+ * `extra €147.29 of €300 · as of 00:26`. A window served on extra usage reads
+ * `5h extra usage` in the warning colour, never `0% left`: the plan's share is
+ * spent and the account still answers, for money.
+ *
  * Colours, by segment: the name in the text colour; the level in its state's
  * (`limited` in the error colour, 75% used and up in the warning colour, else
  * the success colour at full strength, `ok` included: the `ok` role, never
@@ -49,6 +59,8 @@
  * (`tier`, the secondary colour).
  */
 import {
+  EXTRA_USAGE_STATUS,
+  isPlanWindowSpent,
   isLoginExpiryDue,
   isReadingCurrent,
   usagePercent,
@@ -58,7 +70,10 @@ import {
   type LoginExpiry,
   type WindowUsage,
 } from "./account-usage.js"
+import type { ApiCreditFigures } from "./api-credit.js"
+import { withApiCreditLines } from "./api-credit-sidebar.js"
 import { SIDEBAR_ROW_WIDTH, truncate, type Segment } from "./subagent-sidebar.js"
+import { formatMinor, isExtraUsageReadingStale, type ExtraUsageReading } from "./account-funds.js"
 
 export interface AccountUsageLine {
   account: string
@@ -85,6 +100,10 @@ export const FIVE_HOUR_WINDOW = "five_hour"
 
 /** The `window` a login line carries, so a caller can tell it from a usage line. */
 export const LOGIN_LINE = "login"
+/** The `window` an extra-usage line carries (h #g342). */
+export const EXTRA_USAGE_LINE = "extra"
+/** What a window served on extra usage says in place of its percentage. */
+export const EXTRA_USAGE_LEVEL = "extra usage"
 /** The words ahead of a login's end, muted while the date takes the warning colour. */
 const LOGIN_WORD = "login ends by "
 /** What a login line says once its date has passed: the CLI's schema says "probably ended". */
@@ -157,12 +176,14 @@ export function resetSpellings(entry: WindowUsage, now: number): string[] {
 
 function stateOf(entry: WindowUsage): "limited" | "warning" | "ok" {
   if (entry.status === "rejected") return "limited"
+  if (entry.status === EXTRA_USAGE_STATUS) return "warning"
   if (entry.utilization !== null && usagePercent(entry.utilization) >= WARNING_PERCENT) return "warning"
   return "ok"
 }
 
 function rank(entry: WindowUsage): number {
   if (entry.status === "rejected") return 1000
+  if (entry.status === EXTRA_USAGE_STATUS) return 999
   if (entry.utilization === null) return -1
   return usagePercent(entry.utilization)
 }
@@ -187,6 +208,7 @@ function levelText(window: string, entry: WindowUsage | undefined): string {
   const prefix = short ? `${short} ` : ""
   if (!entry) return `${prefix}100% left`
   if (entry.status === "rejected") return `${prefix}limited`
+  if (entry.status === EXTRA_USAGE_STATUS) return `${prefix}${EXTRA_USAGE_LEVEL}`
   if (entry.utilization === null) return `${prefix}ok`
   return `${prefix}${percentLeft(entry.utilization)}% left`
 }
@@ -328,7 +350,8 @@ function accountDrafts(
   const primary = current || rolled ? FIVE_HOUR_WINDOW : pressing?.[0]
   if (primary) {
     const other = windows ? pressingWindow(windows, now, primary) : undefined
-    const dimmed = primary === FIVE_HOUR_WINDOW && other?.[1].status === "rejected"
+    // A week refused or paid from extra usage makes five-hour headroom moot.
+    const dimmed = primary === FIVE_HOUR_WINDOW && !!other && isPlanWindowSpent(other[1])
     const drafts = [readingDraft(account, name, primary, primary === FIVE_HOUR_WINDOW ? current : pressing?.[1], now, false, dimmed)]
     const shown = new Set([primary])
     const indent = " ".repeat(Math.min(MAX_DETAIL_INDENT, cells(name) + cells(SEPARATOR)))
@@ -394,6 +417,77 @@ function loginLine(account: string, record: LoginExpiry, now: number, width: num
   }
 }
 
+/** Whether a current reading has `account` served on paid extra usage. */
+function onExtraUsage(windows: ReadonlyMap<string, WindowUsage> | undefined, now: number): boolean {
+  for (const entry of windows?.values() ?? []) {
+    if (entry.status === EXTRA_USAGE_STATUS && isReadingCurrent(entry, now)) return true
+  }
+  return false
+}
+
+/**
+ * A reading past its `freshUntil` (h #g344): no read has replaced it for two
+ * intervals, so it is shown muted with the time it was read,
+ * `extra €147.29 of €300 · as of 00:26`, giving up the limit before the time.
+ */
+function staleExtraUsageTail(reading: ExtraUsageReading, now: number, width: number): Segment[] {
+  const asOf: Segment[] = [
+    { text: SEPARATOR, role: "muted" },
+    { text: `as of ${formatResetClock(reading.observedAt, now, false)}`, role: "muted" },
+  ]
+  if (!reading.enabled) return [{ text: "extra usage off", role: "muted" }, ...asOf]
+  const money = (minor: number) => formatMinor(minor, reading.decimals, reading.currency)
+  const spent: Segment[] = [{ text: `extra ${money(reading.usedMinor ?? 0)}`, role: "muted" }]
+  const limit: Segment[] =
+    reading.limitMinor === undefined ? [] : [{ text: ` of ${money(reading.limitMinor)}`, role: "muted" }]
+  const full = [...spent, ...limit, ...asOf]
+  return segmentsCells(full) + 2 <= width ? full : [...spent, ...asOf]
+}
+
+/**
+ * The extra-usage line under a claude.ai account (h #g342), set in like the
+ * account's other detail lines, giving up its indentation before its amounts.
+ * With `now`, a reading past its `freshUntil` is drawn muted with its time.
+ */
+export function extraUsageLine(
+  account: string,
+  reading: ExtraUsageReading,
+  inUse: boolean,
+  width: number,
+  now?: number,
+): AccountUsageLine {
+  const name = truncate(account, Math.max(1, Math.floor(width / 2)))
+  let tail: Segment[]
+  let state: AccountUsageLine["state"] = "ok"
+  if (now !== undefined && isExtraUsageReadingStale(reading, now)) {
+    tail = staleExtraUsageTail(reading, now, width)
+  } else if (!reading.enabled) {
+    tail = [{ text: "extra usage off", role: "muted" }]
+  } else {
+    const money = (minor: number) => formatMinor(minor, reading.decimals, reading.currency)
+    tail = [{ text: "extra ", role: "muted" }, { text: money(reading.usedMinor ?? 0), role: "cost" }]
+    if (reading.limitMinor !== undefined) {
+      tail.push({ text: " of ", role: "muted" }, { text: money(reading.limitMinor), role: "tier" })
+    }
+    if (reading.limitReached) {
+      state = "limited"
+      tail.push({ text: SEPARATOR, role: "muted" }, { text: "limit reached", role: "error" })
+    } else if (inUse) {
+      state = "warning"
+      tail.push({ text: SEPARATOR, role: "muted" }, { text: "in use", role: "effort" })
+    }
+  }
+  const wanted = Math.min(MAX_DETAIL_INDENT, cells(name) + cells(SEPARATOR))
+  const indent = " ".repeat(Math.min(wanted, Math.max(2, width - segmentsCells(tail))))
+  return {
+    account,
+    window: EXTRA_USAGE_LINE,
+    state,
+    detail: true,
+    segments: [{ text: indent, role: "muted" }, ...fitSegments(tail, Math.max(0, width - cells(indent)))],
+  }
+}
+
 /**
  * Every account with a reading or a registration, alphabetically, each laid out
  * for `width`. The reset is spelt the same way on every line, the widest
@@ -408,6 +502,8 @@ export function accountUsageLines(
   known: KnownAccounts = new Map(),
   logins: LoginExpiries = new Map(),
   active?: { model?: string; account?: string },
+  credits: ApiCreditFigures = new Map(),
+  extra: ReadonlyMap<string, ExtraUsageReading> = new Map(),
 ): AccountUsageLine[] {
   const drafts: LineDraft[] = []
   const names = [...new Set([...usage.keys(), ...known.keys()])].sort()
@@ -431,7 +527,7 @@ export function accountUsageLines(
   // A reset today keeps `resets` when its own line fits, else drops the word.
   const spellingFor = (draft: LineDraft) =>
     !draft.sameDay ? spelling : segmentsCells(tailSegments(draft, 0, true)) <= budget(draft) ? 0 : 1
-  const lines: AccountUsageLine[] = drafts.map((draft) => {
+  const laidOut: AccountUsageLine[] = drafts.map((draft) => {
     const spelling = spellingFor(draft)
     const full = tailSegments(draft, spelling, true)
     const tail = segmentsCells(full) <= budget(draft) ? full : tailSegments(draft, spelling, false)
@@ -443,13 +539,20 @@ export function accountUsageLines(
       segments: [{ text: draft.name, role: draft.detail ? "muted" : "agent" }, ...fitSegments(tail, budget(draft))],
     }
   })
-  if (logins.size === 0) return lines
-  // A login line goes under the last line of an account that is listed; an
-  // account no other line lists (one removed from the config) gets none.
+  // An API-key account's credit (`apiCredits`, h #g343) in place of its `no
+  // reading yet`, or under its lines; nothing without a configured figure.
+  const lines = withApiCreditLines(laidOut, credits, now, width)
+  if (logins.size === 0 && extra.size === 0) return lines
+  // A claude.ai account's paid extra usage (`showExtraUsage`, h #g342) and the
+  // login line go under the last line of an account that is listed, the
+  // credit line included; an account no other line lists (one removed from
+  // the config) gets neither.
   const out: AccountUsageLine[] = []
   lines.forEach((line, index) => {
     out.push(line)
     if (lines[index + 1]?.account === line.account) return
+    const reading = extra.get(line.account)
+    if (reading) out.push(extraUsageLine(line.account, reading, onExtraUsage(usage.get(line.account), now), width, now))
     const record = logins.get(line.account)
     if (record && isLoginExpiryDue(record, now)) out.push(loginLine(line.account, record, now, width))
   })

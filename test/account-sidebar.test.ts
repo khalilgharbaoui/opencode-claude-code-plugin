@@ -16,6 +16,8 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import {
+  EXTRA_USAGE_LEVEL,
+  EXTRA_USAGE_LINE,
   LOGIN_ENDED_TEXT,
   LOGIN_LINE,
   NO_READING_TEXT,
@@ -29,6 +31,10 @@ import {
   type AccountUsageLine,
 } from "../src/account-sidebar.js"
 import type { AccountUsage, KnownAccounts, LoginExpiries, WindowUsage } from "../src/account-usage.js"
+import { EXTRA_USAGE_STATUS } from "../src/account-usage.js"
+import { formatMinor, type ExtraUsageReading } from "../src/account-funds.js"
+import { API_CREDIT_LINE } from "../src/api-credit-sidebar.js"
+import type { ApiCreditFigure } from "../src/api-credit.js"
 import { SIDEBAR_ROW_WIDTH } from "../src/subagent-sidebar.js"
 
 const NOW = new Date(2026, 9, 17, 15, 30).getTime()
@@ -560,4 +566,204 @@ test("the login line goes under an account's last line, and an unlisted account 
       ["default", "five_hour"],
     ],
   )
+})
+
+// ---------------------------------------------------------------------------
+// Paid extra usage (h #g342)
+// ---------------------------------------------------------------------------
+
+/** The reading measured on a Team login on 2026-12-12: EUR 147.29 of EUR 300.00. */
+function extraReading(over: Partial<ExtraUsageReading> = {}): ExtraUsageReading {
+  return { enabled: true, usedMinor: 14729, limitMinor: 30000, decimals: 2, currency: "EUR", observedAt: NOW, ...over }
+}
+
+test("minor units read as money: the endpoint's own decimals and currency, never a guessed symbol", () => {
+  assert.equal(formatMinor(14729, 2, "EUR"), "€147.29")
+  assert.equal(formatMinor(30000, 2, "EUR"), "€300")
+  assert.equal(formatMinor(4200, 2, "USD"), "$42")
+  assert.equal(formatMinor(14729, 2, "CHF"), "147.29 CHF")
+  assert.equal(formatMinor(14729, 2), "147.29")
+})
+
+test("a window served on extra usage reads `extra usage` in the warning colour, never 0% left", () => {
+  const lines = accountUsageLines(
+    usage({ appical: { five_hour: reading({ utilization: 1.01, status: EXTRA_USAGE_STATUS }) } }),
+    NOW,
+  )
+  // 39 cells with the word, so a reset today drops it (h #g321).
+  assert.equal(lineText(lines[0]), `appical · 5h ${EXTRA_USAGE_LEVEL} · 18:00`)
+  assert.equal(lines[0].state, "warning")
+  assert.equal(roleOf(lines[0], `5h ${EXTRA_USAGE_LEVEL}`), "effort")
+  assert.ok(lineText(lines[0]).length <= SIDEBAR_ROW_WIDTH)
+})
+
+test("a week paid from extra usage is listed under the account and mutes five-hour headroom", () => {
+  const lines = accountUsageLines(
+    usage({
+      appical: {
+        five_hour: reading({ utilization: 0.1 }),
+        seven_day: reading({ utilization: 1, resetsAt: OCT_21, status: EXTRA_USAGE_STATUS }),
+      },
+    }),
+    NOW,
+  )
+  assert.equal(roleOf(lines[0], "5h 90% left"), "muted")
+  assert.match(lineText(lines[1]), /7d extra usage/)
+})
+
+test("the extra-usage line goes under the account: amount, limit, and `in use` while it pays", () => {
+  const extra = new Map([["appical", extraReading()]])
+  const served = accountUsageLines(
+    usage({ appical: { five_hour: reading({ utilization: 1.01, status: EXTRA_USAGE_STATUS }) } }),
+    NOW,
+    SIDEBAR_ROW_WIDTH,
+    known({ appical: {} }),
+    new Map(),
+    undefined,
+    new Map(),
+    extra,
+  )
+  assert.deepEqual(served.map((line) => line.window), ["five_hour", EXTRA_USAGE_LINE])
+  const line = served[1]
+  assert.equal(lineText(line).trim(), "extra €147.29 of €300 · in use")
+  assert.equal(line.detail, true)
+  assert.equal(line.state, "warning")
+  assert.equal(roleOf(line, "€147.29"), "cost")
+  assert.equal(roleOf(line, "€300"), "tier")
+  assert.equal(roleOf(line, "in use"), "effort")
+  assert.equal(roleOf(line, "extra "), "muted")
+  assert.ok(lineText(line).length <= SIDEBAR_ROW_WIDTH)
+
+  // With headroom on the plan, the amount alone.
+  const idle = accountUsageLines(usage({ appical: { five_hour: reading() } }), NOW, SIDEBAR_ROW_WIDTH, new Map(), new Map(), undefined, new Map(), extra)
+  assert.equal(lineText(idle[1]).trim(), "extra €147.29 of €300")
+  assert.equal(idle[1].state, "ok")
+})
+
+test("extra usage switched off, at its limit, and for an account nothing lists", () => {
+  const lines = (reading_: ExtraUsageReading) =>
+    accountUsageLines(
+      usage({ default: { five_hour: reading() } }),
+      NOW,
+      SIDEBAR_ROW_WIDTH,
+      new Map(),
+      new Map(),
+      undefined,
+      new Map(),
+      new Map([["default", reading_], ["gone", extraReading()]]),
+    )
+  const off = lines(extraReading({ enabled: false, usedMinor: undefined, limitMinor: undefined, currency: undefined }))
+  assert.equal(lineText(off[1]).trim(), "extra usage off")
+  assert.equal(roleOf(off[1], "extra usage off"), "muted")
+  assert.equal(off.length, 2, "an unlisted account gets no line")
+
+  const full = lines(extraReading({ usedMinor: 30000, limitReached: true }))
+  assert.equal(lineText(full[1]).trim(), "extra €300 of €300 · limit reached")
+  assert.equal(full[1].state, "limited")
+  assert.equal(roleOf(full[1], "limit reached"), "error")
+})
+
+test("a reading kept through a backoff is muted with the time it was read, giving up the limit before the time (h #g344)", () => {
+  const lines = (reading_: ExtraUsageReading, width: number = SIDEBAR_ROW_WIDTH) =>
+    accountUsageLines(
+      usage({ appical: { five_hour: reading({ utilization: 1.01, status: EXTRA_USAGE_STATUS }) } }),
+      NOW,
+      width,
+      new Map(),
+      new Map(),
+      undefined,
+      new Map(),
+      new Map([["appical", reading_]]),
+    )
+  const readAt = NOW - 50 * 60_000
+  const old = extraReading({ observedAt: readAt, freshUntil: NOW - 20 * 60_000 })
+  const clock = formatResetClock(readAt, NOW, false)
+
+  const narrow = lines(old)[1]
+  assert.equal(lineText(narrow).trim(), `extra €147.29 · as of ${clock}`)
+  assert.ok(lineText(narrow).length <= SIDEBAR_ROW_WIDTH, lineText(narrow))
+  assert.ok(narrow.segments.every((segment) => segment.role === "muted"), "every piece muted, nothing reads as current")
+  assert.equal(narrow.state, "ok", "no `in use` or warning on an old figure")
+
+  assert.equal(lineText(lines(old, 60)[1]).trim(), `extra €147.29 of €300 · as of ${clock}`, "the limit when it fits")
+  const off = lines(extraReading({ enabled: false, observedAt: readAt, freshUntil: NOW - 1 }))[1]
+  assert.equal(lineText(off).trim(), `extra usage off · as of ${clock}`)
+
+  // Still current: unchanged.
+  const current = lines(extraReading({ observedAt: readAt, freshUntil: NOW + 1 }))[1]
+  assert.equal(lineText(current).trim(), "extra €147.29 of €300 · in use")
+  // Read on another day: the date too.
+  const yesterday = NOW - 20 * 60 * 60_000
+  assert.match(
+    lineText(lines(extraReading({ observedAt: yesterday, freshUntil: yesterday + 1 }))[1]),
+    /as of \d\d-\d\d \d\d:\d\d$|as of \d\d:\d\d$/,
+  )
+})
+
+test("the extra-usage line sits above the login line, and gives up indentation before its amounts", () => {
+  const lines = accountUsageLines(
+    usage({ "a-very-long-account-name": { five_hour: reading({ status: EXTRA_USAGE_STATUS, utilization: 1.01 }) } }),
+    NOW,
+    SIDEBAR_ROW_WIDTH,
+    new Map(),
+    logins({ "a-very-long-account-name": { expiresAt: NOW + 2 * DAY } }),
+    undefined,
+    new Map(),
+    new Map([["a-very-long-account-name", extraReading({ usedMinor: 1234567, limitMinor: 5000000 })]]),
+  )
+  assert.deepEqual(lines.map((line) => line.window), ["five_hour", EXTRA_USAGE_LINE, LOGIN_LINE])
+  assert.equal(lineText(lines[1]).trim(), "extra €12345.67 of €50000 · in use")
+  for (const line of lines) assert.ok(lineText(line).length <= SIDEBAR_ROW_WIDTH, lineText(line))
+})
+
+test("an API-key account's credit and a claude.ai account's extra usage show side by side", () => {
+  const credit: ApiCreditFigure = {
+    grantUsd: 100,
+    leftUsd: 95.4679,
+    spentUsd: 4.5321,
+    calls: 24,
+    unpriced: 0,
+    renewalDay: 26,
+    cycleStart: new Date(2026, 8, 26).getTime(),
+    resetsAt: new Date(2026, 9, 26).getTime(),
+    computedAt: NOW,
+  }
+  const lines = accountUsageLines(
+    usage({ appical: { five_hour: reading({ utilization: 1.01, status: EXTRA_USAGE_STATUS }) } }),
+    NOW,
+    SIDEBAR_ROW_WIDTH,
+    known({ api: {}, appical: {} }),
+    logins({ api: { expiresAt: NOW + 2 * DAY }, appical: { expiresAt: NOW + 2 * DAY } }),
+    undefined,
+    new Map([["api", credit]]),
+    new Map([["appical", extraReading()]]),
+  )
+  assert.deepEqual(
+    lines.map((line) => [line.account, line.window]),
+    [
+      ["api", API_CREDIT_LINE],
+      ["api", LOGIN_LINE],
+      ["appical", "five_hour"],
+      ["appical", EXTRA_USAGE_LINE],
+      ["appical", LOGIN_LINE],
+    ],
+  )
+  assert.equal(lineText(lines[0]), "api · $95.47 of $100 left · 10-26")
+  assert.equal(lineText(lines[3]).trim(), "extra €147.29 of €300 · in use")
+  for (const line of lines) assert.ok(lineText(line).length <= SIDEBAR_ROW_WIDTH, lineText(line))
+
+  // Each reading belongs to its own account: neither line moves to the other.
+  const swapped = accountUsageLines(
+    usage({ appical: { five_hour: reading() } }),
+    NOW,
+    SIDEBAR_ROW_WIDTH,
+    known({ api: {}, appical: {} }),
+    new Map(),
+    undefined,
+    new Map([["api", credit]]),
+    new Map([["appical", extraReading()]]),
+  )
+  assert.equal(swapped.filter((line) => line.window === API_CREDIT_LINE && line.account === "api").length, 1)
+  assert.equal(swapped.filter((line) => line.window === EXTRA_USAGE_LINE && line.account === "appical").length, 1)
+  assert.equal(swapped.some((line) => line.account === "api" && line.window === EXTRA_USAGE_LINE), false)
 })

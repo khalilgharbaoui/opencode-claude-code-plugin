@@ -19,10 +19,12 @@ import {
   formatRefusalFallbackNote,
   formatResultFailureNote,
   isRateLimitRejected,
+  isServedOnExtraUsage,
   parseCredentialExpiresAt,
   parsePromptBlock,
   parseRateLimitEvent,
   parseRefusalFallback,
+  parseSystemInit,
   reportCompactBoundary,
   reportConversationReset,
   reportRefusalFallback,
@@ -33,11 +35,15 @@ import {
   resetsAtToMs,
 } from "./cli-events.js"
 import {
+  EXTRA_USAGE_STATUS,
+  extraUsageState,
   recordLoginExpiry,
   recordRateLimitObservation,
   recordUsageReading,
   resolveLoginExpiryWarnDays,
 } from "./account-usage.js"
+import { noteApiCreditLogin, noteApiCreditResult } from "./api-credit-ledger.js"
+import { noteExtraUsageLogin } from "./extra-usage-fetch.js"
 import {
   accountBlockKind,
   formatAccountBlockNote,
@@ -50,6 +56,7 @@ import {
   extractTurnStats,
   footerCostUsd,
   formatTurnStatsBlock,
+  turnPayer,
   turnStatsLogPayload,
 } from "./turn-stats.js"
 import {
@@ -169,6 +176,12 @@ export interface StreamParserContext {
    * names it from here on.
    */
   onRefusalFallback?: (model: string) => void
+  /**
+   * A `result` on an account served on paid extra usage, this turn or as the
+   * store still has it (h #g342): the sidebar's extra-usage amount is read
+   * again, when `showExtraUsage` shows it.
+   */
+  onExtraUsage?: () => void
   handleControlRequest: (
     msg: ClaudeStreamMessage,
     proc: import("child_process").ChildProcess,
@@ -364,6 +377,17 @@ export function createLineHandler(
           })
         }
         reportFastModeState(msg, ctx.fastMode, "init")
+        const apiKeySource = parseSystemInit(msg)?.apiKeySource
+        // How the account logs in, for `apiCredits` (h #g343): only an API
+        // key spends the API credit. A map lookup unless it is configured.
+        noteApiCreditLogin(ctx.usageAccount, apiKeySource)
+        // And for `showExtraUsage` (h #g344): an API-key account is never
+        // read. A map lookup unless the watch runs and the login changed.
+        noteExtraUsageLogin(ctx.usageAccount, apiKeySource)
+        // Which credential this turn bills to, for the cost line's payer
+        // (h #g342). A reused process writes `init` on every turn, so this is
+        // always the current one.
+        if (apiKeySource) state.apiKeySource = apiKeySource
         reportSystemInit(msg, {
           ignoreAnthropicApiKey: ctx.config.ignoreAnthropicApiKey,
           configDir: ctx.accountConfigDir,
@@ -489,6 +513,11 @@ export function createLineHandler(
         // process and returns null on a repeat: the second rejection in
         // a session is still a rejection this turn has to act on.
         const info = parseRateLimitEvent(msg)
+        // Served from paid extra usage (h #g342): not a limit, the turn goes
+        // on. The cost line names it, and the account is recorded as on
+        // extra usage until the window resets rather than as refused.
+        const onExtraUsage = !!info && isServedOnExtraUsage(info)
+        if (onExtraUsage) state.servedOnExtraUsage = true
         if (info && isRateLimitRejected(info)) {
           state.accountLimitHit = {
             resetsAt: info.resetsAt ?? info.overageResetsAt,
@@ -509,7 +538,7 @@ export function createLineHandler(
         if (info) {
           recordRateLimitObservation(ctx.usageAccount, {
             window: info.rateLimitType,
-            status: info.status,
+            status: onExtraUsage ? EXTRA_USAGE_STATUS : info.status,
             utilization: info.utilization,
             resetsAt: resetsAtToMs(info.resetsAt),
             windows: info.windows
@@ -1371,6 +1400,17 @@ export function createLineHandler(
         if (loginEnds !== undefined) {
           recordLoginExpiry(ctx.usageAccount, loginEnds, resolveLoginExpiryWarnDays(ctx.config.loginExpiryWarnDays))
         }
+        // What an API-key account has left of its monthly API credit
+        // (`apiCredits`, h #g343): its transcripts are read off the turn, on a
+        // timer, once Claude Code has written this turn's last records.
+        noteApiCreditResult(ctx.usageAccount)
+
+        // The turn's calls are billed by now: read the extra-usage amount
+        // again for an account that paid with it (h #g342). Only with
+        // `showExtraUsage`, and throttled where it is wired.
+        if (ctx.onExtraUsage && (state.servedOnExtraUsage || extraUsageState(ctx.usageAccount) !== undefined)) {
+          ctx.onExtraUsage()
+        }
 
         // A rewound thread's fork that never started (its cut was not in the
         // parent's transcript) reports the id it would have had, and nothing
@@ -1613,6 +1653,17 @@ export function createLineHandler(
         }
 
         const turnStats = extractTurnStats(msg)
+        // What paid (h #g342), only when the footer is asked to say so: an
+        // API key, this turn's own extra-usage event, or an account the store
+        // still has on extra usage (a reused process's later turns carry no
+        // event), else the plan.
+        if (ctx.config.turnStats === true && ctx.config.turnStatsPayer === true) {
+          const payer = turnPayer({
+            apiKeySource: state.apiKeySource,
+            onExtraUsage: state.servedOnExtraUsage || extraUsageState(ctx.usageAccount) !== undefined,
+          })
+          if (payer) turnStats.payer = payer
+        }
         state.resultMeta = {
           sessionId: msg.session_id,
           costUsd: msg.total_cost_usd,

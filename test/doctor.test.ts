@@ -992,6 +992,68 @@ test("the account logins section lists each login's end, what is left and the no
 })
 
 // ---------------------------------------------------------------------------
+// Extra usage (h #g342)
+// ---------------------------------------------------------------------------
+
+test("the extra usage section lists each reading and each kept consent, and nothing when there are none", () => {
+  const now = Date.now()
+  const text = formatDoctorReport({
+    ...report,
+    funds: {
+      extra: new Map([
+        ["appical", { enabled: true, usedMinor: 14729, limitMinor: 30000, decimals: 2, currency: "EUR", observedAt: now - 120_000 }],
+        ["default", { enabled: false, decimals: 2, observedAt: now }],
+      ]),
+      consents: new Map([["appical", { until: now + 3_600_000, at: now }]]),
+      reads: new Map(),
+    },
+  })
+  assert.match(text, /\*\*Extra usage\*\*/)
+  assert.match(text, /\| appical \| on \| €147\.29 \| €300 \| 2m ago \|/)
+  assert.match(text, /\| default \| off \| - \| - \|/)
+  assert.match(text, /\| appical \| \d{4}-\d\d-\d\d \d\d:\d\d \|/)
+  assert.doesNotMatch(
+    formatDoctorReport({ ...report, funds: { extra: new Map(), consents: new Map(), reads: new Map() } }),
+    /Extra usage\*\*/,
+  )
+  assert.doesNotMatch(formatDoctorReport(report), /Extra usage\*\*/)
+})
+
+test("the extra usage section says when each account was read, the last refusal and when it is read next (h #g344)", () => {
+  const now = Date.now()
+  const text = formatDoctorReport({
+    ...report,
+    funds: {
+      extra: new Map([
+        // Kept through a backoff, past its freshUntil: marked old.
+        ["appical", { enabled: true, usedMinor: 14729, limitMinor: 30000, decimals: 2, currency: "EUR", observedAt: now - 40 * 60_000, freshUntil: now - 10 * 60_000 }],
+      ]),
+      consents: new Map(),
+      reads: new Map([
+        ["appical", { attemptedAt: now - 5 * 60_000, refusal: "http-429", refusedAt: now - 5 * 60_000, failures: 2, notBefore: now + 25 * 60_000 }],
+        ["default", { attemptedAt: now - 3 * 60_000 }],
+        ["api", { attemptedAt: now - 60 * 60_000, apiKeyAt: now - 30 * 60_000 }],
+      ]),
+    },
+    extraUsageIntervalMs: 15 * 60_000,
+  })
+  assert.match(text, /\| appical \| on \| €147\.29 \| €300 \| 40m ago, old \|/)
+  assert.match(text, /\| account \| last read \| last refusal \| next read \|/)
+  assert.match(text, /\| appical \| 5m ago \| http-429, 5m ago \(2 in a row\) \| in 2[45]m \(backoff\) \|/)
+  assert.match(text, /\| default \| 3m ago \| - \| in 1[12]m \|/)
+  assert.match(text, /\| api \| 1h 0m ago \| - \| never \(API-key login\) \|/)
+
+  // With the watch off in this process, nothing is read next; a read state alone still prints the section.
+  const off = formatDoctorReport({
+    ...report,
+    funds: { extra: new Map(), consents: new Map(), reads: new Map([["default", { attemptedAt: now - 60_000 }]]) },
+    extraUsageIntervalMs: null,
+  })
+  assert.match(off, /\*\*Extra usage\*\*/)
+  assert.match(off, /\| default \| 1m ago \| - \| off \|/)
+})
+
+// ---------------------------------------------------------------------------
 // Progress estimate (h #g251)
 // ---------------------------------------------------------------------------
 
@@ -1149,4 +1211,60 @@ test("the doctor lists the model limits the operator set, and nothing when there
   assert.match(text, /\| `claude-sonnet-5-5@work` \| 654321 \| built-in \| 7777 \|/)
   // Model ids and numbers only, so a bundle keeps the table whole.
   assert.match(formatDoctorReport(withholdFreeText({ ...report, userModelLimits })), /\| 123456 \|/)
+})
+
+// ---------------------------------------------------------------------------
+// API credit (h #g343)
+// ---------------------------------------------------------------------------
+
+test("the API credit section shows each configured account's figure, or why its line is off", () => {
+  const local = (year: number, month: number, day: number) => new Date(year, month - 1, day).getTime()
+  const now = local(2026, 12, 12) + 21 * 60 * 60 * 1000
+  const apiCredits = {
+    configured: true,
+    accounts: [
+      {
+        account: "api",
+        plan: {
+          account: "api",
+          configDir: "/config/api",
+          grantUsd: 100,
+          renewalDay: 26,
+          prefilled: ["grantUsd", "renewalDay"] as Array<"grantUsd" | "renewalDay">,
+          prefillFrom: "default",
+        },
+        login: "api-key" as const,
+        figure: {
+          grantUsd: 100,
+          leftUsd: 95.4679,
+          spentUsd: 4.5321,
+          calls: 24,
+          unpriced: 1,
+          renewalDay: 26,
+          cycleStart: local(2026, 11, 26),
+          resetsAt: local(2027, 12, 26),
+          computedAt: now,
+        },
+        transcripts: 3,
+      },
+      {
+        account: "work-api",
+        plan: { account: "work-api", configDir: "/config/work-api", renewalDay: 3, prefilled: [], prefillReason: "several-max-logins", refused: "no-grant" as const },
+        refused: "no-grant" as const,
+        transcripts: 0,
+      },
+    ],
+    problems: [{ account: "api", field: "grantUsd", reason: "not-a-positive-amount" }],
+  }
+  const text = formatDoctorReport({ ...report, apiCredits })
+  assert.match(text, /\*\*API credit\*\*/)
+  assert.match(text, /\| api \| ≤\$95\.47 of \$100 \| 2026-11-26 to 2027-12-26 \| 24, 1 unpriced \| grant \$100 \(from default's Max login\); renews on day 26 \(from default's Max login\) \| shown, 3 transcripts read, login: api-key \|/)
+  assert.match(text, /\| work-api \| - \| - \| - \| no grant; renews on day 3 \| not shown: no grant: set `grantUsd` \(more than one configured login is on a Max plan/)
+  assert.match(text, /Ignored `apiCredits` setting: account `api`, `grantUsd` \(not-a-positive-amount\)/)
+  assert.match(text, /leads the Console's billing page/)
+  // Nothing configured, or a report built without the field: no section.
+  assert.doesNotMatch(formatDoctorReport(report), /API credit/)
+  assert.doesNotMatch(formatDoctorReport({ ...report, apiCredits: { configured: false, accounts: [], problems: [] } }), /API credit/)
+  // Amounts, dates and names only, so a bundle keeps the row.
+  assert.match(formatDoctorReport(withholdFreeText({ ...report, apiCredits })), /\| api \| ≤\$95\.47 of \$100 \|/)
 })

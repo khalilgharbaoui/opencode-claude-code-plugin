@@ -15507,3 +15507,268 @@ PR [#216](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/21
 Shipped as v0.81.5 on 2026-12-12 (PR #216), a patch release: CI green on Linux and Windows on the PR head, on
 the merge commit `03e65fd` before the tag and on the release commit `82e2c2b`, the publish confirmed by the
 `Publish package` step's tail and the version document's shasum (`7ed5982e`), with a GitHub Release.
+
+## Paid extra usage, shown and asked about (2026-12-12)
+
+h #g342. The maintainer, verbatim: "i think flow should be warn me when extra usage kicks in / sometimes i rather
+switch to default account.. than finish that because its 300 per month gijs told me / also i like the plugin to
+show the extra usage amount from claude in the sidebar beneath its account / as for the api account show how much
+there is left there / i need more info so i can decide which resources to use when / how can i go about this that
+its all transparant for me", on scope "this should not effect other users of the plugin because its open source",
+and "make it something good and generic so it work on for all who use this plugin". Five items were decided; the
+API account's balance (item 3) was split into its own lane the same evening, maintainer verbatim: "API balance
+first (Recommended)" (h #g343). This entry is items 1, 2, 4 and 5. Everything new is off by default except item 1,
+which corrects a misreading.
+
+**1. Extra usage is not a refusal.** Measured on Claude Code 2.1.346 on 2026-12-12, account appical: a
+`rate_limit_event` `{status: "rejected", rateLimitType: "five_hour", utilization: 1.01, isUsingOverage: true,
+overageStatus: "allowed"}` arrived on a turn that went on to make tool calls and answer, paid from the account's
+extra usage. `isRateLimitRejected` counted it as a refusal, so plugin.log printed "Claude Code rejected this
+request", the turn set `accountLimitHit` and the limit was remembered for a serving account. `isServedOnExtraUsage`
+(`isUsingOverage` true and `overageStatus` `allowed` or `allowed_warning`) now comes first: no refusal, a NOTICE
+("serving this account on paid extra usage", its own dedup key), and the window recorded as `extra_usage`
+(`EXTRA_USAGE_STATUS`) rather than `rejected`. `isPlanWindowSpent` reads both as spent, so a window on extra usage
+crosses no threshold (the sidebar says it), is at or over for `accountUsageAtOrOver`, mutes five-hour headroom in
+the sidebar like a refused week, and stays spent in `unifiedWindows` on the same terms as a refusal.
+`isAccountKnownUnavailable` counts an account on extra usage, so `"auto"`, `nextUsageSwitchAccount` and the cache
+keepalive never move work onto paid usage, which is what they did before through the misread `rejected`. An overage
+Claude Code refused (`overageStatus: "rejected"`) is still a refusal.
+
+**2. The amount, in the sidebar (`showExtraUsage`).** Headless `/usage` prints no extra-usage figures; the endpoint
+Claude Code's own `/usage` panel reads does: `GET https://api.anthropic.com/api/oauth/usage`, bearer token,
+`anthropic-beta: oauth-2025-04-20`. Measured read-only on 2026-12-12 through `src/extra-usage-fetch.ts` itself:
+appical (Team) `{enabled: true, usedMinor: 14729, limitMinor: 30000, decimals: 2, currency: "EUR"}`, default (Max)
+`{enabled: false}`, the api login no token. The amounts are minor units; the answer names no date the monthly
+budget renews, so the sidebar shows none rather than guess. The token is the account's own claude.ai login: macOS
+Keychain service `Claude Code-credentials` (no `CLAUDE_CONFIG_DIR`) or `Claude Code-credentials-` plus the first 8
+hex of sha256 of the exact `CLAUDE_CONFIG_DIR` value, account `$USER`; every configured account's item on this Mac
+is named that way (checked by exit code, no secret printed), an API-key login's item holds no `claudeAiOauth`, and
+the home directory's `.credentials.json` was 48 days past its expiry while the Keychain item was current, which is
+why the Keychain is read first and the file only as the fallback. The token is used for one request and dropped,
+never logged or stored, and an expired one is never refreshed (a refresh rotates the login's refresh token under
+Claude Code). Any failure deletes the reading. One process-wide watch (`ensureExtraUsageWatch`, a `Symbol.for`
+key, because opencode 2 runs its provider transform on every reload and a rebuild loads another copy, h #g268)
+reads every configured account at startup and every 15 minutes (a number sets 5 to 60); a `result` on an account
+on extra usage reads it again, at most once a minute. The reading goes to `account-funds.json` (`0600`, merge on
+write, bounded, an hour's life on screen), which the TUI reads with one `stat` per tick. The line:
+`extra €147.29 of €300 · in use` (amount `cost`, limit `tier`, `in use` warning, `limit reached` error), or
+`extra usage off`, under the account's usage lines and above its login line; a window on extra usage reads
+`5h extra usage` in the warning colour. The doctor gained an `Extra usage` section.
+
+**4. The gate (`extraUsageAsk`).** In the prologue, once the spawn's account is settled and before anything is
+killed, carried, spawned or sent: a new turn (the newest message is the operator's and no proxied call is parked)
+on an account the usage store (read fresh) has on extra usage, with no consent for that window, on a top-level
+session with opencode's `question` tool, ends the step on one synthetic `question`. `continue` is stored in
+`account-funds.json` until the window resets (an hour's slack, because the CLI rounds resets), so it asks once per
+account per window across sessions and restarts. An account is the failover form's switch (an override until the
+reset, keyed on the provider's account, a NOTICE rather than the limit's WARN; the conversation carried or
+replayed; the `▌ **account failover:**` note saying `"appical" is on paid extra usage`) with one difference: the
+operator's own message is sent there as written, not a continuation note, because it was never sent anywhere.
+`stop`, a dismissal or anything else ends on one `▌ **extra usage:**` note with a `stop` finish and nothing spawned,
+and is not remembered. The form's ids start `extra_usage_gate_`; `stripAccountFailoverParts` strips them like the
+failover form's, and the answer turn takes them out of the prompt before anything counts its messages, so the
+operator's message is the newest again. An answer whose question this process did not ask (a restart in between)
+is not read and the gate asks again. The turn that first crosses into extra usage cannot be stopped: its event
+arrives with its own request.
+
+**5. Who paid (`turnStatsPayer`).** With `turnStats`, the footer names `(plan usage)`, `(extra usage)` or
+`(API credits)` after the cost, from the turn's `system`/`init` `apiKeySource` (any key source is API credits,
+`oauth` a claude.ai login) and the served-on-extra-usage event, or the store still having the account on extra
+usage (a reused process's later turns carry no event). No `init` (the interactive transport) or `none` names no
+payer unless on extra usage. Off by default so an existing `turnStats` footer is byte-identical.
+
+**Beside h #g343.** PR #220 (the API account's balance) merged first and was released as v0.82.0; the
+maintainer's decision for this lane, verbatim: "Rebase, release right after (Recommended)". Both features read one
+line list: `accountUsageLines(usage, now, width, known, logins, active, credits, extra)`, the credit line laid in
+first (in place of an API-key account's `no reading yet`, h #g343), then each listed account's extra-usage line and
+login line under its last line, the credit line included. An API-key account has no claude.ai token, so the
+extra-usage watch never holds a reading for it, and a claude.ai account is never counted by `apiCredits` (its
+login kind turns the figure off), so one account never shows both; a test lays out an `api` account's credit line and
+an `appical` account's extra-usage line in one list, each with its login line last. The footer's `(API credits)` is
+read off the login, so it names an API-key account whether or not `apiCredits` is configured. Both stores are read
+by the TUI with one `stat` a tick each; the init frame's `apiKeySource` is parsed once and handed to both.
+
+Not measured: a live turn on the gate through opencode (the fake-CLI tests drive the real `doStream` for every
+path), the sidebar drawn in a live TUI, and the endpoint's answer on a login whose monthly limit is reached
+(`spend_limit_reached` is parsed but no such login was at hand).
+
+Tests: `test/extra-usage-stream.test.ts` (7, POSIX), `test/extra-usage-fetch.test.ts` (11),
+`test/extra-usage-gate.test.ts` (10, the four fake-CLI ones POSIX), `test/account-funds.test.ts` (6), and additions
+to `test/cli-events.test.ts`, `test/account-usage.test.ts`, `test/turn-stats.test.ts`,
+`test/account-sidebar.test.ts` (one beside h #g343's line) and `test/doctor.test.ts`. Gate: typecheck, the full
+suite (2,630 passing after the rebase onto v0.82.0), the build, `generate:log-messages` (two NOTICE messages
+added).
+
+## API credit left on an API-key account (2026-12-12)
+
+h #g343. The maintainer has one API-key account (`api`, config dir `~/.claude-api`, `apiKeySource` `/login managed
+key`) in a Console organization whose balance is the $100 monthly API credit his Max plan includes, and the sidebar
+showed nothing about it. His decisions, verbatim: "API balance first (Recommended)", offered as "A new lane builds only
+the API line (transcripts + cycle, as you chose) from master, in its own small PR"; the source, "Transcripts + cycle
+(Recommended)", offered as "exact per call, live, opt-in. Sidebar: 'api · $95.47 of $100 left · resets 12-26'. Grant
+and renewal day are settings, prefilled from your Max plan where it's unambiguous." His scope rule: "this should not
+effect other users of the plugin because its open source so we need to be carefull here", and "make it something
+good and generic so it work on for all who use this plugin not just only me". So `apiCredits` is off unless the
+operator names an account, display only, and never changes a turn. The rest of the funds plan is h #g342's lane.
+
+**No endpoint knows the balance.** Measured read-only on 2026-12-12 before the lane: the docs index and the Admin API
+reference have no balance route, no response header carries one, Claude Code's own
+`/api/oauth/organizations/:org/prepaid/credits` answers only for a claude.ai token's own organization, and an
+API-key login keeps no OAuth token. So the figure is counted, with no network call and no Keychain read.
+
+**The source.** Every `isApiCallRecord` record under `<configDir>/projects/**/*.jsonl`, counted once per
+`message.id` across every file (one call is one record per content block, each repeating its final usage, h #g174;
+a fork copies its parent's records, ids included), priced with `apiCallCostUsd` (the list price the CLI's
+`cost-state` agrees with to the digit, h #g208). On `~/.claude-api` since 2026-11-26: 3 transcripts, 24 calls, none
+unpriced, $4.5321, which is what the throwaway probe computed the same day.
+
+**The carry hazard, measured.** A copy carried in from another account (h #g218) holds that account's calls. Rule:
+a call counts only when its record is LATER than its file's birth time. On this Mac, `copyFile(src, dst,
+COPYFILE_EXCL)` (what `carryTranscriptToAccount` calls) gave the copy a birth time equal to the source's last
+modification (a probe: source born 20:03:51.100, last written 52.601, copied at 54.103; the copy's birth read 52.601),
+so every record the copy brought is at or before it. Linux (statx) and Windows give a new file the copy's own time,
+later still. Over every transcript of the maintainer's three config dirs (678 files, 36,628 calls, read-only), no
+call was at or before its own file's birth, so the rule drops nothing native; none of them held a carried copy or a
+fork either, so on this machine the rule changes nothing today. A filesystem with no birth time (Node reports 0, or
+exactly the change time when libuv has no statx) counts everything, which the docs say. Same-account forks rely on
+the id dedupe as well, since nothing measured says Claude Code keeps a copied record's time.
+
+**Prefill.** Only where a setting is missing and only when unambiguous: exactly one configured account whose
+`.claude.json` says `organizationType: "claude_max"`. Its renewal day is the local day of `subscriptionCreatedAt`;
+its grant is $100 only on `default_claude_max_5x`. Anthropic's page now names Max $100 and Ultra $200 (the CLI's own
+strings say "Max or Ultra"), and no organization type or tier in 2.1.346 names Ultra, so a Max login on another tier
+may be Ultra and its grant is left to the operator. Team logins do not count (Team credits are claimed by an owner,
+per seat). On this machine: `default` is `claude_max` / `default_claude_max_5x`, subscription 2026-04-26T18:03Z
+(the 26th, local), `appical` is `claude_team`, `api` has no organization type, so `"api": {}` resolves to $100 and the
+26th. Only those three `oauthAccount` fields are read.
+
+**The cycle and the Console.** From local midnight on the renewal day; a day past a month's end is its last day. The
+Console's billing page lags: a $0.0025 turn at 01:17 moved it from $100.00 to $99.99 although $2.40 had been spent
+23:18 to 00:04, and it later showed $98.04 after $4.53 had been spent. So the plugin's figure leads it, and a
+`consoleBalanceUsd` read at `consoleBalanceAt` inside the cycle is counted down by the calls after it, with the
+documented risk of counting the lag's calls twice.
+
+**Built.** `src/api-credit.ts` (the store `api-credit.json`, the cycle, `figureFromCalls`, `currentFigure`, the TUI's
+changed-only reader; imports nothing that logs), `src/api-credit-ledger.ts` (settings, prefill, the incremental read:
+an offset per file, partial lines and UTF-8 sequences held back, a shrunk or replaced file read again from 0, async a
+megabyte at a time; at startup beside `registerSidebarAccounts` on both majors, and 1 s after each `result` on the
+account; `noteApiCreditLogin` on every init: `oauth` or `none` deletes the figure and keeps it off across restarts),
+`src/api-credit-sidebar.ts` (the line, in place of `no reading yet`, else under the account's lines; it gives up
+`resets`, then `of $100`, then the date, before it cuts; on a 36-cell row `api · $95.47 of $100 left · 12-26`), and
+the doctor's `API credit` table. Two WARNs, both regenerated into `src/log-messages.ts`, data keys already allowlisted.
+A first test run found one real bug: a figure the subscription guard had deleted was never written back when the key
+returned, because the "unchanged" check compared against this process's last write; `noteApiCreditLogin` now forgets
+it.
+
+**Live.** The ledger against the real `~/.claude-api` (scratch state dir): $95.47 of $100, 2026-11-26 to 2026-12-26,
+24 calls, both settings prefilled from `default`. A scratch opencode 2.5.1 TUI (`oc2-tui-probe.sh`, scratch XDG dirs,
+this worktree's `dist`, `apiCredits: { api: {} }`): the server half wrote the figure at startup, and after one Haiku
+5.5 turn on `default` the Accounts section read `api · $95.47 of $100 left · 12-26` (amount 158,231,122, date
+118,153,254, separators 128,128,128), above `appical · Team · no reading yet` and `default · 5h 72% left`.
+
+**Not counted, documented.** Calls Claude Code writes no transcript for or whose transcript the plugin deletes (a
+`/btw` side question, `leanGenerate`, `titleModel`, the compaction fork and the interactive aside fork), and anything
+off this machine. In the backlog.
+
+Tests: `test/api-credit.test.ts` (13), `test/api-credit-ledger.test.ts` (15), `test/api-credit-sidebar.test.ts` (8),
+`test/api-credit-stream.test.ts` (2, POSIX only, on the Windows skip list) and one in `test/doctor.test.ts`. Gate:
+typecheck, the full suite (2,582 passing), the build; `dist/tui.js` holds no logger string.
+
+Shipped as v0.82.0 on 2026-12-12 (PR #220), a minor release: CI green on Linux and Windows on the PR head, on the
+merge commit `0000354` before the tag and on the release commit `402999b`, the publish confirmed by the `Publish
+package` step's tail and the version document's shasum (`e8f1c12b`), with a GitHub Release.
+
+Shipped as v0.83.0 on 2026-12-13 (PR #219), a minor release: CI green on Linux and Windows on the rebased PR head
+`ecd20fc`, on the merge commit `01fdcb7` before the tag and on the release commit `1cd5f49`, the publish confirmed
+by the `Publish package` step's tail and the version document's shasum (`07d3d3e9`), with a GitHub Release.
+
+## Extra usage reads that tripped the endpoint's rate limit (2026-12-13)
+
+h #g344. Measured the night v0.83.0 shipped (h #g342). The maintainer turned `showExtraUsage` on and restarted
+opencode. At 00:26 local the reads worked (`appical` on, 14729 of 30000 EUR; `default` off). After the restart at
+00:27, `fetchExtraUsage` answered `{kind: "refused", reason: "http-429"}` for both `appical` and `default`, measured
+by calling it directly at about 00:35; `refreshExtraUsage` deleted the reading on any refusal, so the sidebar line
+vanished and `account-funds.json` held `extra: {}`. Three `opencode serve --stdio` processes run on this Mac at once
+(one per window), and the `Symbol.for` watch is per PROCESS, so each read every account at its start, every
+interval and after each paid turn: five reads of each account landed within 100 ms at 23:26:29Z in plugin.log.
+`api/oauth/usage` (the endpoint Claude Code's `/usage` panel reads) rate-limits that.
+
+**Refusals, in two classes.** One that says nothing about the account (HTTP 408, 429, 5xx, a timeout, a network
+error, an expired access token) keeps the last reading. One that does (no claude.ai login, 401, 403, any other HTTP
+error, an answer of another shape) deletes it, as every refusal did before. `isTransientRefusal` is the line,
+`planExtraUsageRead` the whole policy in one place. An expired access token was a deletion before (`no-token`); it
+is `login-expired` now, kept, with no request and no extra wait, because Claude Code's next turn on the account
+refreshes it. On macOS a Keychain item that holds no claude.ai login (an API key) is believed over an expired
+`.credentials.json`, or an API-key account with a stale file would have read as `login-expired` every interval.
+
+**Backoff.** A transient refusal that made a request waits the interval from the attempt (so a first refusal costs
+exactly the next interval), doubling with each refusal in a row (`failures`), capped at 60 minutes, or the answer's
+`retry-after` (whole seconds or an HTTP date, capped at six hours) when that is longer. The first version honoured
+`retry-after` alone; the one live check at the end (below) answered `429` with `retry-after: 0` while the endpoint
+kept refusing, which read literally is no backoff at all, so a `retry-after` can only lengthen the wait. A
+`retry-after` shorter than the interval never makes the watch read sooner either: the watch reads per interval, and
+only a turn (one-minute floor) can read inside it.
+
+**Machine-wide reads.** `account-funds.json` gained `reads`: per account `attemptedAt`, `notBefore`, `refusal`,
+`refusedAt`, `failures`, `apiKeyAt` (times and a reason token; an unknown field is never carried, a bad one is
+dropped, a state untouched for 30 days goes). Before a read a process calls `claimExtraUsageRead`, which refuses an
+account with `apiKeyAt`, one inside `notBefore`, and one any process attempted less than `minGapMs` ago (90% of the
+interval for the watch, `EXTRA_USAGE_TURN_REFRESH_MS` for a turn), else records `attemptedAt` in the same write.
+Two processes can both pass that check in the same instant, so after `EXTRA_USAGE_CLAIM_SETTLE_MS` (100 ms) the
+reader checks that no newer `attemptedAt` landed (`extraUsageClaimStands`); the newer one reads. A claim lost to an
+unrelated write still stands, so a lost write never costs a read. This uses only times, not a claimant id, so the
+store keeps to names, times and reason tokens. The outcome (reading and next state) is one write
+(`recordExtraUsageOutcome`), from the state the file held, so `failures` counts across processes. N windows now
+cost one read per account per interval.
+
+**API-key accounts.** The first read of an account with no claude.ai login records `no-oauth-login` with a six-hour
+`notBefore` (`EXTRA_USAGE_LOGIN_RECHECK_MS`), so the Keychain is not asked again for six hours by any process.
+`noteExtraUsageLogin`, called from the stream parser beside `noteApiCreditLogin`, reads `init`'s `apiKeySource`
+(`loginKindOf`, h #g343): an API key sets `apiKeyAt` and the account is never read; a claude.ai login lifts it and a
+`no-oauth-login` wait, so the next pass reads it. It does nothing unless the watch runs in the process, and costs a
+map lookup when the login did not change.
+
+**What an old reading looks like.** A reading carries `freshUntil`, two intervals after it was taken. Past it the
+sidebar draws it muted with the time it was read, `extra €147.29 · as of 00:26` (the limit is given up before the
+time on a 36-cell row; a reading from another day shows `MM-DD HH:MM`), with no `in use` or `limit reached`, and
+the `extraUsageAsk` question leaves it out. `EXTRA_USAGE_READING_MAX_AGE_MS` went from one hour to 12, because a
+reading kept through a backoff is the point and a `retry-after` may ask for six hours. Since a reading now lingers
+that long, a config pass with `showExtraUsage` off forgets every reading and read state (`forgetExtraUsageReads`;
+the gate's consents stay), so turning it off clears the sidebar at the next start. A reading written by v0.83.0 has
+no `freshUntil` and counts as current for 30 minutes.
+
+**Logging and the doctor.** A refusal is one INFO line, `could not read the account's extra usage` with `account`,
+`reason`, `kept` and `retryInMs`, once per account per change of reason, judged against the reason the store held,
+so N processes log it once; the same reason again is DEBUG. `retryInMs` and `login` joined the bundle allowlist
+(duration, enum), though an INFO line is never bundled. The doctor's `Extra usage` section marks an old reading and
+lists each account's last read, last refusal (with the count in a row) and next read (`in 24m (backoff)`, `next
+pass`, `never (API-key login)`, `off` when the watch does not run in that process).
+
+**A rebuild loaded without a restart.** opencode 2 re-imports a rebuild into every running opencode and the new
+copy takes over at the first quiet turn (h #g268, h #g269), but the watch is one process-wide entry and
+`ensureExtraUsageWatch` returns early when the running entry's key string matches. v0.83.0 kept its watch under
+`Symbol.for("opencode-claude-code-plugin.extra-usage-watch.v1")` with the same `"<interval>|<accounts>"` string, so
+a window that loaded this build without a restart kept v0.83.0's watch: per-process reads that delete a reading on
+a 429. Three opencode windows run on this Mac, two since before v0.83.0, and the maintainer should not have to quit
+windows that may hold running sessions. So the watch moved to `...extra-usage-watch.v2`, and every pass of
+`ensureExtraUsageWatch` first stops every entry under a key in `RETIRED_WATCH_KEYS` (`.v1`; every v0.83.0 entry has
+`stop()`, called inside a try, so a throwing one cannot keep this build's watch from starting) and clears it, before
+the early return, so an old watch put back on `.v1` later is stopped at the next pass too. The entry is a contract
+between builds, as `src/plugin-copies.ts`'s is: it may only grow, and a change an older build could not run under
+takes a new key, with the old key added to `RETIRED_WATCH_KEYS`. In-flight reads the old watch had started finish
+with its old logic; nothing new starts. Three tests in `test/extra-usage-fetch.test.ts` (a v1 entry with the same
+key string stopped and replaced, a second pass keeping the v2 entry, a throwing `stop()`, and a v1 entry put back
+after the v2 watch started), all three failing against the previous commit's source.
+
+**The one live check**, at the end, as the brief allowed: `fetchExtraUsage(spawnConfigDirEnv("appical"))` at
+2026-12-12T23:51:04Z answered `{kind: "refused", reason: "http-429", retryAfterMs: 0}`: the login was still
+rate-limited about 25 minutes after the burst, and the header is the reason for the longer-wins rule above.
+
+Tests: `test/extra-usage-backoff.test.ts` (17, new), five more in `test/account-funds.test.ts`, one in
+`test/account-sidebar.test.ts`, one in `test/doctor.test.ts`, three in `test/extra-usage-fetch.test.ts` for the
+retired key; that file's watch test now expects a restarted watch to read only what no process read this interval. Gate: typecheck, the full suite, the
+build; `dist/tui.js` holds no logger string.
+
+Shipped as v0.83.1 on 2026-12-13 (PR #221), a patch release: CI green on Linux and Windows on the PR head `c6c2ab4`,
+on the merge commit `feb8d3f` before the tag and on the release commit `351c7df`, the publish confirmed by the
+`Publish package` step's tail and the version document's shasum (`4778d19b`), with a GitHub Release.

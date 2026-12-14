@@ -111,6 +111,99 @@ in 9 days, and the login can end up to 3 days sooner. Log in again with
 
 **Limits.** Only a stored claude.ai login has a date: an API key, a token from the environment (`claude setup-token`) and other providers report none, and neither does a Claude Code before 2.1.318, so for those nothing changes. Claude Code does not ask the server, so a login revoked early still shows its date. The [interactive transport](../guides/interactive-transport.md) has no answer frame to read it from. The date is stored beside the usage readings in `account-usage.json`; it is a date, never a token.
 
+### API credit left on an API-key account
+
+Max, Ultra and Team plans include monthly Claude API credits (Max $100, Ultra $200, Team $20 or $100 per seat pooled up to $500), claimed into one Claude Console organization. They arrive each billing cycle shortly after the plan payment, are spent before any credits you bought, and expire at the cycle's end ([Anthropic's page](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)). If one of your accounts logs in with an API key from that organization, the plugin can show what is left of that credit under the account in the sidebar:
+
+```text
+api · $95.47 of $100 left · resets 12-26
+```
+
+It is off unless you turn it on, per account:
+
+```json
+{
+  "provider": {
+    "claude-code": {
+      "options": {
+        "accounts": ["work", "api"],
+        "apiCredits": {
+          "api": { "grantUsd": 100, "renewalDay": 26 }
+        }
+      }
+    }
+  }
+}
+```
+
+- `grantUsd` is the monthly credit in dollars, and `renewalDay` the day of the month your plan renews (1 to 31; a day past a month's end is that month's last day). Both are taken from your plan when that is unambiguous: if exactly one of your configured accounts is a claude.ai login on a Max plan, its renewal day is the day its subscription started, and its grant is $100 when it is on the Max 5x tier. A Max login on another tier may be Ultra, so set `grantUsd` there; Team logins are not used (Team credits are claimed by the team's owner, per seat). With everything taken from your plan, `"api": {}` (or `"api": true`) is enough.
+- The account must log in with an API key. Once Claude Code reports a claude.ai login (or no credential) on it, the line goes and the doctor says why.
+- On an install with no `accounts`, the one account is called `default`.
+
+**How it is counted.** Every API call Claude Code makes is written into the account's own session transcripts (`~/.claude-api/projects/` for an account called `api`). The plugin reads them, counts each call once, prices it at the list price of the model that served it (the same price Claude Code's own cost figure uses), and takes this cycle's total off the grant. It reads once at startup and again a second after each turn on the account, only the part of each file it has not read yet. A cycle starts at local midnight on the renewal day; Anthropic grants the credit shortly after the plan payment that day, so calls made on the renewal day before it arrives count against the new cycle.
+
+**It leads the Console.** The Console's billing page lags behind the calls: on 12 Dec 2026 a turn costing $0.0025 moved it from $100.00 to $99.99 although $2.40 of calls had been made in the two hours before, and it later showed $98.04 when $4.53 had been spent. So the plugin's figure is usually lower than the Console's. To start the count from a balance you read off the billing page, add it with the time you read it:
+
+```json
+"api": { "consoleBalanceUsd": 98.04, "consoleBalanceAt": "2026-12-12T10:00:00+01:00" }
+```
+
+The line then shows that balance minus the calls made after that time, until the cycle ends. Because of the lag, a balance read a few minutes after some calls may not include them yet, and those calls are then counted twice.
+
+**Limits.**
+
+- Only calls this machine's transcripts hold are counted: use of the same API key from another machine, a script or the Console's playground is not. Calls Claude Code writes no transcript for (a `/btw` side question, a lean title or generate call) are not counted either.
+- A model the plugin cannot price makes the amount a bound: `≤$95.47 of $100 left`, and the doctor names how many calls were unpriced.
+- Copies of another account's conversations carried into this account (when you switch accounts, see [Switching account by hand](#switching-account-by-hand)) are not counted, by the time each copy arrived. A filesystem that records no file creation time cannot tell, and counts them.
+- Give the API key its own account: everything in the account's transcripts is counted as API spend.
+- Which balance Anthropic draws a call from is Anthropic's decision. Its page lists the Agent SDK as covered and Claude Code itself as not; in the case measured above, the Console balance moved with the plugin's calls.
+
+**Where you see it.** The sidebar line replaces the account's `no reading yet`. The amount is in the success colour, the warning colour from 75% spent, and the error colour once nothing is left (`$3.20 over $100`). [`/claude-code-doctor`](../guides/doctor.md) lists the figure, the cycle, the calls counted, where the grant and renewal day came from, and why a line is not shown. The figure lives in `$XDG_STATE_HOME/opencode-claude-code-plugin/api-credit.json` (`0600`): account names, amounts, counts and dates.
+
+### Extra usage
+
+A claude.ai plan can have **extra usage** switched on: once a usage window is spent, Claude Code keeps answering and the requests are paid from the account's monthly extra-usage budget. Claude Code says so on the turn itself (its report reads `rejected` with `isUsingOverage: true`), and the plugin records the account as **on extra usage until the window resets**, never as refused:
+
+- The turn is answered as usual. No `▌ **usage limit:**` line, no "rejected this request" in the log.
+- The sidebar shows the window as `5h extra usage` in the warning colour instead of a percentage.
+- [Automatic failover](#automatic-failover) and the [switch before the wall](#usage-before-the-limit) never move work **onto** an account on extra usage, and the [cache keepalive](./budgets.md#keeping-an-idle-conversations-cache-warm-cachekeepalive) does not ping one, because every request there costs money.
+
+**The amount, in the sidebar** (`showExtraUsage`, off by default). With it on, the sidebar adds a line under each claude.ai account:
+
+```text
+appical · 5h extra usage · 18:00
+          extra €147.29 of €300 · in use
+default · 5h 64% left · resets 21:10
+          extra usage off
+```
+
+The figures are read from the endpoint Claude Code's own `/usage` panel reads, in the account's own currency, exactly; `in use` means Claude Code is paying from it right now, and `limit reached` (in the error colour) that the month's budget is spent. The endpoint names no date the monthly budget renews, so none is shown. Each read uses the account's own claude.ai login, from the macOS Keychain (else `.credentials.json` in its config dir): the token is used for that one request and dropped, never logged or stored, and an expired token is **not** refreshed, because refreshing would rotate the login under Claude Code; the reading waits for Claude Code's next turn on the account to renew it. An API-key login has no extra usage and gets no line, and once a turn on that account shows the key it is not read at all; what it has left of its API credit is [its own line](#api-credit-left-on-an-api-key-account), and both show at once when you have both kinds of account.
+
+**When the endpoint refuses.** The endpoint rate-limits, so reads are shared by every opencode window on the machine: each account is read at most once per interval, and once a minute after a paid turn, whichever window gets there first, and a refusal is recorded for all of them. A refusal that says nothing about the account (too many requests, a server error, a timeout, an expired login) keeps the last figure and waits before the next read: one interval, doubling with each refusal in a row up to an hour, or longer when the answer's `retry-after` asks for longer (up to six hours). A figure no read has replaced for two intervals is drawn muted with the time it was read:
+
+```text
+appical · 5h extra usage · 18:00
+          extra €147.29 · as of 00:26
+```
+
+A figure older than 12 hours leaves the sidebar. A refusal that does say something about the account (no claude.ai login, a 401 or 403) removes the line; no login is checked again after six hours, or sooner once a turn on the account shows one. Turning `showExtraUsage` off removes every line at the next start. [`/claude-code-doctor`](../guides/doctor.md) lists every reading, when each account was last read, the last refusal and when the next read may happen.
+
+### Asking before extra usage
+
+`extraUsageAsk` (off by default) puts a question in front of a new message when its account is on extra usage, before anything is sent:
+
+> The Claude account "appical" has used its plan's five-hour usage and is running on paid extra usage until 2026-12-12 18:00 (€147.29 of €300 spent this month). Nothing has been sent yet. Keep paying, move this conversation, or stop?
+
+- **`continue`** sends the message there, and the plugin does not ask about that account again until the window resets, in any session, after a restart too.
+- **Another account** moves the conversation there until the window resets, carried across exactly as the [switch form](#account-failover) carries it, and sends your message there as you wrote it.
+- **`stop`**, a dismissed form or any other answer sends nothing and ends with one `▌ **extra usage:**` line. It is not remembered: your next message asks again.
+
+`true` asks about every account; a list (`["appical"]`) about those only. It asks only before a message you typed into a top-level session (a subagent follows its parent's choice) and only where opencode offers its `question` tool. The turn that first crosses into extra usage cannot be stopped, because Claude Code's report arrives with that turn's own request; [`usageSwitchAt`](#usage-before-the-limit) makes that rare by moving work off an account before its window runs out.
+
+### Who paid for a turn
+
+With `turnStats` and `turnStatsPayer` on, the per-turn footer names what paid after the cost: `$0.0421 (plan usage)`, `(extra usage)` or `(API credits)`. An API key is API credits whatever else is true; a claude.ai login is extra usage while Claude Code serves the account on it, and plan usage otherwise. The interactive transport reports no credential, so its footer names a payer only on extra usage. The payer is read off the login, so `(API credits)` appears on an API-key account whether or not [`apiCredits`](#api-credit-left-on-an-api-key-account) shows its balance.
+
 ### When an account runs out of usage
 
 By default the turn ends with one line in the conversation and nothing else:
