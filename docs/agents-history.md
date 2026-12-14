@@ -15772,3 +15772,12 @@ build; `dist/tui.js` holds no logger string.
 Shipped as v0.83.1 on 2026-12-13 (PR #221), a patch release: CI green on Linux and Windows on the PR head `c6c2ab4`,
 on the merge commit `feb8d3f` before the tag and on the release commit `351c7df`, the publish confirmed by the
 `Publish package` step's tail and the version document's shasum (`4778d19b`), with a GitHub Release.
+
+## Contributor PR #217: a Windows login command (2026-12-14)
+
+@army113's PR #217: on `win32`, `loginCommandFor` gives `$env:CLAUDE_CONFIG_DIR='<dir>'; claude auth login; Remove-Item
+Env:CLAUDE_CONFIG_DIR` (a `'` in the path doubled) and the note says "in PowerShell", because no Windows shell takes the
+`VAR=value cmd` prefix; the default account and other platforms are unchanged. Found by the 2026-12-14 spot check, its
+branch updated onto master with `gh pr update-branch`, CI green on Linux and Windows on the updated head `e1693ac`, on
+the merge commit `9784fd2` and on the release commit `ea84b13`. Shipped as v0.83.2, the publish confirmed by the
+`Publish package` step's tail and the version document's shasum (`e401fed6`), with a GitHub Release.

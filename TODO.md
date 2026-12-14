@@ -200,7 +200,8 @@
   of `agents/` and `agent/`, so such an agent gets none of its plugin keys (`forceModel` and the rest).
   Pre-existing on both majors.
 
-- 2026-11-30: retire `claude-opus-4-5` (and `claude-opus-4-5-20251101`) before 2027-01-22. Anthropic
+- 2026-11-30: retire `claude-opus-4-5` (and `claude-opus-4-5-20251101`) before 2027-01-22 (offered 2026-12-14 as
+  "Retire it now", maintainer verbatim: "Later"; the Monday upkeep report keeps flagging it). Anthropic
   deprecated it on 2026-11-23 (the model-deprecations page; replacement `claude-opus-5-5`), and the plugin
   still registers it. Same treatment as Sonnet 4.5 (h #g302): `RETIRED_MODELS`, so it runs as the
   replacement with one WARN naming both prices, and check then what Claude Code remaps itself (2.1.322
@@ -365,7 +366,10 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-Nothing in progress.
+- 2026-12-14: review of contributor PR [#218](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/218)
+  by @army113 (a review lane, worktree `opencode-claude-code-plugin-pr218`, read and measure only). Maintainer,
+  verbatim: "Review lane first (Recommended)", offered as "A lane checks it against current master and the h #g225 /
+  h #g325 measurements with a fake CLI (no mid-turn compaction, no lost call), reruns CI, and reports".
 
 ## Done
 - 2026-12-13: **done** (v0.83.1, PR [#221](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/221), h #g344): extra usage reads no longer trip the

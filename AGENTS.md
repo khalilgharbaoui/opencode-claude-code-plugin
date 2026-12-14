@@ -454,6 +454,7 @@ Opt-in. `spawnInteractiveProcess` returns an `ActiveProcess`-shaped shim so doSt
 
 - **Taken, 2026-12-11**: @army113's PR #208 (a manual `/compact` on opencode 2 releases the session's Claude sessions, issue #207, h #g334) and PR #210 (removing the scratch directory no longer follows a skill junction, issue #209, h #g335), merged as the PRs with a maintainer follow-up commit, shipped in v0.81.1.
 - **Declined, already in master**: @acastro2's `da4b394` restores a LICENSE byte-identical to master's, which master has carried since `ef88cd4` (2026-10-01).
+- **Spot check, 2026-12-14**: one fork pushed since, @army113, and both of its new branches are open PRs. PR #217 (a PowerShell login command in the Windows login note) taken as the PR after `gh pr update-branch`, shipped in v0.83.2; PR #218 (a first-turn context reading for subagents, and a compaction guard) under a review lane against h #g225 and h #g325 before a decision.
 
 **Sweep state, 2026-11-24, 33 forks fetched** (three new since 2026-11-09: @puzzlemoondev, @jcalleacreative, @brrrrpa; the remotes are `fork-<login>`). Next sweep due mid-December. Seven forks pushed since the last sweep:
 
