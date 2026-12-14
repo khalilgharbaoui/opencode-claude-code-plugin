@@ -125,6 +125,8 @@ import {
 } from "./doctor.js"
 import { claudeConfigDir, resolveSkillPluginDirs } from "./skill-bridge.js"
 import { parseModelId, registeredContextWindow, servedModelId } from "./models.js"
+import { effectiveModels } from "./cli-model-catalog.js"
+import { snapshotUserModelLimits } from "./user-model-limits.js"
 import { reportRetiredFastModel } from "./fast-mode.js"
 import {
   consumeExitPlanModeQuestionResult,
@@ -1935,6 +1937,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
     // conversation exists", and the next step had no task.
     const pendingSummary = compactionMode ? pendingPromptSummary(options.prompt) : null
     if (pendingSummary !== null) {
+      turnAbort.dispose()
       forgetContextReadings(affinity)
       log.info("compaction of a session with only its first prompt kept the prompt", {
         affinity,
@@ -3711,7 +3714,22 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
           verbatimPrompts: self.config.verbatimPrompts !== false,
           holdReadOnlyDrain: self.config.parallelWebfetch !== false,
           compactionMode,
-          contextWindow: registeredContextWindow(effectiveModelId),
+          // opencode compacts against the window of the model IT runs (this
+          // provider's model id, under the operator's own limit), which a
+          // `forceModel`, a dispatch choice or a fallback attempt does not
+          // change; the served model's window caps the reading too.
+          contextWindow: Math.min(
+            registeredContextWindow(
+              self.modelId,
+              effectiveModels(),
+              snapshotUserModelLimits().get(self.modelId),
+            ),
+            registeredContextWindow(
+              effectiveModelId,
+              effectiveModels(),
+              snapshotUserModelLimits().get(effectiveModelId),
+            ),
+          ),
           userMsg,
           autoContinueEnabled: autoContinueEnabledFor(
             compactionMode,

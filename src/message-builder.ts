@@ -658,6 +658,11 @@ function renderReplay(messages: Prompt): string | null {
  * message, word for word, with no model call. The request's last user message
  * is opencode's compaction instruction (as in `buildCompactionHistory`) and
  * is not history. Returns the summary, or null when the history holds more.
+ *
+ * Also null for a message longer than `MAX_HISTORY_CHARS`: a prompt that size
+ * is itself what crossed the ceiling, so a summary that repeats it whole would
+ * leave opencode estimating the same request on the next step and compacting
+ * again, by then with a proxied call parked (h #g225).
  */
 export function pendingPromptSummary(prompt: Prompt): string | null {
   const messages = prompt.filter((message) => message.role !== "system")
@@ -671,7 +676,7 @@ export function pendingPromptSummary(prompt: Prompt): string | null {
     .map((part) => part.text ?? "")
     .join("\n")
     .trim()
-  if (!text) return null
+  if (!text || text.length > MAX_HISTORY_CHARS) return null
 
   return [
     "Nothing has been done in this session yet: no step has run, no tool was called and no reply was written.",

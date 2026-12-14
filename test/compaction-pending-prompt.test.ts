@@ -60,6 +60,13 @@ test("a pending message with a file part or no text is left to the model", () =>
   assert.equal(pendingPromptSummary([user("   "), user(INSTRUCTION)] as any), null)
 })
 
+test("a pending message longer than the compaction transcript's bound is left to the model", () => {
+  // Repeating a prompt that size whole would not shrink the request opencode
+  // compacted, so the next step would compact again with a call parked.
+  assert.equal(pendingPromptSummary([user("x".repeat(180_001)), user(INSTRUCTION)] as any), null)
+  assert.ok(pendingPromptSummary([user("x".repeat(180_000)), user(INSTRUCTION)] as any))
+})
+
 test("doStream answers such a compaction with the prompt and spawns nothing", async () => {
   const model = createClaudeCode({
     cliPath: "claude-that-must-not-be-spawned",

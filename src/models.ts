@@ -693,16 +693,24 @@ export function servedModelId(modelId: string): string {
 }
 
 /**
- * The context window this plugin registers for a model id, account marker and
- * fast suffix ignored. An id it did not register gets 200,000, the smallest
- * window any registered Claude model has, so a caller that sizes something by
- * it errs small.
+ * The context window opencode works to for a model id, account marker and fast
+ * suffix ignored: the catalog's (pass `effectiveModels()`, the built-in one
+ * with the CLI's answer laid over it, h #g279), then the operator's own `limit`
+ * on top (h #g336), the smaller of `context` and `input` as opencode reads it.
+ * An id the catalog does not have gets 200,000, the smallest window any
+ * registered Claude model has, so a caller that sizes something by it errs
+ * small.
  */
-export function registeredContextWindow(modelId: string): number {
+export function registeredContextWindow(
+  modelId: string,
+  catalog: Record<string, OpenCodeModel> = defaultModels,
+  userLimit?: { context?: number; input?: number },
+): number {
   const { model } = parseModelId(modelId)
   const at = model.indexOf("@")
   const base = at === -1 ? model : model.slice(0, at)
-  return Object.hasOwn(defaultModels, base) ? defaultModels[base]!.limit.context : 200_000
+  const window = Object.hasOwn(catalog, base) ? catalog[base]!.limit.context : 200_000
+  return Math.min(window, userLimit?.context ?? window, userLimit?.input ?? window)
 }
 
 /**

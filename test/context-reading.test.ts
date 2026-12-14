@@ -86,3 +86,16 @@ test("the registered window ignores the account marker and falls back to 200,000
   assert.equal(registeredContextWindow("claude-haiku-4-5"), 200_000)
   assert.equal(registeredContextWindow("some-user-model"), 200_000)
 })
+
+test("the window follows the catalog passed in and the operator's own limit", () => {
+  const catalog = {
+    "claude-opus-5-5": { limit: { context: 400_000, output: 128_000 } },
+  } as any
+  assert.equal(registeredContextWindow("claude-opus-5-5", catalog), 400_000)
+  assert.equal(registeredContextWindow("claude-opus-5-5-fast@max", catalog), 400_000)
+  assert.equal(registeredContextWindow("claude-opus-5-5", undefined, { context: 200_000 }), 200_000)
+  assert.equal(registeredContextWindow("claude-opus-5-5", undefined, { context: 300_000, input: 250_000 }), 250_000)
+  // A limit above the catalog's window is opencode's to use, never a reason to
+  // seed a larger reading than the model can hold.
+  assert.equal(registeredContextWindow("claude-haiku-4-5", undefined, { context: 500_000 }), 200_000)
+})
