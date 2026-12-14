@@ -24,7 +24,10 @@
  * on every `rate_limit_event`, or its plan tier and `no reading yet` until
  * one arrives (`src/account-usage.ts`, laid out by `src/account-sidebar.ts`,
  * h #g244). It shares the slot rather than claiming a second one, so neither
- * major has a second registration to accept.
+ * major has a second registration to accept. An API-key account configured
+ * in `apiCredits` shows what it has left of its monthly API credit there
+ * (`api · $95.47 of $100 left · resets 12-26`, from `src/api-credit.ts`'s
+ * store, laid out by `src/api-credit-sidebar.ts`, h #g343).
  *
  * Always on: there is no option. One module serves both majors (h #g234):
  *
@@ -104,6 +107,8 @@ import {
   type LoginExpiries,
 } from "./account-usage.js"
 import { accountUsageLines, type AccountUsageLine } from "./account-sidebar.js"
+import { createApiCreditReader, type ApiCreditFigures } from "./api-credit.js"
+import { createAccountFundsReader, type ExtraUsageReading } from "./account-funds.js"
 import { TOAST_DURATION_MS, TOAST_TITLE, createNoticeToaster } from "./plugin-notice.js"
 
 export const SUBAGENTS_TUI_PLUGIN_ID = "opencode-claude-code-plugin.subagents"
@@ -322,6 +327,17 @@ function createSidebar(host: SidebarHost) {
   const [usage, setUsage] = createSignal<AccountUsage>(attempt(() => usageReader.read(), new Map()))
   const [known, setKnown] = createSignal<KnownAccounts>(attempt(() => usageReader.known(), new Map()))
   const [logins, setLogins] = createSignal<LoginExpiries>(attempt(() => usageReader.logins(), new Map()))
+  // What an API-key account has left of its monthly API credit (`apiCredits`,
+  // h #g343), from the store the server half writes; one `stat` per tick.
+  const creditReader = createApiCreditReader()
+  const [credits, setCredits] = createSignal<ApiCreditFigures>(attempt(() => creditReader.read(), new Map()))
+  // Each account's paid extra usage (`showExtraUsage`, h #g342), which the
+  // server half reads from Claude's usage endpoint; the TUI reads only the
+  // file. A missing file (the option off) costs one `stat` a tick.
+  const fundsReader = createAccountFundsReader()
+  const [extra, setExtra] = createSignal<ReadonlyMap<string, ExtraUsageReading>>(
+    attempt(() => fundsReader.read().extra, new Map()),
+  )
   const [usageNow, setUsageNow] = createSignal(Date.now())
   // Which rows' nested lists are unfolded (h #g333), per session drawn for,
   // and the signal a click bumps so the section redraws at once rather than
@@ -360,6 +376,8 @@ function createSidebar(host: SidebarHost) {
     setUsage(attempt(() => usageReader.read(), usage()))
     setKnown(attempt(() => usageReader.known(), known()))
     setLogins(attempt(() => usageReader.logins(), logins()))
+    setCredits(attempt(() => creditReader.read(), credits()))
+    setExtra(attempt(() => fundsReader.read().extra, extra()))
     const minute = Math.floor(Date.now() / 60_000) * 60_000
     if (minute !== usageNow()) setUsageNow(minute)
   }
@@ -728,7 +746,10 @@ function createSidebar(host: SidebarHost) {
       recordVersion()
       const id = sessionID()
       const active = id ? recordMap.get(id) : undefined
-      return attempt(() => accountUsageLines(usage(), usageNow(), SIDEBAR_ROW_WIDTH, known(), logins(), active), [] as AccountUsageLine[])
+      return attempt(
+        () => accountUsageLines(usage(), usageNow(), SIDEBAR_ROW_WIDTH, known(), logins(), active, credits(), extra()),
+        [] as AccountUsageLine[],
+      )
     })
     insert(accountsBox, () => {
       const lines = accountLines()
