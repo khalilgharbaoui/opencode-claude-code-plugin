@@ -252,10 +252,12 @@ test("the note names the account, the local date, the early end and the login co
   // The account-block note's own command, whatever the platform spells it as.
   const command = loginCommandFor(configDir)
   if (process.platform !== "win32") assert.equal(command, "CLAUDE_CONFIG_DIR=~/.claude-appical claude auth login")
+  // On Windows the command is PowerShell's, and the note names the shell.
+  const shell = process.platform === "win32" ? " in PowerShell" : ""
   assert.equal(
     note,
     `\n${LOGIN_MARKER} the Claude account "appical" stays signed in until about ${localMinute(IN_9_DAYS)}, in 9 days, ` +
-      `and the login can end up to 3 days sooner. Log in again with \`${command}\` before then, so no turn fails on it.\n`,
+      `and the login can end up to 3 days sooner. Log in again with \`${command}\`${shell} before then, so no turn fails on it.\n`,
   )
   assert.doesNotMatch(note, /\u2014/)
 })
