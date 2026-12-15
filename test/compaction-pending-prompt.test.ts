@@ -27,7 +27,7 @@ test("a history of one user message is summarized as that message, word for word
   ] as any)
   assert.ok(summary)
   assert.ok(summary.endsWith(`\n\n${TASK}`), summary)
-  assert.match(summary, /Nothing has been done in this session yet/)
+  assert.match(summary, /This session's history holds only the task below/)
   assert.doesNotMatch(summary, /Provide a detailed summary/)
 })
 

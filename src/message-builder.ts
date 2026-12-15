@@ -679,7 +679,7 @@ export function pendingPromptSummary(prompt: Prompt): string | null {
   if (!text || text.length > MAX_HISTORY_CHARS) return null
 
   return [
-    "Nothing has been done in this session yet: no step has run, no tool was called and no reply was written.",
+    "This session's history holds only the task below: no reply or tool result is recorded in it yet.",
     "The task is the user's message below, word for word. Carry it out now.",
     "",
     text,
