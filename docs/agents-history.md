@@ -15837,3 +15837,8 @@ Not measured: a live opencode 2.5.1 or 1.19.x run, whether 2.5.1 still compacts 
 (`finishAwaitingPlanApproval` takes the same rule), and opencode 2's background compaction, whose start threshold
 also needs a measured step, so the seed makes it reachable during a first turn. Tests: `test/context-reading.test.ts`
 and `test/compaction-pending-prompt.test.ts` (new, portable), one case from the PR and four from review in `test/context-usage.test.ts`.
+
+Shipped as v0.83.3 on 2026-12-15 (PR #218 with the review's three commits pushed onto the contributor's branch and
+current master merged in): CI green on Linux and Windows on the PR head `d9d1007`, on the merge commit `2d6ea91` and on
+the release commit `04480a4`, the publish confirmed by the `Publish package` step's tail and the version document's
+shasum (`53214df7`), with a GitHub Release.
