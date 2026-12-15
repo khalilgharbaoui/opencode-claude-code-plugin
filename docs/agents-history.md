@@ -15781,3 +15781,59 @@ Env:CLAUDE_CONFIG_DIR` (a `'` in the path doubled) and the note says "in PowerSh
 branch updated onto master with `gh pr update-branch`, CI green on Linux and Windows on the updated head `e1693ac`, on
 the merge commit `9784fd2` and on the release commit `ea84b13`. Shipped as v0.83.2, the publish confirmed by the
 `Publish package` step's tail and the version document's shasum (`e401fed6`), with a GitHub Release.
+
+## A first turn's context reading, and the compaction of a lone prompt (2026-12-14)
+
+h #g345. PR #218 by @army113, a follow-up to issue #192 and h #g325. The frozen reading of h #g325 needs a
+`result` earlier in the same Claude session, so every proxied step of a first turn still reported 0, and a subagent
+has nothing but a first turn. On opencode 2 a session with no measured step is estimated whole at the top of every
+step (system prompt, every tool schema, every message), and the contributor saw it compact before the first step,
+where the model's summary of the lone prompt left the task out and the subagent went on without it.
+
+**What opencode does with a reading, read out of the 2.5.1 binary** (`~/.opencode/bin/opencode`). The anchor is the
+newest assistant message of the provider with no error and input + cache read + cache write above 0 (`Qn`); what it
+counts is that message's input, cache, output and reasoning, plus an estimate of everything after it, the anchor's
+own content excluded (`d$`); with no anchor, the whole request is estimated. It compacts at the top of a step when
+the two reach `W - max(floor(0.15W), W >= 32000 ? 16000 : 0)` (`T$`), or `W - buffer` when `compaction.buffer` is set
+(a number or `N%`), with `W` the smaller of `limit.input` and `limit.context`. opencode 1.19.4 checks each step's
+own usage at `step-finish` against `limit.input - reserved`, else `context - min(output, 32000)` (`gs`), so zeros
+never compact there.
+
+**What changed** (`seedContextReading` in `src/context-reading.ts`, `stepUsage` in `src/turn-controller.ts`): a
+Claude session with no reading records its first proxied step's own context, once, and every later step repeats it
+until a `result` records the real one. It is the live context on exactly one step, which h #g225 rules out in
+general; it is safe here because it is frozen from then on and bounded at half the window. For a 1,000,000 window
+the trigger is 850,000 and the seed at most 500,000, so one step's result would have to be 350,000 tokens (and Claude
+Code compacts its own conversation near 400K on 1M models since 2.1.334, h #g337). For a 200,000 window (Haiku 4.5,
+the 4.6 generation) the trigger is 170,000 (opencode 1: 168,000) and the seed at most 100,000, leaving 70,000 for one
+result, which only an untruncated one (a `task` answer, a `task_batch` of them) could reach. Each later step is the
+new anchor with its own content excluded, so the tail stays one step's result. Measured with a fake CLI through a
+real `doStream`, a first turn with two proxied steps on Opus 5.5 reported 41,005, then 41,005 (not its live
+122,006), then 150,507 at the `result`; on Haiku 4.5 with a 111,005 first call, 0, 0, then 150,507.
+
+**Found in review, and fixed there**: the bound read the built-in catalog (`defaultModels`) for the served model id.
+opencode compacts against the model it runs (this provider's model id, which a `forceModel`, a dispatch choice or a
+fallback attempt does not change), under the operator's `limit` (h #g336) and the CLI catalog's window (h #g279).
+With a 200,000 `limit` on Opus 5.5, and again with a Haiku 4.5 session whose agent forces Opus 5.5, a 180,005 first
+call was seeded and reported on both parked steps, over both majors' ceilings; on opencode 1 that is h #g225's
+failure where master reported 0. The window is now `registeredContextWindow` over `effectiveModels()` and
+`snapshotUserModelLimits()` for both ids, the smaller. Two tests in `test/context-usage.test.ts` fail without it.
+
+**The compaction of a lone prompt** (`pendingPromptSummary` in `src/message-builder.ts`): a compaction whose history
+is exactly one user message of text is answered with that message, under two lines saying nothing has run yet, with
+no model call. opencode 2.5.1 builds the compaction request as the history plus its instruction as one more user
+message (`messages: [...history, user(instruction)]`), and refuses only a history with no text ("Nothing to compact
+yet"), so a lone prompt is compacted with no tail kept: the matched shape. The contributor no longer saw the
+pre-first-step compaction on 2.5.1 (their upstream report was closed as not planned), so it is a guard; a manual
+`/compact` of a session whose history is still only its first message (a first turn that failed, say) would
+reach it on either major (not measured). Review added a bound: a text over
+`MAX_HISTORY_CHARS` falls through to the model, because a prompt that size is what crossed the ceiling, and
+repeating it whole would leave the next step compacting again with a call parked. Pre-existing and not fixed:
+`buildCompactionHistory` drops a single message larger than its budget entirely instead of clipping it, so the
+model is then handed only the instruction.
+
+Not measured: a live opencode 2.5.1 or 1.19.x run, whether 2.5.1 still compacts before a first step, a
+`compaction.buffer` over half the window (not read, and it defeats the bound), the interactive transport
+(`finishAwaitingPlanApproval` takes the same rule), and opencode 2's background compaction, whose start threshold
+also needs a measured step, so the seed makes it reachable during a first turn. Tests: `test/context-reading.test.ts`
+and `test/compaction-pending-prompt.test.ts` (new, portable), one case from the PR and four from review in `test/context-usage.test.ts`.

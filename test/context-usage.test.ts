@@ -15,10 +15,16 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { createClaudeCode } from "../src/index.js"
+import { setAgentRegistry } from "../src/agent-models.js"
 import { frozenContextUsage, recordContextReading } from "../src/context-reading.js"
 import { getPendingProxyCalls, resolvePendingProxyCallById } from "../src/proxy-broker.js"
 import { deleteActiveProcess, killAllActiveProcesses, sessionKey } from "../src/session-manager.js"
 import { lastCallContextUsage, toUsage } from "../src/usage.js"
+import {
+  _resetUserModelLimitsForTests,
+  beginUserModelLimitPass,
+  withUserModelLimit,
+} from "../src/user-model-limits.js"
 
 const SESSION = "fake-session"
 
@@ -162,16 +168,16 @@ function answer() {
 
 const MODEL_ID = "claude-test-context-usage"
 
-const keyFor = (fake: { cwd: string }) =>
-  sessionKey(fake.cwd, `${MODEL_ID}::tools::default::context=["claude-code",null]`)
+const keyFor = (fake: { cwd: string }, modelId = MODEL_ID) =>
+  sessionKey(fake.cwd, `${modelId}::tools::default::context=["claude-code",null]`)
 
 async function streamParts(
   fake: { cliPath: string; cwd: string },
   settings: Record<string, unknown> = {},
   callOptions: Record<string, unknown> = {},
+  modelId = MODEL_ID,
 ): Promise<any[]> {
-  const modelId = MODEL_ID
-  const sk = keyFor(fake)
+  const sk = keyFor(fake, modelId)
   try {
     const model = createClaudeCode({
       cliPath: fake.cliPath,
@@ -439,8 +445,9 @@ test("with no assistant usage in the stream the result's usage is reported as be
   assert.equal(finish.providerMetadata.anthropic.cacheCreationInputTokens, 2048)
 })
 
-test("a mid-turn proxied tool boundary with no earlier reading reports no usage", async () => {
-  // No earlier turn recorded a reading, so the parked step has nothing to repeat.
+test("a mid-turn proxied tool boundary with no earlier reading and a large first call reports no usage", async () => {
+  // No earlier turn recorded a reading, and the parked call's 150,609 is more
+  // than half of the 200,000 an unregistered model gets, so nothing is seeded.
   const parts = await streamParts(createFakeProxyCli("mid-turn"), { proxyTools: ["Task"] })
 
   const finish = onlyFinish(parts)
@@ -449,6 +456,23 @@ test("a mid-turn proxied tool boundary with no earlier reading reports no usage"
   assert.equal(finish.usage.inputTokens.cacheRead, undefined)
   assert.equal(finish.usage.outputTokens.total, undefined)
   assert.equal(finish.providerMetadata.anthropic, undefined)
+})
+
+test("a first turn's parked step reports its own call's context and records it", async () => {
+  // A subagent has only its first turn. On a 1,000,000-token model the parked
+  // call's 150,609 is under half the window, so it becomes the reading.
+  const fake = createFakeProxyCli("mid-turn")
+  const finish = onlyFinish(
+    await streamParts(fake, { proxyTools: ["Task"] }, {}, "claude-opus-5-5"),
+  )
+  assert.equal(finish.finishReason.unified, "tool-calls")
+  assert.equal(finish.usage.inputTokens.total, 9 + 150_000 + 600)
+  assert.equal(finish.usage.inputTokens.cacheRead, 9 + 150_000 + 600)
+  assert.equal(finish.usage.outputTokens.total, 0)
+  assert.equal(
+    frozenContextUsage(keyFor(fake, "claude-opus-5-5"), SESSION)?.cache_read_input_tokens,
+    9 + 150_000 + 600,
+  )
 })
 
 test("a mid-turn proxied tool boundary repeats the previous turn's reading as cache read", async () => {
@@ -550,6 +574,245 @@ test("a tool-call finish written after the result reports the last call's contex
   assert.equal(finish.usage.inputTokens.cacheWrite, 600)
   assert.equal(finish.usage.outputTokens.total, 90)
   assert.equal(finish.providerMetadata["claude-code"].usage.cache_read_input_tokens, 300_000)
+})
+
+/**
+ * A fake `claude` whose first turn makes two proxied `task` calls, one per API
+ * message, then answers. Each call is a real MCP request the provider parks,
+ * so the turn reaches opencode as three steps: two `tool-calls` finishes with
+ * no `result` behind them, then the answer. `usages` is each API call's own
+ * usage, in order.
+ */
+function createFakeTwoStepCli(usages: [Record<string, number>, Record<string, number>, Record<string, number>]) {
+  const cwd = mkdtempSync(join(tmpdir(), "opencode-context-usage-steps-"))
+  const cliPath = join(cwd, "fake-claude.cjs")
+  const source = `#!${process.execPath}
+const fs = require("node:fs")
+const readline = require("node:readline")
+
+if (process.argv.includes("--version")) {
+  process.stdout.write("2.1.281\\n")
+  process.exit(0)
+}
+
+const args = process.argv.slice(2)
+const configIndex = args.indexOf("--mcp-config")
+let proxyUrl
+let proxyHeaders = {}
+for (let index = configIndex + 1; configIndex >= 0 && index < args.length; index++) {
+  if (args[index].startsWith("--")) break
+  try {
+    const entry = JSON.parse(fs.readFileSync(args[index], "utf8")).mcpServers?.opencode_proxy
+    proxyUrl = entry?.url ?? proxyUrl
+    proxyHeaders = entry?.headers ?? proxyHeaders
+  } catch {}
+}
+
+const USAGES = ${JSON.stringify(usages)}
+const emit = (value) => process.stdout.write(JSON.stringify(value) + "\\n")
+const post = (id, method, params) =>
+  fetch(proxyUrl, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json", ...proxyHeaders },
+    body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+  })
+const warm = post(0, "initialize", {}).then((response) => response.text()).catch(() => {})
+const input = (step) => ({ ...${JSON.stringify(TASK_INPUT)}, description: "Step " + step })
+
+function callStep(step) {
+  emit({
+    type: "assistant",
+    session_id: "${SESSION}",
+    message: {
+      role: "assistant",
+      stop_reason: "tool_use",
+      content: [{ type: "tool_use", id: "toolu_step_" + step, name: "mcp__opencode_proxy__task", input: input(step) }],
+      usage: USAGES[step - 1],
+    },
+  })
+  return post(step, "tools/call", { name: "task", arguments: input(step) })
+    .then((response) => response.json())
+    .then((body) => {
+      emit({
+        type: "user",
+        session_id: "${SESSION}",
+        message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_step_" + step, content: body.result.content }] },
+      })
+    })
+}
+
+let handled = false
+readline.createInterface({ input: process.stdin }).on("line", () => {
+  if (handled) return
+  handled = true
+  void warm.then(async () => {
+    emit({ type: "system", subtype: "init", session_id: "${SESSION}" })
+    await callStep(1)
+    await callStep(2)
+    emit({
+      type: "assistant",
+      session_id: "${SESSION}",
+      message: { role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: "done" }], usage: USAGES[2] },
+    })
+    emit({
+      type: "result",
+      subtype: "success",
+      session_id: "${SESSION}",
+      is_error: false,
+      result: "done",
+      num_turns: 3,
+      usage: { input_tokens: 99, cache_read_input_tokens: 999999, cache_creation_input_tokens: 9999, output_tokens: 180 },
+    })
+  })
+})
+`
+  writeFileSync(cliPath, source)
+  chmodSync(cliPath, 0o755)
+  return { cliPath, cwd }
+}
+
+/**
+ * Drive the two-step fake's first turn to its end, one `doStream` per step.
+ * With `agent`, the turn runs as that opencode agent and its session key is
+ * the one `servedModelId` and the agent name give.
+ */
+async function runTwoStepTurn(
+  fake: { cliPath: string; cwd: string },
+  modelId: string,
+  agent?: { name: string; servedModelId: string },
+): Promise<{ finishes: any[]; readingAfter: Array<number | undefined> }> {
+  const sk = agent
+    ? sessionKey(fake.cwd, `${agent.servedModelId}::tools::default::context=["claude-code","${agent.name}"]`)
+    : keyFor(fake, modelId)
+  const finishes: any[] = []
+  const readingAfter: Array<number | undefined> = []
+  const prompt: any[] = [{ role: "user", content: [{ type: "text", text: "go" }] }]
+  try {
+    const model = createClaudeCode({
+      cliPath: fake.cliPath,
+      cwd: fake.cwd,
+      bridgeOpencodeMcp: false,
+      proxyOpencodeMcpTools: false,
+      proxyTools: ["Task"],
+      autoContinueIncompleteTurns: false,
+    }).languageModel(modelId)
+    const tools = [
+      { type: "function", name: "task", description: "Delegate work", inputSchema: { type: "object", properties: {} } },
+    ]
+    for (let step = 1; step <= 3; step++) {
+      const response = await model.doStream({
+        prompt,
+        tools,
+        ...(agent ? { providerOptions: { "claude-code": { opencodeAgent: agent.name } } } : {}),
+      } as any)
+      const parts: any[] = []
+      for await (const part of response.stream) parts.push(part)
+      finishes.push(onlyFinish(parts))
+      readingAfter.push(frozenContextUsage(sk, SESSION)?.cache_read_input_tokens)
+      const call = parts.find((part) => part.type === "tool-call")
+      if (!call) break
+      prompt.push(
+        { role: "assistant", content: [{ type: "tool-call", toolCallId: call.toolCallId, toolName: call.toolName, input: JSON.parse(call.input) }] },
+        { role: "tool", content: [{ type: "tool-result", toolCallId: call.toolCallId, toolName: call.toolName, output: { type: "text", value: `result ${step}` } }] },
+      )
+    }
+    return { finishes, readingAfter }
+  } finally {
+    for (const call of getPendingProxyCalls(sk)) {
+      resolvePendingProxyCallById(call.toolCallId, { kind: "text", text: "test cleanup" })
+    }
+    deleteActiveProcess(sk)
+    rmSync(fake.cwd, { recursive: true, force: true })
+  }
+}
+
+const promptOf = (usage: Record<string, number>) =>
+  (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0)
+
+test("a first turn's later parked steps repeat its first step's reading, never their own live context", async () => {
+  const usages: [Record<string, number>, Record<string, number>, Record<string, number>] = [
+    { input_tokens: 5, cache_read_input_tokens: 40_000, cache_creation_input_tokens: 1_000, output_tokens: 50 },
+    { input_tokens: 6, cache_read_input_tokens: 120_000, cache_creation_input_tokens: 2_000, output_tokens: 60 },
+    { input_tokens: 7, cache_read_input_tokens: 150_000, cache_creation_input_tokens: 500, output_tokens: 70 },
+  ]
+  const { finishes, readingAfter } = await runTwoStepTurn(createFakeTwoStepCli(usages), "claude-opus-5-5")
+
+  assert.deepEqual(finishes.map((finish) => finish.finishReason.unified), ["tool-calls", "tool-calls", "stop"])
+  // Step 1: its own call, as cache read with no output, and recorded.
+  assert.equal(finishes[0].usage.inputTokens.total, promptOf(usages[0]))
+  assert.equal(finishes[0].usage.inputTokens.cacheRead, promptOf(usages[0]))
+  assert.equal(finishes[0].usage.outputTokens.total, 0)
+  // Step 2: the first step's reading again, not its own 122,006.
+  assert.equal(finishes[1].usage.inputTokens.total, promptOf(usages[0]))
+  assert.equal(finishes[1].usage.outputTokens.total, 0)
+  // The answer: the last call's real context, which then becomes the reading.
+  assert.equal(finishes[2].usage.inputTokens.total, promptOf(usages[2]))
+  assert.equal(finishes[2].usage.outputTokens.total, 180)
+  assert.deepEqual(readingAfter, [promptOf(usages[0]), promptOf(usages[0]), promptOf(usages[2])])
+})
+
+test("a first turn whose first parked step is over half of a 200,000 window reports nothing on every parked step", async () => {
+  const usages: [Record<string, number>, Record<string, number>, Record<string, number>] = [
+    { input_tokens: 5, cache_read_input_tokens: 110_000, cache_creation_input_tokens: 1_000, output_tokens: 50 },
+    { input_tokens: 6, cache_read_input_tokens: 130_000, cache_creation_input_tokens: 2_000, output_tokens: 60 },
+    { input_tokens: 7, cache_read_input_tokens: 150_000, cache_creation_input_tokens: 500, output_tokens: 70 },
+  ]
+  const { finishes, readingAfter } = await runTwoStepTurn(createFakeTwoStepCli(usages), "claude-haiku-4-5")
+
+  assert.deepEqual(finishes.map((finish) => finish.finishReason.unified), ["tool-calls", "tool-calls", "stop"])
+  assert.equal(finishes[0].usage.inputTokens.total, 0)
+  assert.equal(finishes[1].usage.inputTokens.total, 0)
+  assert.equal(finishes[2].usage.inputTokens.total, promptOf(usages[2]))
+  assert.deepEqual(readingAfter, [undefined, undefined, promptOf(usages[2])])
+})
+
+test("a first turn is bounded by the window opencode has, a user limit included, not the built-in one", async () => {
+  // The operator gave Opus 5.5 a 200,000-token limit (h #g336), so opencode
+  // 2.5.1 compacts at 170,000 and opencode 1.19.4 at 168,000. A 180,005 first
+  // call is under half of the built-in 1,000,000 but over both ceilings:
+  // reported, it compacts with the call parked (h #g225).
+  beginUserModelLimitPass()
+  withUserModelLimit(
+    { context: 1_000_000, output: 128_000 },
+    { "claude-opus-5-5": { limit: { context: 200_000 } } },
+    "claude-opus-5-5",
+  )
+  const usages: [Record<string, number>, Record<string, number>, Record<string, number>] = [
+    { input_tokens: 5, cache_read_input_tokens: 179_000, cache_creation_input_tokens: 1_000, output_tokens: 50 },
+    { input_tokens: 6, cache_read_input_tokens: 185_000, cache_creation_input_tokens: 2_000, output_tokens: 60 },
+    { input_tokens: 7, cache_read_input_tokens: 190_000, cache_creation_input_tokens: 500, output_tokens: 70 },
+  ]
+  try {
+    const { finishes } = await runTwoStepTurn(createFakeTwoStepCli(usages), "claude-opus-5-5")
+    assert.equal(finishes[0].usage.inputTokens.total, 0)
+    assert.equal(finishes[1].usage.inputTokens.total, 0)
+    assert.equal(finishes[2].usage.inputTokens.total, promptOf(usages[2]))
+  } finally {
+    _resetUserModelLimitsForTests()
+  }
+})
+
+test("a first turn is bounded by the window of opencode's model, not a forced one", async () => {
+  // opencode runs this session on Haiku 4.5 (200,000) and compacts against
+  // that, while the agent's `forceModel` serves it on Opus 5.5 (1,000,000).
+  setAgentRegistry({ probe: { mode: "subagent", forceModel: "claude-opus-5-5" } })
+  const usages: [Record<string, number>, Record<string, number>, Record<string, number>] = [
+    { input_tokens: 5, cache_read_input_tokens: 179_000, cache_creation_input_tokens: 1_000, output_tokens: 50 },
+    { input_tokens: 6, cache_read_input_tokens: 185_000, cache_creation_input_tokens: 2_000, output_tokens: 60 },
+    { input_tokens: 7, cache_read_input_tokens: 190_000, cache_creation_input_tokens: 500, output_tokens: 70 },
+  ]
+  try {
+    const { finishes } = await runTwoStepTurn(createFakeTwoStepCli(usages), "claude-haiku-4-5", {
+      name: "probe",
+      servedModelId: "claude-opus-5-5",
+    })
+    assert.deepEqual(finishes.map((finish) => finish.finishReason.unified), ["tool-calls", "tool-calls", "stop"])
+    assert.equal(finishes[0].usage.inputTokens.total, 0)
+    assert.equal(finishes[1].usage.inputTokens.total, 0)
+    assert.equal(finishes[2].usage.inputTokens.total, promptOf(usages[2]))
+  } finally {
+    setAgentRegistry({})
+  }
 })
 
 test("a call carrying server-side iterations reports its last iteration's context", () => {
