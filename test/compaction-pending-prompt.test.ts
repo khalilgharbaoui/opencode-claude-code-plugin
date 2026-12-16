@@ -31,6 +31,36 @@ test("a history of one user message is summarized as that message, word for word
   assert.doesNotMatch(summary, /Provide a detailed summary/)
 })
 
+// opencode 2's instruction carries a template, and a summary with none of its
+// `## ` headings is refused and asked for again. The retry adds a message, so
+// the guard would no longer match it and the model would drop the task.
+const TEMPLATE_INSTRUCTION = [
+  "You MUST summarize the conversation above into a structured summary.",
+  "Use this template. Do not include the <template> tags in your response.",
+  "<template>",
+  "## Objective",
+  "- [one or two brief sentences]",
+  "",
+  "## Work State",
+  "### Completed",
+  "- [goals completed; otherwise \"(none)\"]",
+  "",
+  "## Next Move",
+  "1. [next actions, or \"(none)\"]",
+  "</template>",
+].join("\n")
+
+test("with a template in the instruction, the summary uses its headings and keeps the task", () => {
+  const summary = pendingPromptSummary([user(TASK), user(TEMPLATE_INSTRUCTION)] as any)
+  assert.ok(summary)
+  const lines = summary.split("\n")
+  assert.equal(lines[0], "## Objective")
+  assert.ok(lines.includes("## Work State") && lines.includes("## Next Move"), summary)
+  assert.ok(!lines.includes("### Completed"), summary)
+  assert.ok(summary.includes(`\n\n${TASK}\n\n## Work State`), summary)
+  assert.doesNotMatch(summary, /one or two brief sentences|<template>/)
+})
+
 test("text parts of the pending message are joined in order", () => {
   const summary = pendingPromptSummary([user("first part", "second part"), user(INSTRUCTION)] as any)
   assert.ok(summary?.endsWith("first part\nsecond part"))
