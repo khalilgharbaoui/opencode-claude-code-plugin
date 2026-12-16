@@ -1652,6 +1652,10 @@ export async function createProxyMcpServer(
   }
 
   const server = createServer(async (req, res) => {
+    // No keep-alive. Bun's fetch in the Claude CLI can send a POST on a pooled
+    // socket that this server is closing for idleness, and the call then fails
+    // with ECONNRESET before it reaches us (oven-sh/bun#45138).
+    res.setHeader("Connection", "close")
     if (req.method !== "POST" || !req.url?.startsWith("/mcp")) {
       reject(req, res, 404, "not a POST to /mcp")
       return
@@ -2481,7 +2485,8 @@ function openEventStream(res: ServerResponse, keepaliveMs: number): ReplyStream 
   res.statusCode = 200
   res.setHeader("Content-Type", "text/event-stream")
   res.setHeader("Cache-Control", "no-cache, no-transform")
-  res.setHeader("Connection", "keep-alive")
+  // Not keep-alive: that would undo the handler's `Connection: close`.
+  res.setHeader("Connection", "close")
   res.flushHeaders()
   // Start the response body without waiting for the tool result.
   res.write(": open\n\n")

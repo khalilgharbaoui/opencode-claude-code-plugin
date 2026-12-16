@@ -871,6 +871,15 @@ test("protocol methods keep the single-shot JSON reply with a Content-Length", a
   })
 })
 
+test("every reply closes its connection, so the client never reuses a socket", async () => {
+  await withServer(async (srv) => {
+    const res = await openPost(srv, { jsonrpc: "2.0", id: "init", method: "initialize", params: {} })
+    assert.equal(res.statusCode, 200)
+    assert.equal(res.headers["connection"], "close")
+    await readAll(res)
+  })
+})
+
 test("an SSE client still gets the event-stream reply", async () => {
   await withServer(async (srv) => {
     srv.calls.once("call", (c: ProxyToolCall) => c.resolve({ kind: "text", text: "over sse" }))
@@ -1189,6 +1198,7 @@ test("security: two servers get distinct tokens, and one's token is rejected by 
 type SseCapture = {
   status: number
   contentType: string
+  connection: string
   chunks: Array<{ at: number; text: string }>
   done: Promise<void>
   destroy(): void
@@ -1212,6 +1222,7 @@ function openSse(srv: ProxyMcpServer, body: unknown): Promise<SseCapture> {
         const capture: SseCapture = {
           status: res.statusCode ?? 0,
           contentType: String(res.headers["content-type"] ?? ""),
+          connection: String(res.headers["connection"] ?? ""),
           chunks: [],
           done: new Promise<void>((done) => {
             res.on("end", done)
@@ -1255,6 +1266,7 @@ test("tools/call answers over SSE when the client accepts it: first byte before 
     })
     assert.equal(capture.status, 200)
     assert.match(capture.contentType, /^text\/event-stream/)
+    assert.equal(capture.connection, "close", "an SSE reply closes its connection too")
     // Headers resolved the request already; the open comment is the first
     // byte and must land while the call is still pending.
     await new Promise((r) => setTimeout(r, 50))
