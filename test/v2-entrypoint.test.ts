@@ -9,12 +9,17 @@
 import "./isolate.js"
 import { OPENCODE_REQUEST_KIND_HEADER } from "../src/session-generate.js"
 import assert from "node:assert/strict"
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { test } from "node:test"
+import { _setAccountUsageStorePathForTests } from "../src/account-usage.js"
 import { accountProviderId, resolveAccounts } from "../src/accounts.js"
 import { resolveOpencodeAgent } from "../src/claude-code-language-model.js"
 import { createClaudeCode } from "../src/index.js"
 import { defaultModels } from "../src/models.js"
 import type { V2ModelInfo, V2ProviderInfo } from "../src/opencode-v2-types.js"
+import { QUOTA_SOURCE_FILE, _setQuotaSourcesDirForTests } from "../src/quota-source.js"
 import {
   OPENCODE_AGENT_HEADER,
   SESSION_AFFINITY_HEADER,
@@ -307,6 +312,35 @@ test("an account expansion replaces the seed provider in the editor", async () =
   transforms[0](editor)
   assert.equal(records.has("claude-code"), false)
   assert.ok(records.has("claude-code-appical"))
+})
+
+test("the provider transform publishes the accounts to opencode-quota unless the seed settings turn it off", async () => {
+  const root = mkdtempSync(join(tmpdir(), "opencode-v2-quota-"))
+  const sources = join(root, "sources")
+  const sourceFile = join(sources, QUOTA_SOURCE_FILE)
+  mkdirSync(sources)
+  _setAccountUsageStorePathForTests(join(root, "account-usage.json"))
+  _setQuotaSourcesDirForTests(sources)
+  let options: Record<string, unknown> = { publishToOpencodeQuota: false }
+  const setup = createV2Setup({
+    createProvider: () => ({ languageModel: () => ({}) as any }),
+    defaultProxyTools: PROXY_TOOLS,
+    loadConfig: () => ({ provider: { "claude-code": { options } } }),
+  })
+  try {
+    const { ctx, transforms } = fakeContext()
+    await setup(ctx)
+    transforms[0](fakeEditor().editor)
+    assert.equal(existsSync(sourceFile), false)
+
+    options = {}
+    transforms[0](fakeEditor().editor)
+    assert.equal(existsSync(sourceFile), true)
+  } finally {
+    _setAccountUsageStorePathForTests(null)
+    _setQuotaSourcesDirForTests(null)
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test("setup called by opencode 1.x registers nothing", async () => {

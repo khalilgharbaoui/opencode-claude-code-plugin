@@ -83,7 +83,35 @@ which resets at 2026-10-17 18:00.
 - With `"ask"` or `"off"`, nothing moves and no form is raised (the form only ever answers a turn that failed): the note ends with `To keep working past the limit, pick a model from the "default" account.`
 - `"usageSwitchAt": false` turns the switch off. Like a limit's switch, it is held in memory and an opencode restart forgets it.
 
-**Where you see it.** The [sidebar](../guides/subagents-sidebar.md) shows one line per configured account from its first draw: what is left of the 5-hour window (`work · 5h 24% left · resets 18:00`, the reset time in its own colour), with the 7-day window under it whenever it has a current reading, the weekly window of the model the viewed session last ran when Claude Code reports one (`7d opus`, `7d sonnet`), and any other window that is refused or nearly spent; or the account's plan tier and `no reading yet` until its first turn reports (`home · Max 20x · no reading yet`). [`/claude-code-doctor`](../guides/doctor.md) lists every reading with the thresholds already announced.
+**Where you see it.** The [sidebar](../guides/subagents-sidebar.md) shows one line per configured account from its first draw: what is left of the 5-hour window (`work · 5h 24% left · resets 18:00`, the reset time in its own colour), with the 7-day window under it whenever it has a current reading, the weekly window of the model the viewed session last ran when Claude Code reports one (`7d opus`, `7d sonnet`), and any other window that is refused or nearly spent; or the account's plan tier and `no reading yet` until its first turn reports (`home · Max 20x · no reading yet`). [`/claude-code-doctor`](../guides/doctor.md) lists every reading with the thresholds already announced. With [opencode-quota](https://github.com/slkiser/opencode-quota) installed, every account's windows also show up there, beside your other providers.
+
+**In opencode-quota.** opencode-quota shows a **Claude Code** group in its sidebar, status line, `/quota`, Desktop, CLI and export, with nothing to configure on either side. It needs opencode-quota 6.5.0 or later, the first version that reads external sources.
+
+- Accounts are listed by name, `default` included: `Claude Code (Eng)`, without the plan tier.
+- Every window gets its own row of what is left: `5h`, `Weekly`, `Opus weekly`, `Sonnet weekly`, `Extra weekly`, `Extra`, and `Usage limit` for a limit reply from the interactive transport.
+- `Extra weekly`, the 7-day window counted with extra usage, shows only while it matters, as in the sidebar: refused, paid from extra usage, or at 75% used or more. The first reading below that removes it.
+- A window Claude Code refused, or is serving from paid [extra usage](#extra-usage), shows 0% left. A window reported without a number (the sidebar's `ok`) has no row, so an account with no reading yet, or none with a number, is not listed.
+- A row goes away at its window's reset. A limit reply with no reset time goes 5 hours after it arrived.
+- Quota marks the account behind the session's model: Eng's rows while a `claude-code-eng` model runs, or Default's rows for any `claude-code` model when no `accounts` are configured.
+- The `default` account can show twice: here, and in Quota's own Anthropic group, which can read the same Claude Code login. That group is Quota's, and the plugin leaves it alone.
+
+The plugin writes the readings as `claude-code.json` into opencode-quota's sources folder, `opencode/opencode-quota/sources` under `$XDG_STATE_HOME` (or `~/.local/state`), at every opencode start and after every new reading. opencode-quota creates that folder when it runs. While the folder does not exist the plugin writes nothing, and it never creates the folder itself. The file holds account names, window labels, percentages and times, and nothing else.
+
+To stop the writes, set `publishToOpencodeQuota` to `false`. The file is removed at the next opencode start, and the group goes with it:
+
+```json
+{
+  "provider": {
+    "claude-code": {
+      "options": { "publishToOpencodeQuota": false }
+    }
+  }
+}
+```
+
+Put it in your global config (`~/.config/opencode/opencode.json`), not a project's. Every opencode process on the machine shares the one file, and each process follows its own config: with different settings per project, a start with the option off removes the file, and the next start or reading in a process with it on writes it back.
+
+To keep the file written but hide the group, add `"ext-claude-code"` to `providers.off` in opencode-quota's own `settings.jsonc`.
 
 **Limits.** Every reading Claude Code sends carries every window's own number (the 5-hour and 7-day ones, and the extra-usage one where the account has it), and it sends one whenever a window's rounded percentage moves, so the readings follow an account turn by turn. They come only from turns this machine runs: use on claude.ai or another machine shows up with the account's next turn here. The per-window numbers are an internal field of Claude Code's (present in 2.1.288 and 2.1.293); a Claude Code without them reports an account with headroom without a number, which the sidebar shows as `ok` and which never counts as zero. The [interactive transport](../guides/interactive-transport.md) gets no reading at all: the only thing it records is a limit reply, which the sidebar shows as `limited` with the reset Claude Code named.
 

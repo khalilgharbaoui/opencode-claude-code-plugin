@@ -35,11 +35,13 @@ import {
   registerKnownAccounts,
   resolveUsageSwitchAt,
   resolveUsageWarnThresholds,
+  setAccountUsageWriteListener,
   snapshotAccountUsage,
   snapshotKnownAccounts,
   usageCrossings,
   usagePercent,
   usageReadingsFromObservation,
+  type AccountUsage,
   type WindowUsage,
 } from "../src/account-usage.js"
 import {
@@ -408,6 +410,79 @@ test("the TUI reader re-parses only when the file changed", () => {
   assert.equal(reader.read().get("appical")?.get("five_hour")?.utilization, 0.5, "every write is seen")
   rmSync(file)
   assert.equal(reader.read().size, 0)
+})
+
+// ---------------------------------------------------------------------------
+// The write listener: what the server half runs after each write
+// ---------------------------------------------------------------------------
+
+test("after a write lands, the listener gets every account's readings, another process's included", () => {
+  // Another opencode process already wrote its own account's reading.
+  mkdirSync(join(file, ".."), { recursive: true })
+  writeFileSync(file, JSON.stringify({ version: 1, accounts: { eng: { five_hour: entry({ utilization: 0.42 }) } } }))
+  const seen: AccountUsage[] = []
+  let onDisk: unknown
+  setAccountUsageWriteListener((usage) => {
+    seen.push(usage)
+    onDisk = JSON.parse(readFileSync(file, "utf8")).accounts.default?.seven_day?.utilization
+  })
+  assert.equal(
+    recordRateLimitObservation("default", { windows: { seven_day: { utilization: 0.3, resetsAt: NOW + 72 * HOUR } } }, NOW),
+    true,
+  )
+  assert.equal(seen.length, 1)
+  assert.deepEqual([...seen[0].keys()].sort(), ["default", "eng"])
+  assert.equal(seen[0].get("eng")?.get("five_hour")?.utilization, 0.42)
+  assert.equal(seen[0].get("default")?.get("seven_day")?.utilization, 0.3)
+  assert.equal(onDisk, 0.3, "the listener runs once the file holds the new reading")
+})
+
+test("a listener that throws changes neither the writer's answer nor the file", () => {
+  let calls = 0
+  setAccountUsageWriteListener(() => {
+    calls++
+    throw new Error("publisher failed")
+  })
+  assert.equal(
+    recordRateLimitObservation("default", { window: "five_hour", status: "allowed", utilization: 0.6, resetsAt: NOW + HOUR }, NOW),
+    true,
+  )
+  assert.equal(calls, 1)
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).accounts.default.five_hour.utilization, 0.6)
+})
+
+test("a write that fails calls no listener", () => {
+  // The store path is a directory, so the rename onto it fails.
+  mkdirSync(file, { recursive: true })
+  let calls = 0
+  setAccountUsageWriteListener(() => calls++)
+  assert.equal(
+    recordRateLimitObservation("default", { window: "five_hour", status: "allowed", utilization: 0.6, resetsAt: NOW + HOUR }, NOW),
+    false,
+  )
+  assert.equal(calls, 0)
+})
+
+test("a second listener replaces the first, and null or the store's test reset clears it", () => {
+  const calls: string[] = []
+  setAccountUsageWriteListener(() => calls.push("first"))
+  setAccountUsageWriteListener(() => calls.push("second"))
+  recordRateLimitObservation("default", { window: "five_hour", status: "allowed", utilization: 0.1, resetsAt: NOW + HOUR }, NOW)
+  assert.deepEqual(calls, ["second"])
+
+  // With no listener the writer behaves as it always did.
+  setAccountUsageWriteListener(null)
+  assert.equal(
+    recordRateLimitObservation("default", { window: "five_hour", status: "allowed", utilization: 0.2, resetsAt: NOW + HOUR }, NOW + 1),
+    true,
+  )
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).accounts.default.five_hour.utilization, 0.2)
+  assert.deepEqual(calls, ["second"])
+
+  setAccountUsageWriteListener(() => calls.push("leaked"))
+  _setAccountUsageStorePathForTests(file)
+  recordRateLimitObservation("default", { window: "five_hour", status: "allowed", utilization: 0.3, resetsAt: NOW + HOUR }, NOW + 2)
+  assert.deepEqual(calls, ["second"])
 })
 
 // ---------------------------------------------------------------------------

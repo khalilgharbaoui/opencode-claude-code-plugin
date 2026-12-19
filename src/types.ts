@@ -1118,6 +1118,19 @@ export interface ClaudeCodeProviderSettings {
   >
 
   /**
+   * List every account's usage windows in opencode-quota: the plugin writes
+   * them as `claude-code.json` into Quota's external sources folder
+   * (`opencode/opencode-quota/sources` under `$XDG_STATE_HOME`, else
+   * `~/.local/state`) at startup and after every usage reading, only while
+   * that folder exists, and never creates it. Names, window labels,
+   * percentages and times only. Default `true`; `false` writes nothing and
+   * removes the file at the next start. Quota's own `providers.off` entry
+   * `"ext-claude-code"` hides the rows without stopping the write. See
+   * docs/configuration/accounts.md.
+   */
+  publishToOpencodeQuota?: boolean
+
+  /**
    * Routing for Claude's built-in `WebSearch` tool.
    *
    * - `"claude"` (default): Claude CLI runs WebSearch internally via

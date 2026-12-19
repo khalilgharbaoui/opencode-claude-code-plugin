@@ -34,6 +34,7 @@ import {
 import { readAccountTier, registerSidebarAccounts } from "./account-tier.js"
 import { configureApiCreditLedger } from "./api-credit-ledger.js"
 import { ensureExtraUsageWatch, resolveShowExtraUsage } from "./extra-usage-fetch.js"
+import { configureQuotaSource, resolvePublishToOpencodeQuota } from "./quota-source.js"
 import { resolveExtraUsageAsk } from "./extra-usage-gate.js"
 import { resolveAccountGroups } from "./account-groups.js"
 import {
@@ -875,6 +876,12 @@ const server: OpenCodePlugin = async (input) => {
         log.debug("could not list claude code's own commands", { error: String(err) })
       }
 
+      // The accounts in opencode-quota, on unless `publishToOpencodeQuota` is
+      // false (h #g346), started before the registration below writes.
+      configureQuotaSource(
+        resolveAccounts(seedOptions?.accounts),
+        resolvePublishToOpencodeQuota(seedOptions?.publishToOpencodeQuota),
+      )
       // Every configured account into the usage store before any turn, so the
       // sidebar's `Accounts` section lists them all from its first draw
       // (h #g248). Read here, before the expansion deletes the seed entry.
