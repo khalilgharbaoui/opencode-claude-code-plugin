@@ -6,7 +6,7 @@
 
 import "./isolate.js"
 import assert from "node:assert/strict"
-import { mkdtempSync, readFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -22,6 +22,7 @@ import plugin, {
   registerSideQuestionCommand,
 } from "../src/index.js"
 import type { OpenCodeConfig } from "../src/opencode-types.js"
+import { QUOTA_SOURCE_FILE, _setQuotaSourcesDirForTests } from "../src/quota-source.js"
 import {
   getOpencodeClient,
   getOpencodeProjectDirectory,
@@ -335,8 +336,8 @@ test("our own /btw is handled by the plugin, not sent on as a message", async ()
 // The sidebar's account list (h #g248)
 // ---------------------------------------------------------------------------
 
-// Last in the file on purpose: every config-hook call sets the /btw ownership
-// flag, and the tests above depend on the order those calls happen in.
+// These come last in the file on purpose: every config-hook call sets the /btw
+// ownership flag, and the tests above depend on the order those calls happen in.
 test("the config hook registers the account the sidebar lists, `default` on a single-account install", async () => {
   const hooks = await buildHooks()
   await hooks.config!({})
@@ -347,4 +348,21 @@ test("the config hook registers the account the sidebar lists, `default` on a si
     Object.keys(raw.known.default).filter((key) => key !== "tier"),
     ["at"],
   )
+})
+
+test("the config hook publishes the accounts to opencode-quota unless the seed provider turns it off", async () => {
+  const sources = mkdtempSync(join(tmpdir(), "opencode-hooks-quota-"))
+  const sourceFile = join(sources, QUOTA_SOURCE_FILE)
+  _setQuotaSourcesDirForTests(sources)
+  try {
+    const hooks = await buildHooks()
+    await hooks.config!({ provider: { "claude-code": { options: { publishToOpencodeQuota: false } } } })
+    assert.equal(existsSync(sourceFile), false)
+
+    await hooks.config!({})
+    assert.equal(existsSync(sourceFile), true)
+  } finally {
+    _setQuotaSourcesDirForTests(null)
+    rmSync(sources, { recursive: true, force: true })
+  }
 })
