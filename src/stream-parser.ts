@@ -83,6 +83,7 @@ import {
   finishWithQuestionCall,
   finishAwaitingPlanApproval,
   noteAnnouncedRetry,
+  noteCompactionStatus,
   noteProxyActivity,
   noteProxyResultsAnswered,
   noteReasoning,
@@ -335,6 +336,12 @@ export function createLineHandler(
       if (msg.type === "message_start") state.replyStopReason = null
       if (msg.type === "message_delta" && typeof (msg as any).delta?.stop_reason === "string") {
         state.replyStopReason = (msg as any).delta.stop_reason
+      }
+      // Claude Code compacting its own context ahead of that request writes
+      // nothing until the summary is done, which on a long conversation
+      // outlasts both watchdogs' ordinary delay.
+      if (msg.type === "system" && (msg.subtype === "status" || msg.subtype === "compact_boundary")) {
+        noteCompactionStatus(state, msg)
       }
 
       // The watchdog interrupted a request that got no answer and is about to

@@ -140,12 +140,13 @@ export function startResultFallback(
   // arms: the operator asked to stop, and the resend will not go out.
   if (state.deadRequestResend === "interrupting" && !state.autoContinueState.aborted) return
   const armedAt = watchdogNow()
+  const waitMs = withCompactionWindow(state, delayMs)
   state.resultFallbackTimer = setTimeout(() => {
     if (state.controllerClosed) return
-    const lateMs = watchdogNow() - armedAt - delayMs
+    const lateMs = watchdogNow() - armedAt - waitMs
     if (lateMs > resultFallbackLateSlackMs) {
       log.info("result fallback timer fired late; the process was not running, so it waits again", {
-        delayMs,
+        delayMs: waitMs,
         lateMs,
       })
       startResultFallback(state, delayMs)
@@ -153,11 +154,11 @@ export function startResultFallback(
     }
     const phase = streamTimeoutPhase(state)
     if (shouldResendDeadRequest(state, phase)) {
-      resendDeadRequest(state, delayMs)
+      resendDeadRequest(state, waitMs)
       return
     }
-    closeOnWatchdog(state, delayMs, phase)
-  }, delayMs)
+    closeOnWatchdog(state, waitMs, phase)
+  }, waitMs)
 }
 
 /**
@@ -274,6 +275,7 @@ function resendDeadRequest(state: TurnState, delayMs: number): void {
       }
       state.deadRequestResend = "resent"
       state.requestAwaitingReply = false
+      state.cliCompacting = false
       state.controller.enqueue({
         type: "text-delta",
         id: state.startTextBlock(),
@@ -333,6 +335,7 @@ function onStartWatchdogFire(state: TurnState): void {
         sessionKey: state.sessionKey,
         startWatchdogMs: state.startWatchdogArmedMs,
         beforeInit: state.startWatchdogBeforeInit,
+        compacting: state.cliCompacting,
       },
     )
     deleteActiveProcess(state.sessionKey)
@@ -357,8 +360,11 @@ function onStartWatchdogFire(state: TurnState): void {
       sessionKey: state.sessionKey,
       startWatchdogMs: state.startWatchdogArmedMs,
       beforeInit: state.startWatchdogBeforeInit,
+      compacting: state.cliCompacting,
     },
   )
+  // The new child announces its own compaction, if it starts one.
+  state.cliCompacting = false
   state.lineEmitter.off("line", state.lineHandler)
   state.lineEmitter.off("close", state.closeHandler)
   state.proc.off("error", state.procErrorHandler)
@@ -449,8 +455,10 @@ export function armStartWatchdog(state: TurnState, extraMs = 0): void {
   // The interactive shim never respawns from here (see the fire handler), so
   // it keeps the configured delay.
   state.startWatchdogBeforeInit = !ap?.interactiveControl && ap?.initSeen !== true
-  state.startWatchdogArmedMs =
-    startWatchdogDelayMs(state.startWatchdogMs, state.startWatchdogBeforeInit) + extraMs
+  state.startWatchdogArmedMs = withCompactionWindow(
+    state,
+    startWatchdogDelayMs(state.startWatchdogMs, state.startWatchdogBeforeInit) + extraMs,
+  )
   const armedAt = watchdogNow()
   const delayMs = state.startWatchdogArmedMs
   state.startWatchdog = setTimeout(() => {
@@ -486,6 +494,71 @@ export function noteAnnouncedRetry(state: TurnState, msg: ClaudeStreamMessage): 
   log.info("claude code is retrying the API request; the watchdogs wait for it", { waitMs })
   if (state.resultFallbackTimer) startResultFallback(state, state.resultFallbackMs + waitMs)
   if (state.startWatchdog) armStartWatchdog(state, waitMs)
+}
+
+/**
+ * How long Claude Code's own compaction may write nothing before either
+ * watchdog takes it for silence. Measured on 2.1.340: an automatic compaction
+ * writes one `system`/`status` frame with `status: "compacting"` and
+ * `compact_output_chars: 0` (7 ms after the `requesting` frame of the request
+ * it runs ahead of), then nothing at all while the summary is written, then a
+ * `status: null` frame with `compact_result` and the `compact_boundary`. The
+ * request follows with no `requesting` frame of its own. Thirty automatic
+ * compactions of 366K to 387K tokens took 38 to 96 s (the boundary's
+ * `duration_ms`), the recent ones mostly over 74 s, so the 90 s start watchdog
+ * killed the summary, the respawn wrote it again from scratch and the second
+ * fire ended the turn.
+ */
+export const COMPACTION_WATCHDOG_MS = 10 * 60_000
+
+let compactionWatchdogMs = COMPACTION_WATCHDOG_MS
+
+/** Test seam: `null` restores the default. */
+export function _setCompactionWatchdogMs(ms: number | null): void {
+  compactionWatchdogMs = ms ?? COMPACTION_WATCHDOG_MS
+}
+
+/** A watchdog's delay, at least the compaction window while the CLI compacts. */
+function withCompactionWindow(state: TurnState, delayMs: number): number {
+  return state.cliCompacting ? Math.max(delayMs, compactionWatchdogMs) : delayMs
+}
+
+/**
+ * The parser calls this on every `system`/`status` and `compact_boundary`
+ * frame. `compacting` opens the window and every armed watchdog starts over
+ * with it. The closing `status` (or the boundary, should that come first)
+ * shuts it, and every armed watchdog starts over with its ordinary delay,
+ * because the request goes out only now: it is still the one awaiting an
+ * answer, counted from here. A failed compaction closes the same way, since
+ * the CLI then sends the request as it is. A compaction typed as `/compact`
+ * writes no `compacting` frame and changes nothing.
+ */
+export function noteCompactionStatus(state: TurnState, msg: ClaudeStreamMessage): void {
+  if (msg.type !== "system") return
+  const status = (msg as { status?: unknown }).status
+  if (msg.subtype === "status" && status === "compacting") {
+    if (!state.cliCompacting) {
+      log.info("claude code is compacting its context; the watchdogs wait for it", {
+        sessionKey: state.sessionKey,
+        waitMs: compactionWatchdogMs,
+      })
+    }
+    state.cliCompacting = true
+    if (state.resultFallbackTimer) startResultFallback(state)
+    if (state.startWatchdog) armStartWatchdog(state)
+    return
+  }
+  if (!state.cliCompacting) return
+  const closes = msg.subtype === "compact_boundary" || (msg.subtype === "status" && status == null)
+  if (!closes) return
+  state.cliCompacting = false
+  if (state.requestAwaitingReply) state.requestStartedAt = Date.now()
+  log.info("claude code finished compacting; the watchdogs count from now", {
+    sessionKey: state.sessionKey,
+    result: (msg as { compact_result?: unknown }).compact_result,
+  })
+  if (state.resultFallbackTimer) startResultFallback(state)
+  if (state.startWatchdog) armStartWatchdog(state)
 }
 
 /**

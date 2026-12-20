@@ -36,14 +36,19 @@ afterEach(() => {
 type Step =
   | { text: string }
   | { retry: number }
+  | { compacting: true }
+  | { compacted: "success" | "failed" }
+  | { boundary: true }
   | { wait: number }
   | { result: true }
 
 /**
  * A `claude` that plays `steps` on its first message: text deltas, `api_retry`
- * frames shaped as 2.1.322 writes them, waits, and a `result`. A script with
- * no `result` goes silent for good. It records every stdin line and every
- * spawn, so a test can see an interrupt or a respawn.
+ * frames shaped as 2.1.322 writes them, an automatic compaction's frames
+ * shaped as 2.1.340 writes them (`compacting`, the closing `status`, the
+ * boundary), waits, and a `result`. A script with no `result` goes silent for
+ * good. It records every stdin line and every spawn, so a test can see an
+ * interrupt or a respawn.
  */
 function createFakeCli(steps: Step[]) {
   const cwd = mkdtempSync(join(tmpdir(), "opencode-result-fallback-sleep-"))
@@ -72,6 +77,9 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
   for (const step of STEPS) {
     if ("text" in step) emit({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: step.text } } })
     if ("retry" in step) emit({ type: "system", subtype: "api_retry", attempt: 1, max_retries: 10, retry_delay_ms: step.retry, error_status: 529, error: "overloaded" })
+    if ("compacting" in step) emit({ type: "system", subtype: "status", status: "compacting", compact_output_chars: 0 })
+    if ("compacted" in step) emit({ type: "system", subtype: "status", status: null, compact_result: step.compacted })
+    if ("boundary" in step) emit({ type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "auto", pre_tokens: 375218, post_tokens: 11812 } })
     if ("wait" in step) await new Promise((resolve) => setTimeout(resolve, step.wait))
     if ("result" in step) emit({ type: "result", subtype: "success", is_error: false, num_turns: 1, result: "done", usage: { input_tokens: 1, output_tokens: 1 } })
   }
@@ -229,6 +237,79 @@ test("a retry the CLI announces holds the start watchdog too, so nothing is resp
     key = turn.key
     assert.match(body(turn.parts), /the answer/)
     assert.equal(fake.spawnCount(), 1, "the child was never respawned")
+  } finally {
+    if (key) deleteActiveProcess(key)
+    rmSync(fake.cwd, { recursive: true, force: true })
+  }
+})
+
+test("a compaction the CLI announces holds the start watchdog, so nothing is respawned", POSIX, async () => {
+  // No content yet, so only the start watchdog is armed: 1.5 s after the
+  // envelope. The CLI compacts for 3 s, writing nothing, then answers.
+  // Without the compaction window the child is respawned at 1.5 s and the
+  // respawn starts the summary again.
+  const fake = createFakeCli([
+    { compacting: true },
+    { wait: 3_000 },
+    { compacted: "success" },
+    { boundary: true },
+    { text: "the answer" },
+    { result: true },
+  ])
+  let key = ""
+  try {
+    const turn = await runTurn(fake, 60_000, undefined, 1_500)
+    key = turn.key
+    assert.match(body(turn.parts), /the answer/)
+    assert.equal(fake.spawnCount(), 1, "the child was never respawned")
+  } finally {
+    if (key) deleteActiveProcess(key)
+    rmSync(fake.cwd, { recursive: true, force: true })
+  }
+})
+
+test("a compaction holds the inactivity watchdog too, and nothing is interrupted", POSIX, async () => {
+  // Content first, so the inactivity watchdog is armed: 1.5 s after each
+  // line. The compaction is 3 s of silence.
+  const fake = createFakeCli([
+    { text: "half an answer" },
+    { compacting: true },
+    { wait: 3_000 },
+    { compacted: "success" },
+    { boundary: true },
+    { text: " and the rest" },
+    { result: true },
+  ])
+  let key = ""
+  try {
+    const turn = await runTurn(fake, 1_500)
+    key = turn.key
+    const said = body(turn.parts)
+    assert.ok(!said.includes(STREAM_TIMEOUT_MARKER), said)
+    // The boundary's own note sits between the two halves of the reply.
+    assert.match(said, /^half an answer\n▌ \*\*context compacted:\*\*[^\n]*\n and the rest$/)
+    assert.ok(
+      !fake.stdinLines().some((line) => line.request?.subtype === "interrupt"),
+      "nothing was interrupted",
+    )
+  } finally {
+    if (key) deleteActiveProcess(key)
+    rmSync(fake.cwd, { recursive: true, force: true })
+  }
+})
+
+test("after a compaction the start watchdog has its ordinary delay again", POSIX, async () => {
+  // The compaction ends at 0.5 s and the CLI then writes nothing: the
+  // ordinary 1.5 s applies from the compaction's end, so the child is
+  // respawned, and the silent respawn ends the turn as before.
+  const fake = createFakeCli([{ compacting: true }, { wait: 500 }, { compacted: "success" }, { boundary: true }])
+  let key = ""
+  try {
+    const turn = await runTurn(fake, 60_000, undefined, 1_500)
+    key = turn.key
+    assert.equal(fake.spawnCount(), 2, "respawned once")
+    const error = turn.parts.find((part) => part.type === "error")
+    assert.match(String(error?.error), /start watchdog timeout/)
   } finally {
     if (key) deleteActiveProcess(key)
     rmSync(fake.cwd, { recursive: true, force: true })
