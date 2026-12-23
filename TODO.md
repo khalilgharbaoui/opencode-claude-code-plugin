@@ -412,7 +412,12 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
   clip, the title stub's abort watch). The PR review reported: #223, #224 and #226 merge with its review commits
   (`occ-pr223` 9551ce1, `occ-pr224` 8799819, `occ-pr226` 3c061fa, unpushed), in the wave's one release. Started
   in its slot: the second session copy (`occ-dupcopy`, branch `fix/one-process-per-session`, h #g353). #225's
-  default decided, verbatim: "i agree having opencode-quota is the opt-in and we integrate if its there" (stays on). Releases now
+  default decided, verbatim: "i agree having opencode-quota is the opt-in and we integrate if its there" (stays on).
+  #225's review reported: merge with its two fixes (`occ-pr225` 661d1c6, unpushed: never overwrite another
+  publisher's `claude-code.json`, publish off the turn path). Started in its slot: model aliases, the doctor's
+  silent-breakage warnings and the two #211 quirks (`occ-ergonomics`, branch `feat/aliases-and-doctor-warnings`,
+  h #g354). Still to start when the usage window allows: `task_send`, continuing a terminal session, the startup
+  stall. Releases now
   get one CI run, on the tagged commit (maintainer, verbatim: "will this consume a lot of CI? keep that to a
   minumum without loosing quality?"). Still to start once a slot frees: the second session copy after a restart, the
   Future Features (doctor warnings, model aliases, `task_send`, continuing a terminal session), the subagent
