@@ -99,6 +99,11 @@
 
 ## Backlog
 
+- 2026-12-23, found at the release merge, low, not measured: `claudeSettingsFiles` (h #g354) de-duplicates by path
+  string only, while every account's `settings.json` is a link to `~/.claude/settings.json`
+  (`SHARED_CAPABILITY_ITEMS`), so with `accounts` set one hook matcher or `sandbox.enabled` is reported once per
+  account path (one WARN line each, still one toast) and listed that many times in the doctor. Fix: skip a file
+  whose real path was already read.
 - 2026-12-23, from h #g355: on a default opencode 1.x install (no `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS`) a
   `task` with a `task_id` still reaches opencode unchecked, and opencode 1.x resumes any session it is named (or
   starts a fresh child for an id it cannot find). The parent check `refuseForeignFollowUp` is registered only where
