@@ -413,6 +413,7 @@ let configured = false
 const warned = new Set<string>()
 /** The ledger's clock: `Date.now`, or a test's. */
 let clock: () => number = Date.now
+let turnRefreshMs = TURN_REFRESH_MS
 
 /** Whether a plan can show a line before anything is known about its login. */
 function showable(state: AccountState): boolean {
@@ -530,7 +531,7 @@ export function noteApiCreditCall(account: string): void {
   if (!state || state.timer || !showable(state)) return
   const sinceLast = Date.now() - state.lastReadStarted
   // A clock set back must not hold the next read off for longer than a turn's own pace.
-  const wait = sinceLast < 0 ? TURN_REFRESH_MS : TURN_REFRESH_MS - sinceLast
+  const wait = sinceLast < 0 ? turnRefreshMs : turnRefreshMs - sinceLast
   scheduleRefresh(state, Math.max(RESULT_SETTLE_MS, wait))
 }
 
@@ -807,4 +808,10 @@ export function _resetApiCreditLedgerForTests(): void {
   configured = false
   warned.clear()
   clock = Date.now
+  turnRefreshMs = TURN_REFRESH_MS
+}
+
+/** Test-only: how long a running turn waits between two reads. */
+export function _setApiCreditTurnRefreshMs(ms: number): void {
+  turnRefreshMs = ms
 }

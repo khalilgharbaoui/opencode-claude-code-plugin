@@ -2,7 +2,8 @@
  * The `apiCredits` line in the sidebar's `Accounts` section
  * (`src/api-credit-sidebar.ts`, h #g343): its wording and colours, how it
  * gives up words to fit the row, an amount over the grant, an unpriced call,
- * a figure whose cycle renewed, and where it goes among the account lines (in
+ * a figure whose cycle renewed, the `~` on what is assumed rather than set
+ * (h #g358), and where it goes among the account lines (in
  * place of `no reading yet`, under an account's usage lines, as an account of
  * its own) with the login line still last. No figure changes nothing.
  *
@@ -78,6 +79,24 @@ test("the colour follows how much of the grant is spent, and an unpriced call ma
   assert.equal(over.state, "limited")
   assert.equal(lineText(apiCreditLine("api", figure({ unpriced: 2 }), NOW, 60)), "api · ≤$95.47 of $100 left · resets 12-26")
   assert.equal(lineText(apiCreditLine("api", figure({ leftUsd: -1, unpriced: 1 }), NOW, 60)), "api · ≥$1.00 over $100 · resets 12-26")
+})
+
+test("what rests on an assumed grant or renewal day is marked as an estimate, within the row (h #g358)", () => {
+  const assumed = figure({ prefilled: ["grantUsd", "renewalDay"] })
+  assert.equal(lineText(apiCreditLine("api", assumed, NOW, 60)), "api · ~$95.47 of $100 left · resets ~12-26")
+  const row = lineText(apiCreditLine("api", assumed, NOW))
+  assert.equal(row, "api · ~$95.47 of $100 left · ~12-26")
+  assert.ok(Array.from(row).length <= 36)
+  // The day alone moves both: the amount is what was spent since that day.
+  assert.equal(lineText(apiCreditLine("api", figure({ prefilled: ["renewalDay"] }), NOW)), row)
+  assert.equal(lineText(apiCreditLine("api", figure({ prefilled: ["grantUsd"] }), NOW, 60)), "api · ~$95.47 of $100 left · resets 12-26")
+  // Counted down from a Console balance the amount is real; the day still is not.
+  const balance = figure({ prefilled: ["grantUsd", "renewalDay"], calibratedAt: NOW - 1000 })
+  assert.equal(lineText(apiCreditLine("api", balance, NOW)), "api · $95.47 of $100 left · ~12-26")
+  // Until the assumed day passes, which ends the balance's cycle too.
+  assert.equal(lineText(apiCreditLine("api", balance, local(2026, 12, 27))), "api · ~$100.00 of $100 left · ~01-26")
+  assert.equal(lineText(apiCreditLine("api", { ...assumed, unpriced: 1 }, NOW, 60)), "api · ≤~$95.47 of $100 left · resets ~12-26")
+  assert.equal(lineText(apiCreditLine("api", { ...assumed, leftUsd: -3 }, NOW)), "api · ~$3.00 over $100 · ~12-26")
 })
 
 test("a figure whose cycle renewed shows the whole grant and the next date", () => {

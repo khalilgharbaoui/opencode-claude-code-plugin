@@ -2,7 +2,7 @@
  * `apiCredits`' pure half (`src/api-credit.ts`, h #g343): the billing cycle
  * (a renewal day past a month's end, a year boundary), the figure from a set
  * of calls with and without a Console balance, a figure read after its cycle
- * renewed, and the store: round trip, merge, the startup replace, the login
+ * renewed, what in a figure is assumed (h #g358), and the store: round trip, merge, the startup replace, the login
  * kind, bounds, modes, a broken file, and the TUI's changed-only reader.
  *
  * Usage: npx tsx --test test/api-credit.test.ts
@@ -17,6 +17,7 @@ import { join } from "node:path"
 import {
   MAX_API_CREDIT_ACCOUNTS,
   _setApiCreditStorePathForTests,
+  assumedParts,
   createApiCreditReader,
   creditCycle,
   currentFigure,
@@ -59,6 +60,17 @@ function figure(over: Partial<ApiCreditFigure> = {}): ApiCreditFigure {
     ...over,
   }
 }
+
+test("an assumed setting makes the amount an estimate until a Console balance, an assumed day the date always (h #g358)", () => {
+  const both: ApiCreditFigure["prefilled"] = ["grantUsd", "renewalDay"]
+  assert.deepEqual(assumedParts(figure()), { amount: false, date: false })
+  assert.deepEqual(assumedParts(figure({ prefilled: both })), { amount: true, date: true })
+  assert.deepEqual(assumedParts(figure({ prefilled: ["grantUsd"] })), { amount: true, date: false })
+  const balance = figure({ prefilled: both, calibratedAt: local(2026, 12, 11) })
+  assert.deepEqual(assumedParts(balance), { amount: false, date: true })
+  // The balance ends with the cycle it was read in.
+  assert.deepEqual(assumedParts(currentFigure(balance, local(2026, 12, 27))), { amount: true, date: true })
+})
 
 test("a cycle runs from local midnight on the renewal day to the next month's", () => {
   assert.deepEqual(creditCycle(26, local(2026, 12, 12, 21)), { start: local(2026, 11, 26), end: local(2026, 12, 26) })

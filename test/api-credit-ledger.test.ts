@@ -2,11 +2,13 @@
  * `apiCredits`' server half (`src/api-credit-ledger.ts`, h #g343): the
  * settings and their validation, the prefill from one Max login, and the
  * transcript ledger against a fake config dir: a call written as several
- * records, a synthetic zero record, a same-account fork, a copy carried in
- * from another account, calls before the cycle and after a Console balance,
- * an unpriced model, incremental reads after an append (a half-written record
- * included), a truncated and a replaced file, the login guard, the startup
- * replace, and an install that configured nothing.
+ * records, a synthetic zero record, a same-account fork, copies carried between
+ * accounts by the real `carryTranscriptToAccount` (in, away and back, moved
+ * within one account, forked by Claude Code after the carry, h #g358), calls
+ * before the cycle and after a Console balance, an unpriced model, incremental
+ * reads after an append (a half-written record included), a truncated and a
+ * replaced file, the login guard, the read after a result and the ones while a
+ * turn runs, the startup replace, and an install that configured nothing.
  *
  * Usage: npx tsx --test test/api-credit-ledger.test.ts
  */
@@ -15,11 +17,10 @@ import assert from "node:assert/strict"
 import { after, beforeEach, test } from "node:test"
 import {
   appendFileSync,
-  constants,
-  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   renameSync,
   rmSync,
   statSync,
@@ -28,14 +29,17 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { randomUUID } from "node:crypto"
 
+import { carryTranscriptToAccount } from "../src/account-transcript.js"
 import {
   RESULT_SETTLE_MS,
   _resetApiCreditLedgerForTests,
+  _setApiCreditTurnRefreshMs,
   configureApiCreditLedger,
   loginKindOf,
+  noteApiCreditCall,
   noteApiCreditLogin,
   noteApiCreditResult,
   planPrefill,
@@ -47,6 +51,8 @@ import {
   type PlanLogin,
 } from "../src/api-credit-ledger.js"
 import { _setApiCreditStorePathForTests, readApiCreditStore, writeApiCreditFigure } from "../src/api-credit.js"
+import { recordCarryMark } from "../src/carry-marks.js"
+import { interactiveTranscriptPath } from "../src/claude-session-bun.js"
 import { apiCallCostUsd } from "../src/models.js"
 
 const DIR = mkdtempSync(join(tmpdir(), "opencode-api-credit-ledger-"))
@@ -307,23 +313,122 @@ test("a same-account fork that copies its parent's calls counts them once", asyn
   close(figure!.spentUsd, costOf(1000) * 2 + costOf(3000))
 })
 
-test("a copy carried in from another account counts only what was added after it arrived", async () => {
-  const source = await nativeTranscript(otherDir, "carried")
-  append(source, callLine("msg_other_1", Date.now(), 5000), callLine("msg_other_2", Date.now(), 5000))
+/** Where Claude Code files a session of `cwd` in a config dir. */
+const transcriptOf = (dir: string, sessionId: string, cwd = DIR) => interactiveTranscriptPath({ configDir: dir, cwd, sessionId })
+
+/** A session Claude Code started in a config dir, with the calls made there. */
+async function session(dir: string, sessionId: string, ids: string[], cwd = DIR): Promise<string> {
+  const file = transcriptOf(dir, sessionId, cwd)
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, `${userLine()}\n`)
   await sleep(25)
-  const copy = join(apiDir, "projects", "-tmp-project", "carried.jsonl")
-  copyFileSync(source, copy, constants.COPYFILE_EXCL)
+  for (const id of ids) append(file, callLine(id, Date.now(), 1000))
   await sleep(25)
-  append(copy, callLine("msg_here", Date.now(), 1000))
+  return file
+}
+
+/** The plugin's own carry, then the calls made on the copy. */
+async function carry(to: string, sessionId: string, ids: string[], opts: { cwd?: string; from?: string } = {}) {
+  const carried = await carryTranscriptToAccount({
+    sessionId,
+    cwd: opts.cwd ?? DIR,
+    targetConfigDir: to,
+    accountConfigDirs: [apiDir, otherDir],
+    ...(opts.from ? { sourceCwds: [opts.from] } : {}),
+  })
+  assert.ok(carried.kind === "carried")
+  // What opencode's Bun does to a copy over 128 KiB: a clone keeps the
+  // source's birth time. On APFS an older mtime takes the birth back with it;
+  // elsewhere the copy stays born when it was made, and counts the same.
+  utimesSync(carried.to, 1_000_000_000, 1_000_000_000)
+  await sleep(25)
+  for (const id of ids) append(carried.to, callLine(id, Date.now(), 1000))
+  return carried
+}
+
+async function countedIn(dir: string): Promise<number | undefined> {
+  // A fresh ledger, as after a restart or in another opencode process: what a
+  // copy brought is known from disk alone.
+  _resetApiCreditLedgerForTests()
+  configureApiCreditLedger(
+    { accounts: ["api"], apiCredits: { api: { grantUsd: 100, renewalDay: renewalBeforeNow() } } },
+    { configDirFor: () => dir, planLogin: (account) => ({ account }) },
+  )
+  return (await refreshApiCredit("api"))?.calls
+}
+
+test("a conversation carried in from another account counts only what ran here, whatever its birth time says", async () => {
+  await session(otherDir, "carried", ["msg_other_1", "msg_other_2"])
+  const copy = await carry(apiDir, "carried", ["msg_here"])
   configure()
   const figure = await refreshApiCredit("api")
-  if (recordsBirth(copy)) {
-    assert.equal(figure?.calls, 1)
-    close(figure!.spentUsd, costOf(1000))
-  } else {
-    // A filesystem with no birth time counts what the copy brought too.
-    assert.equal(figure?.calls, 3)
-  }
+  assert.equal(figure?.calls, 1)
+  close(figure!.spentUsd, costOf(1000))
+  // Later calls on the copy, and the other account's own count, are untouched.
+  append(copy.to, callLine("msg_here_2", Date.now(), 1000))
+  assert.equal((await refreshApiCredit("api"))?.calls, 2)
+  assert.equal(await countedIn(apiDir), 2)
+  assert.equal(await countedIn(otherDir), 2)
+})
+
+test("a carry mark later than the file's birth is what decides", async () => {
+  const file = await nativeTranscript(apiDir, "marked")
+  append(file, callLine("msg_brought", Date.now(), 5000))
+  await recordCarryMark(file, Date.now())
+  await sleep(25)
+  append(file, callLine("msg_here", Date.now(), 1000))
+  configure()
+  const figure = await refreshApiCredit("api")
+  assert.equal(figure?.calls, 1)
+  close(figure!.spentUsd, costOf(1000))
+})
+
+test("a conversation carried away and back counts this account's calls once, before and after", async () => {
+  await session(apiDir, "roaming", ["msg_api_1", "msg_api_2"])
+  await carry(otherDir, "roaming", ["msg_other"])
+  const home = await carry(apiDir, "roaming", ["msg_api_3"])
+  // The older file is still here, so the copy that came back took a fresh id.
+  assert.equal(home.renamed, true)
+  assert.equal(await countedIn(apiDir), 3)
+  assert.equal(await countedIn(otherDir), 1)
+  // And away and back once more, from the copy.
+  await carry(otherDir, home.sessionId, ["msg_other_2"])
+  await carry(apiDir, home.sessionId, ["msg_api_4"])
+  assert.equal(await countedIn(apiDir), 4)
+  assert.equal(await countedIn(otherDir), 2)
+})
+
+test("a session moved to another directory within one account keeps every call, once", async () => {
+  const [before, after] = [join(DIR, `before-${counter}`), join(DIR, `after-${counter}`)]
+  mkdirSync(before)
+  mkdirSync(after)
+  await session(apiDir, "moved", ["msg_1", "msg_2"], before)
+  await carry(apiDir, "moved", ["msg_3"], { cwd: after, from: before })
+  assert.equal(await countedIn(apiDir), 3)
+
+  // The same move of a conversation that came from another account: its calls
+  // stay out of the second copy too, and the ones made here stay in, even once
+  // the first copy is gone.
+  await session(otherDir, "both", ["msg_other_1", "msg_other_2"], before)
+  const first = await carry(apiDir, "both", ["msg_4"], { cwd: before })
+  await carry(apiDir, "both", ["msg_5"], { cwd: after, from: before })
+  assert.equal(await countedIn(apiDir), 5)
+  rmSync(first.to)
+  assert.equal(await countedIn(apiDir), 5)
+})
+
+test("a fork Claude Code makes of a carried conversation does not bring the other account's calls back", async () => {
+  await session(otherDir, "forked", ["msg_other"])
+  const copy = await carry(apiDir, "forked", ["msg_here"])
+  await sleep(25)
+  // `--fork-session` writes a new file with the copied records' own times
+  // (read off 2.1.356's transcripts), and no carry, so no mark.
+  const fork = transcriptOf(apiDir, "the-fork")
+  writeFileSync(fork, readFileSync(copy.to, "utf8"))
+  await sleep(25)
+  append(fork, callLine("msg_fork", Date.now(), 1000))
+  // A filesystem with no birth time cannot tell, and counts them.
+  assert.equal(await countedIn(apiDir), recordsBirth(fork) ? 2 : 3)
 })
 
 test("reads are incremental: an append is counted once, a half-written record once it is complete", async () => {
@@ -428,6 +533,38 @@ test("a result schedules a read once the turn has settled", async () => {
   assert.ok(Date.now() - started >= RESULT_SETTLE_MS - 50)
 })
 
+test("a running turn's calls are read while it runs, at the turn's own pace, and its result reads sooner", async () => {
+  const file = await nativeTranscript(apiDir, "long-turn")
+  append(file, callLine("msg_1", Date.now(), 1000))
+  configure()
+  await refreshApiCredit("api")
+  const counted = () => readApiCreditStore().figures.get("api")?.calls
+  const reaches = async (calls: number) => {
+    const started = Date.now()
+    while (counted() !== calls) {
+      assert.ok(Date.now() - started < 60_000, `the read of ${calls} calls never ran`)
+      await sleep(50)
+    }
+  }
+  // Read a moment ago: the next call waits its turn, the result does not.
+  append(file, callLine("msg_2", Date.now(), 1000))
+  for (let i = 0; i < 100; i += 1) noteApiCreditCall("api")
+  await sleep(RESULT_SETTLE_MS + 500)
+  assert.equal(counted(), 1)
+  noteApiCreditResult("api")
+  await reaches(2)
+  // Past the pace: a call alone is enough, with no result in sight.
+  _setApiCreditTurnRefreshMs(0)
+  append(file, callLine("msg_3", Date.now(), 1000))
+  noteApiCreditCall("api")
+  await reaches(3)
+  // A claude.ai login has no line, so its calls read nothing.
+  noteApiCreditLogin("api", "oauth")
+  noteApiCreditCall("api")
+  await sleep(RESULT_SETTLE_MS + 500)
+  assert.equal(counted(), undefined)
+})
+
 test("startup drops a figure for an account no longer configured, and a refused plan writes none", async () => {
   writeApiCreditFigure("old", {
     grantUsd: 100,
@@ -454,6 +591,7 @@ test("startup drops a figure for an account no longer configured, and a refused 
 test("an install that configured nothing writes nothing and schedules nothing", async () => {
   configureApiCreditLedger({ accounts: ["api"] })
   noteApiCreditResult("api")
+  noteApiCreditCall("api")
   noteApiCreditLogin("api", "oauth")
   noteApiCreditResult("default")
   assert.equal(await refreshApiCredit("api"), undefined)
