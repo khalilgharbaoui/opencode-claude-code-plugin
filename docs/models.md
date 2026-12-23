@@ -5,7 +5,7 @@ sidebar:
   order: 4
 ---
 
-The plugin auto-registers the following, and they appear in the model picker with no extra config: Haiku 4.5/5.5, Sonnet 4.6/5/5.5, Opus 4.5/4.6/4.7/4.8/5/5.5 (plus fast-mode entries for Opus 5 and 5.5), Fable 5/5.1/5.2 and Mythos 5/5.1/5.2 (plus a fast-mode entry for each 5.2). Each carries the reasoning variants Claude Code accepts for it: none on Haiku 4.5, fewer on Opus 4.5 and the 4.6 models, and all five (`low` / `medium` / `high` / `xhigh` / `max`) on everything newer. By default the list, the windows and the variants follow what your installed `claude` reports; see [Learned from the Claude CLI](#learned-from-the-claude-cli).
+The plugin auto-registers the following, and they appear in the model picker with no extra config: Haiku 4.5/5.5, Sonnet 4.6/5/5.5/5.6, Opus 4.5/4.6/4.7/4.8/5/5.5/5.6 (plus fast-mode entries for Opus 5 and 5.5), Fable 5/5.1/5.2 and Mythos 5/5.1/5.2 (plus a fast-mode entry for each 5.2). Each carries the reasoning variants Claude Code accepts for it: none on Haiku 4.5, fewer on Opus 4.5 and the 4.6 models, and all five (`low` / `medium` / `high` / `xhigh` / `max`) on everything newer. By default the list, the windows and the variants follow what your installed `claude` reports; see [Learned from the Claude CLI](#learned-from-the-claude-cli).
 
 | ID | Display name | Context | Output | Reasoning variants | Price × |
 |---|---|---|---|---|---|
@@ -14,6 +14,7 @@ The plugin auto-registers the following, and they appear in the model picker wit
 | `claude-sonnet-4-6` | Claude Sonnet 4.6 | 200k | 128,000 | low/medium/high/max | 3× |
 | `claude-sonnet-5` | Claude Sonnet 5 | 1M | 128,000 | low/medium/high/xhigh/max | 2× |
 | `claude-sonnet-5-5` | Claude Sonnet 5.5 | 1M | 128,000 | low/medium/high/xhigh/max | 2× |
+| `claude-sonnet-5-6` | Claude Sonnet 5.6 | 1M | 128,000 | low/medium/high/xhigh/max | 2× |
 | `claude-opus-4-5` | Claude Opus 4.5 | 200k | 64,000 | low/medium/high | 5× |
 | `claude-opus-4-6` | Claude Opus 4.6 | 200k | 128,000 | low/medium/high/max | 5× |
 | `claude-opus-4-7` | Claude Opus 4.7 | 1M | 128,000 | low/medium/high/xhigh/max | 5× |
@@ -22,6 +23,7 @@ The plugin auto-registers the following, and they appear in the model picker wit
 | `claude-opus-5-fast` | Claude Opus 5 Fast | 1M | 128,000 | low/medium/high/xhigh/max | 10× |
 | `claude-opus-5-5` | Claude Opus 5.5 | 1M | 128,000 | low/medium/high/xhigh/max | 4× |
 | `claude-opus-5-5-fast` | Claude Opus 5.5 Fast | 1M | 128,000 | low/medium/high/xhigh/max | 8× |
+| `claude-opus-5-6` | Claude Opus 5.6 | 1M | 128,000 | low/medium/high/xhigh/max | 4× |
 | `claude-fable-5` | Claude Fable 5 | 1M | 128,000 | low/medium/high/xhigh/max | 10× |
 | `claude-fable-5-1` | Claude Fable 5.1 | 1M | 128,000 | low/medium/high/xhigh/max | 10× |
 | `claude-fable-5-2` | Claude Fable 5.2 | 1M | 128,000 | low/medium/high/xhigh/max | 8× |
@@ -35,7 +37,7 @@ The plugin auto-registers the following, and they appear in the model picker wit
 
 Capabilities for every model: text, image and PDF input, text output, tool use, attachments. No temperature control, no audio/video, no interleaved streaming.
 
-**Price ×** is each model's per-token list price relative to Haiku 4.5, which anchors the scale at 1×. It's derived exactly from Anthropic's published pricing (input and output ratios both come out the same: Haiku 4.5 $1/$5 = 1×, Haiku 5.5 $0.10/$0.50 = 0.1×, Sonnet 5 and 5.5 $2/$10 = 2×, Sonnet 4.6 $3/$15 = 3×, Opus 5.5 $4/$20 = 4×, Opus $5/$25 = 5×, Opus 5.5 fast mode and Fable/Mythos 5.2 $8/$40 = 8×, Fable/Mythos 5 and 5.1 / Opus 5 fast mode $10/$50 = 10×, Fable/Mythos 5.2 fast mode $16/$80 = 16×). So **Fable/Mythos 5 and 5.1, and fast-mode Opus 5, all cost 2× standard Opus 5**, and fast mode is 2× the standard price on every model that offers it. The same multiplier is shown as a `(N×)` suffix on the display name in opencode's model picker, since opencode has no dedicated multiplier field. On a flat Max/Pro subscription it doubles as a rough guide to how fast each model drains your usage limit.
+**Price ×** is each model's per-token list price relative to Haiku 4.5, which anchors the scale at 1×. It's derived exactly from Anthropic's published pricing (input and output ratios both come out the same: Haiku 4.5 $1/$5 = 1×, Haiku 5.5 $0.10/$0.50 = 0.1×, Sonnet 5, 5.5 and 5.6 $2/$10 = 2×, Sonnet 4.6 $3/$15 = 3×, Opus 5.5 and 5.6 $4/$20 = 4×, Opus $5/$25 = 5×, Opus 5.5 fast mode and Fable/Mythos 5.2 $8/$40 = 8×, Fable/Mythos 5 and 5.1 / Opus 5 fast mode $10/$50 = 10×, Fable/Mythos 5.2 fast mode $16/$80 = 16×). So **Fable/Mythos 5 and 5.1, and fast-mode Opus 5, all cost 2× standard Opus 5**, and fast mode is 2× the standard price on every model that offers it. The same multiplier is shown as a `(N×)` suffix on the display name in opencode's model picker, since opencode has no dedicated multiplier field. On a flat Max/Pro subscription it doubles as a rough guide to how fast each model drains your usage limit.
 
 Fable 5.1 and Mythos 5.1 keep the same $10/M input and $50/M output rates as 5.0, but cache reads cost $0.25/M instead of $1/M. Their cache-write rate remains $12.50/M.
 
@@ -50,6 +52,8 @@ Sonnet 5 and Sonnet 5.5 are $2/M input and $10/M output, with cache writes at $2
 **`claude-sonnet-4-5` is retired.** Anthropic retires Sonnet 4.5 on the Claude API on **2026-11-30**, and after that a request to it fails (the [model deprecations page](https://platform.claude.com/docs/en/about-claude/model-deprecations) names `claude-sonnet-5-5` as the replacement). Claude Code does not remap it: its own remap of retired models covers Opus 4 and 4.1 only, and any other retired id is a "model not found" error. So the plugin no longer offers it in the picker, and an id still named where the plugin resolves models itself (`forceModel`, `defaultSubagentModel`, `fallbackModels`, `compactionModel`, `titleModel`, or a model you registered under `provider.claude-code.models`, the dated `claude-sonnet-4-5-20250929` included) runs `claude-sonnet-5-5` instead, from the day you upgrade, with one warning per opencode process naming the replacement and both prices: $2/$10 per million input/output tokens, against Sonnet 4.5's $3/$15. Sonnet 5.5 takes reasoning variants and has a 1M window; a model you registered yourself keeps the window you gave it. A model opencode resolves itself (an agent's `model:`, the top-level `model`) is refused by opencode as unknown, so change those to `claude-sonnet-5-5`.
 
 Opus 5.5 is priced below the Opus line at $4/M input and $20/M output, with cache writes at $5/M and cache reads at $0.20/M (0.05× input rather than the usual 0.1×). It needs **Claude Code 2.1.280 or newer**: the API rejects it from an older CLI with a 400 naming that floor, which shows up as a failed turn.
+
+Opus 5.6 and Sonnet 5.6 (released 2026-12-21) keep the whole price tables of Opus 5.5 and Sonnet 5.5, cache reads and writes included. They need **Claude Code 2.1.354 or newer**, the release that added them; with an older CLI, `/claude-code-doctor` lists them as models it does not know. Opus 5.6 has no `-fast` entry: Anthropic offers its fast mode on Google Cloud only, and on the Claude API Claude Code keeps a fast-mode session on Opus 5.5.
 
 The model ID is passed straight through to `claude --model`, so anything Claude Code accepts works. The `-fast` IDs are the one exception, described below.
 

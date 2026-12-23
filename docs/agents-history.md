@@ -15842,3 +15842,32 @@ Shipped as v0.83.3 on 2026-12-15 (PR #218 with the review's three commits pushed
 current master merged in): CI green on Linux and Windows on the PR head `d9d1007`, on the merge commit `2d6ea91` and on
 the release commit `04480a4`, the publish confirmed by the `Publish package` step's tail and the version document's
 shasum (`53214df7`), with a GitHub Release.
+
+## Claude Opus 5.6 and Sonnet 5.6 (2026-12-23)
+
+h #g346. PR #227 by @army113. Anthropic released Claude Opus 5.6 (`claude-opus-5-6`) and Claude Sonnet 5.6
+(`claude-sonnet-5-6`) on 2026-12-21, and Claude Code 2.1.354 added both and made them the default Opus and Sonnet on
+most plans. The PR registers both, 1M / 128K with every effort level, at 4× and 2×.
+
+Checked by the maintainer against Anthropic's own pages on 2026-12-23. The pricing page lists Opus 5.6 at $4/$20
+(5-minute write $5, 1-hour write $8, cache read $0.20) and Sonnet 5.6 at $2/$10 ($2.50, $4, $0.10), the same rows as
+Opus 5.5 and Sonnet 5.5, so they share `opus55Cost` and `sonnet55Cost`; the long-prompt tier is still Haiku 5.5's
+alone. The models overview names both as current, with those ids. The CHANGELOG entry for 2.1.354 says "Added Claude
+Opus 5.6 (`claude-opus-5-6`)" and "Added Claude Sonnet 5.6 (`claude-sonnet-5-6`)", which is `MODEL_CLI_FLOORS`'
+source, and that fast mode for Opus 5.6 arrived on Google Cloud only, with new fast-mode sessions kept "on Opus 5.5
+where Opus 5.6 can't run fast"; the fast-mode page says the same. So there is no `-fast` twin: on the Claude API it
+would show a fast price on a turn that runs at standard speed or on another model (h #g52).
+
+Measured by the contributor on a Max login with Claude Code 2.1.354: a `claude -p` call's own `costUSD` equalled
+2.1.354's `tier_4_20_cache_read_0_20` and `tier_2_10_cache_read_0_10` applied to its `modelUsage` to the last digit,
+the model probe reported both ids known with a 1M window and five effort levels, and both answered through opencode
+as subagents.
+
+Not changed here: the subagent dispatch form's preset combos and several doc examples still name the 5.5 models,
+which is a separate decision. Below Claude Code 2.1.354 the probe stores both as unknown and the stderr reporter names
+2.1.354 (h #g170, h #g295). PR #225, still open, drafted its entry as h #g346 too; it takes the next free number at
+merge.
+
+Shipped as v0.84.0 on 2026-12-23 (PR #227), a minor release: CI green on Linux and Windows on the PR head `31d66c5`,
+on the merge commit `3e63d2b` before the tag and on the release commit `5346db2`, the publish confirmed by the
+`Publish package` step's tail and the version document's shasum (`aa9c8894`), with a GitHub Release.
