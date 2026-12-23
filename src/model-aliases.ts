@@ -85,17 +85,33 @@ export function resolveModelAliasFrom(
     .filter((candidate): candidate is { id: string; version: [number, number] } => candidate.version !== null)
     .sort((a, b) => b.version[0] - a.version[0] || b.version[1] - a.version[1])
   for (const { id } of candidates) {
-    const verdict = evidence.known && Object.hasOwn(evidence.known, id) ? evidence.known[id] : undefined
-    if (verdict === false) continue
-    if (verdict === true) return { alias, model: id, source: "catalog", cliVersion: evidence.cliVersion }
-    const floor = modelCliFloor(id)
-    if (evidence.cliVersion) {
-      if (floor && versionBelow(evidence.cliVersion, floor)) continue
-      return { alias, model: id, source: "version", cliVersion: evidence.cliVersion }
-    }
-    return { alias, model: id, source: "unverified" }
+    const verdict = cliRunsModel(id, evidence)
+    if (!verdict) return { alias, model: id, source: "unverified" }
+    if (verdict.runs) return { alias, model: id, source: verdict.source, cliVersion: evidence.cliVersion }
   }
   return null
+}
+
+/**
+ * Whether the installed Claude Code can run `model`, the one reading the
+ * aliases and the subagent dispatch form's presets share (h #g352, h #g354):
+ * the model probe's own verdict when the evidence has one, else the
+ * CHANGELOG floor (`MODEL_CLI_FLOORS`) against the version, where a model
+ * with no floor runs on any version. Undefined when neither is known, and
+ * each caller says what that means: an alias takes the newest model
+ * unverified (the model still runs, and Claude Code's own
+ * `unrecognized_model` WARN names the release that fixes it), a dispatch
+ * preset offers its older model. Pure.
+ */
+export function cliRunsModel(
+  model: string,
+  evidence: AliasEvidence,
+): { runs: boolean; source: "catalog" | "version" } | undefined {
+  const verdict = evidence.known && Object.hasOwn(evidence.known, model) ? evidence.known[model] : undefined
+  if (verdict !== undefined) return { runs: verdict, source: "catalog" }
+  if (!evidence.cliVersion) return undefined
+  const floor = modelCliFloor(model)
+  return { runs: !floor || !versionBelow(evidence.cliVersion, floor), source: "version" }
 }
 
 /** The evidence this process has, without a spawn. */

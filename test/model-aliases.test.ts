@@ -27,6 +27,7 @@ import { _setLastDetectedCliVersion } from "../src/cli-version.js"
 import { configureLogger, _resetLoggerForTests } from "../src/logger.js"
 import {
   _resetModelAliasReports,
+  cliRunsModel,
   currentAliasEvidence,
   modelAlias,
   MODEL_ALIASES,
@@ -34,6 +35,7 @@ import {
 } from "../src/model-aliases.js"
 import { resolveFallbackChain } from "../src/model-fallback.js"
 import { defaultModels } from "../src/models.js"
+import { resolveDispatchCombos } from "../src/subagent-dispatch.js"
 
 const IDS = Object.keys(defaultModels)
 
@@ -136,6 +138,28 @@ test("the probe's verdict beats the floor both ways, and an id it never saw fall
       ?.model,
     "claude-opus-5-7",
   )
+})
+
+test("cliRunsModel reads the probe first, then the floor, and says nothing with neither", () => {
+  assert.deepEqual(cliRunsModel("claude-opus-5-6", { cliVersion: "2.1.360", known: { "claude-opus-5-6": false } }), {
+    runs: false,
+    source: "catalog",
+  })
+  assert.deepEqual(cliRunsModel("claude-opus-5-6", { cliVersion: "2.1.353" }), { runs: false, source: "version" })
+  assert.deepEqual(cliRunsModel("claude-opus-5-6", { cliVersion: "2.1.354" }), { runs: true, source: "version" })
+  assert.deepEqual(cliRunsModel("claude-haiku-4-5", { cliVersion: "2.0.0" }), { runs: true, source: "version" }, "no floor")
+  assert.equal(cliRunsModel("claude-opus-5-6", {}), undefined)
+})
+
+test("an alias and the dispatch form's preset name the same model on every known version (h #g352, h #g354)", () => {
+  for (const raw of ["2.1.346", "2.1.353", "2.1.354", "2.1.356"]) {
+    const [major, minor, patch] = raw.split(".").map(Number) as [number, number, number]
+    const combos = resolveDispatchCombos({ major, minor, patch, raw })
+    for (const alias of ["opus", "sonnet"] as const) {
+      const preset = combos.find((combo) => combo.model.startsWith(`claude-${alias}-`))
+      assert.equal(resolveModelAliasFrom(alias, IDS, { cliVersion: raw })?.model, preset?.model, `${alias} on ${raw}`)
+    }
+  }
 })
 
 test("with no version and no probe the newest registered model is taken, marked unverified", () => {

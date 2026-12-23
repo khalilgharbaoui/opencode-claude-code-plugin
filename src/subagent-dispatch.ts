@@ -74,13 +74,14 @@ import { DEFAULT_ACCOUNT, ensureAccountRuntime, normalizeAccountName } from "./a
 import { accountsShareGroup, type AccountGroups } from "./account-groups.js"
 import { REASONING_EFFORTS } from "./agent-models.js"
 import { modelCliFloor } from "./cli-events.js"
-import { cliVersionAtLeast, type CliVersion } from "./cli-version.js"
+import type { CliVersion } from "./cli-version.js"
 import {
   _setDispatchChoiceStorePath,
   forgetDispatchChoices,
   readDispatchChoice,
   writeDispatchChoice,
 } from "./dispatch-choice-store.js"
+import { cliRunsModel } from "./model-aliases.js"
 import { defaultModels } from "./models.js"
 import { pluginTmpDir } from "./tmp.js"
 import {
@@ -181,18 +182,24 @@ export function resolveDispatchCombos(
   const out: Array<{ model: string; effort: string; description: string }> = []
   for (const combo of DISPATCH_COMBOS) {
     const model =
-      combo.olderCli && !cliRunsModel(cliVersion, combo.model) ? combo.olderCli : combo.model
+      combo.olderCli && !presetRunsOn(cliVersion, combo.model) ? combo.olderCli : combo.model
     if (!Object.hasOwn(defaultModels, model)) continue
     out.push({ model, effort: combo.effort, description: combo.description })
   }
   return out
 }
 
-/** Whether a CLI of this version knows `model`, by the CHANGELOG floor. */
-function cliRunsModel(cliVersion: CliVersion | null, model: string): boolean {
-  const floor = modelCliFloor(model)
-  if (!floor) return true
-  return cliVersionAtLeast(cliVersion, floor)
+/**
+ * Whether a CLI of this version knows `model`, by the reading the model
+ * aliases use (`cliRunsModel`, h #g354), so `opus` in a config and the form's
+ * Opus rung name the same model. Only the version is passed, never the model
+ * probe's verdicts, so the same version yields the same labels however late
+ * the probe answers. An unreadable version offers a floored preset's older
+ * model, the way every other version gate in the plugin reads one.
+ */
+function presetRunsOn(cliVersion: CliVersion | null, model: string): boolean {
+  const version = cliVersion ? `${cliVersion.major}.${cliVersion.minor}.${cliVersion.patch}` : undefined
+  return cliRunsModel(model, version ? { cliVersion: version } : {})?.runs ?? !modelCliFloor(model)
 }
 
 /** What a subagent should actually run as. Every field is optional. */

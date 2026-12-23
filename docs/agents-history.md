@@ -16593,3 +16593,14 @@ Both measured on opencode 2.5.1 and 1.19.4, with `accounts` and a `limit` on one
 Tests: `test/model-aliases.test.ts` (10, new, portable), one `doStream` case in
 `test/agent-file-refresh-stream.test.ts`, `test/claude-settings-check.test.ts` (9, new, portable), one new case and
 one assertion in `test/user-model-limits.test.ts`.
+
+At the release merge (branch `release/next`, with h #g352 beside it): the dispatch form's 5.6 presets (h #g352) and
+these aliases each read "can the installed Claude Code run this model" with code of their own
+(`cliVersionAtLeast` against `modelCliFloor` there, the probe's verdict then `versionBelow` here). They agreed on
+every known version, but nothing kept them agreeing, so both now read it through one function, `cliRunsModel` in
+`src/model-aliases.ts`: the probe's verdict when the evidence has one, else the floor against the version, else
+undefined. The dispatch form passes only the version (its labels must read back the same on the answer turn
+however late the probe answers) and offers the older preset on undefined; an alias passes the probe too and takes
+the newest unverified on undefined, as before. `cliVersionAtLeast`, used by nothing else, is gone. Two cases in
+`test/model-aliases.test.ts`: `cliRunsModel` itself, and the alias and the preset naming the same Opus and Sonnet on
+2.1.346, 2.1.353, 2.1.354 and 2.1.356.

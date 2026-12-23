@@ -250,8 +250,11 @@ export function factFromProbe(
   return fact
 }
 
-/** True when `version` is older than `floor`, both `major.minor.patch`. */
-/** Whether dotted `version` is below dotted `floor`. Exported for the model aliases. */
+/**
+ * True when `version` is older than `floor`, both `major.minor.patch`. Exported
+ * for `cliRunsModel` (src/model-aliases.ts), which the aliases and the dispatch
+ * form's presets share.
+ */
 export function versionBelow(version: string, floor: string): boolean {
   const a = version.split(".").map(Number)
   const b = floor.split(".").map(Number)
