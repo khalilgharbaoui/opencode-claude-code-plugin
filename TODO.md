@@ -423,7 +423,12 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
   already reaches it). Still to start when the usage window allows: continuing a terminal session, the startup
   stall. Release plan, maintainer, verbatim "yes do it please once the dust is settled": v0.85.0 as soon as the
   running lanes are in (one CI run), the last two items as v0.86.0. Retired Opus 4.5 runs as `claude-opus-5-6`
-  (maintainer: "if 4.5 is retired yes retire it also default is 5.6 going forward"; #228's lane is switching it). Releases now
+  (maintainer: "if 4.5 is retired yes retire it also default is 5.6 going forward"; #228's lane is switching it,
+  done in `8df24da`, and retired Sonnet 4.5 to `claude-sonnet-5-6` on the same reading). The upstream lane
+  reported: PR [#229](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/229) (Claude Code 2.1.347+
+  skips `~/.claude/CLAUDE.md` and `~/.claude/rules` under `CLAUDE_CONFIG_DIR`, so `rules` is linked into every
+  account dir now; a damaged `.claude.json` is quoted in the failure note; opencode 2.6.6 needs nothing). Usage at
+  65% at 03:03 with four lanes left, so the last two items wait for the 06:40 reset. Releases now
   get one CI run, on the tagged commit (maintainer, verbatim: "will this consume a lot of CI? keep that to a
   minumum without loosing quality?"). Still to start once a slot frees: the second session copy after a restart, the
   Future Features (doctor warnings, model aliases, `task_send`, continuing a terminal session), the subagent
