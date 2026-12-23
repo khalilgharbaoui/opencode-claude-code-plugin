@@ -416,7 +416,11 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
   #225's review reported: merge with its two fixes (`occ-pr225` 661d1c6, unpushed: never overwrite another
   publisher's `claude-code.json`, publish off the turn path). Started in its slot: model aliases, the doctor's
   silent-breakage warnings and the two #211 quirks (`occ-ergonomics`, branch `feat/aliases-and-doctor-warnings`,
-  h #g354). Still to start when the usage window allows: `task_send`, continuing a terminal session, the startup
+  h #g354). The small fixes reported: PR [#228](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/228)
+  (retired Opus 4.5 runs as `claude-opus-5-5`, Anthropic's second-named replacement, because a fixed mapping cannot
+  know the installed CLI and 5.6 errors without 30-day data retention). Started in its slot: `task_send`
+  (`occ-tasksend`, branch `feat/task-send`, h #g355; measure first whether a `task` call naming a running child
+  already reaches it). Still to start when the usage window allows: continuing a terminal session, the startup
   stall. Releases now
   get one CI run, on the tagged commit (maintainer, verbatim: "will this consume a lot of CI? keep that to a
   minumum without loosing quality?"). Still to start once a slot frees: the second session copy after a restart, the
