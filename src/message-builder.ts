@@ -584,6 +584,7 @@ function isConversationMessage(msg: { role: string }): boolean {
  *   clipped at MAX_TOOL_RESULT_CHARS), and caps aggregate output at
  *   MAX_HISTORY_CHARS by dropping oldest entries first, after clipping the
  *   first one that does not fit whole into the room left (h #g352).
+ *   `omitSystem` leaves the `system` messages out, for opencode 2 (h #g361).
  *
  * `messages` renders an explicit run of messages instead of the prompt's own
  * history: the stretch a reused Claude session missed while the conversation
@@ -592,13 +593,13 @@ function isConversationMessage(msg: { role: string }): boolean {
  */
 export function compactConversationHistory(
   prompt: Prompt,
-  opts: { mode?: "fresh-session" | "compaction"; messages?: Prompt } = {},
+  opts: { mode?: "fresh-session" | "compaction"; messages?: Prompt; omitSystem?: boolean } = {},
 ): string | null {
   const mode = opts.mode ?? "fresh-session"
   prompt = filterSideQuestionHistory(prompt)
 
   if (mode === "compaction") {
-    return buildCompactionHistory(prompt)
+    return buildCompactionHistory(prompt, opts.omitSystem === true)
   }
 
   if (opts.messages) {
@@ -765,7 +766,16 @@ const MIN_COMPACTION_CLIP_CHARS = MAX_REPLAY_MESSAGE_CHARS
 /** The `\n…[N chars omitted]…\n` marker `clipMiddle` writes, with room to spare. */
 const CLIP_MARKER_CHARS = 48
 
-function buildCompactionHistory(prompt: Prompt): string | null {
+/**
+ * `omitSystem` is opencode 2's case (h #g361). There the request's `system`
+ * messages are the conversation's own system prompt, sent for opencode's own
+ * cache reuse, and its instruction (the last user message) is complete and
+ * asks for setup to be left out: 76,691 of 79,571 characters in one measured
+ * transcript. On opencode 1 the one `system` message is the compaction
+ * agent's own prompt, which nothing else in the request repeats, so it stays.
+ * Instruction updates (`<system-update>`) are user messages and always stay.
+ */
+function buildCompactionHistory(prompt: Prompt, omitSystem: boolean): string | null {
   // Iterate newest-first, accumulate up to MAX_HISTORY_CHARS, then reverse
   // to chronological order. Oldest messages get dropped when the budget
   // is exhausted, since they are the least relevant for a summary of recent
@@ -789,6 +799,7 @@ function buildCompactionHistory(prompt: Prompt): string | null {
 
   for (let i = end - 1; i >= 0; i--) {
     const msg = prompt[i] as any
+    if (omitSystem && msg.role === "system") continue
     const roleLabel =
       msg.role === "user"
         ? "User"
@@ -851,6 +862,8 @@ export function getClaudeUserMessage(
   includeHistoryContext: boolean = false,
   opts: {
     compactionMode?: boolean
+    /** Leave `system` messages out of the /compact transcript: opencode 2 (`buildCompactionHistory`). */
+    compactionOmitSystem?: boolean
     /** PTY compaction has no appended system prompt, so type its instructions. */
     compactionInstructions?: string
     cliToolCallIds?: ReadonlySet<string>
@@ -946,6 +959,7 @@ export function getClaudeUserMessage(
   if (compactionMode) {
     const transcript = compactConversationHistory(prompt, {
       mode: "compaction",
+      omitSystem: opts.compactionOmitSystem,
     })
     if (transcript) {
       log.info("including compaction transcript", {

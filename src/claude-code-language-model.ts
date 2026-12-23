@@ -3649,6 +3649,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
         : undefined) ??
       getClaudeUserMessage(effectivePrompt, includeHistoryContext, {
         compactionMode,
+        compactionOmitSystem: this.config.hostApi === "v2",
         compactionInstructions: useInteractive && compactionMode
           ? extractSystemMessages(effectivePrompt).join("\n\n")
           : undefined,
