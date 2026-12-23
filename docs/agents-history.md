@@ -17185,3 +17185,16 @@ Measured on 2.1.356, the `output_config.effort` of the request: with nothing set
 settings, `high` for all eight. So h #g351's "those two models" was too narrow, and a fixed label would be wrong for
 everyone who set `effortLevel`. What was missing is in the docs instead (`docs/guides/compaction-and-thinking.md`).
 Left alone: the desktop's fallback sends `medium` to Opus 4.8 and Sonnet 4.6, which Claude Code itself starts at `high`.
+
+**Live, no spend.** The built plugin in a private `serve` of opencode 2.6.7 (`oc2-serve-probe.sh`) with a fake `claude`
+that records its argv and stdin:
+- Two messages, `/compact`, a third message: a fresh `claude` got two text blocks, the `<conversation-checkpoint>` (once)
+  and the message, and no `<conversation_history>`. The message after it went out alone.
+- `.opencode/agents/team/reviewer.md` with `forceModel` and `maxTurns: 7` spawned with that model and `--max-turns 7`
+  when the session switched to `team/reviewer`; `.opencode/modes/ship.md` spawned on its `forceModel` too.
+- `permission.read` denies for `own.txt` and `w),z.txt`: the first on `--disallowedTools`, the second in `--settings`.
+- A trap for the next probe: opencode 2.6.7 refuses a summary without its template's section headings and asks once more,
+  so a fake has to echo them, or the session is never compacted.
+
+**Not run.** opencode 1 live (`opencode1` ignores scratch XDG directories; its half of fix 1 and 3 is fake-CLI tests, its
+agent loader was read), the settings denies on Windows, and a deny on Claude's Glob or Grep.
