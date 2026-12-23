@@ -15867,3 +15867,7 @@ Not changed here: the subagent dispatch form's preset combos and several doc exa
 which is a separate decision. Below Claude Code 2.1.354 the probe stores both as unknown and the stderr reporter names
 2.1.354 (h #g170, h #g295). PR #225, still open, drafted its entry as h #g346 too; it takes the next free number at
 merge.
+
+Shipped as v0.84.0 on 2026-12-23 (PR #227), a minor release: CI green on Linux and Windows on the PR head `31d66c5`,
+on the merge commit `3e63d2b` before the tag and on the release commit `5346db2`, the publish confirmed by the
+`Publish package` step's tail and the version document's shasum (`aa9c8894`), with a GitHub Release.
