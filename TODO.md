@@ -414,11 +414,14 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
   verbatim: "i always used xhigh to start and people are free to pick what they want if antropgic default is medium
   maybe we should go along but for me personally i like to keep it xhigh": the plugin declares no default effort. Releases now
   get one CI run, on the tagged commit (maintainer, verbatim: "will this consume a lot of CI? keep that to a
-  minumum without loosing quality?"). Started 2026-12-23: model aliases, the doctor warnings
-  for hook matchers and `sandbox.enabled`, and the two #211 quirks (`occ-ergonomics`, branch
-  `feat/aliases-and-doctor-warnings`, h #g354, one PR, see Done). Still to start once a slot frees: the second
-  session copy after a restart, the rest of Future Features (`task_send`, continuing a terminal session, the
-  oh-my-opencode doctor warning), and the subagent startup stall in large sessions.
+  minumum without loosing quality?"). Still to start once a slot frees: the second session copy after a restart, the
+  Future Features (doctor warnings, model aliases, `task_send`, continuing a terminal session), the subagent
+  startup stall in large sessions, and the two #211 quirks. Closed by the branches merged in `release/next`: the
+  second session copy (PR [#230](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/230),
+  h #g353), and the doctor warnings for hook matchers and `sandbox.enabled`, model aliases and the two #211 quirks
+  (PR [#231](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/231), h #g354). Still open from
+  that list: `task_send` (running), continuing a terminal session, the oh-my-opencode doctor warning and the
+  startup stall.
 
 ## Done
 
@@ -436,7 +439,7 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 - 2026-12-23: **done** (branch `fix/december-backlog`, h #g352): the subagent dispatch form's Opus and Sonnet presets
   name `claude-opus-5-6` and `claude-sonnet-5-6`, and the 5.5 ids on a Claude Code below 2.1.354 or of unknown
   version; doc examples moved to 5.6.
-- 2026-12-23: **built, PR open, not merged** (branch `feat/aliases-and-doctor-warnings`, h #g354): model aliases
+- 2026-12-23: **done** (branch `feat/aliases-and-doctor-warnings`, h #g354): model aliases
   (`opus`, `sonnet`, `haiku`, `fable` in `forceModel`, `defaultSubagentModel` and `fallbackModels`, resolved to the
   newest model the installed Claude Code can run); the doctor and a startup warning for a hook matcher naming a
   proxied tool and for `sandbox.enabled` beside a proxied bash (Future Features "Silent-breakage warnings", items a
@@ -449,7 +452,7 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 - 2026-12-23: **done** (v0.84.0, PR [#227](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/227)
   by @army113 with a maintainer follow-up, h #g346): Claude Opus 5.6 and Sonnet 5.6 registered at their published
   prices, Claude Code 2.1.354 as their floor, no fast twin for Opus 5.6.
-- 2026-12-23: **done, in review** (branch `fix/one-process-per-session`, h #g353): the second copy of a running
+- 2026-12-23: **done** (branch `fix/one-process-per-session`, h #g353): the second copy of a running
   session after "The server restarted while you were working" (the 2026-12-08 backlog item, seen 2026-11-26).
   Maintainer, verbatim: "ok do it and tend to the rest as well but please no long sleeps or waitig times just get
   it all done". Whose: opencode's. 2.5.1's `serve --service` resumes every session marked mid-turn
