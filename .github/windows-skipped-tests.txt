@@ -57,6 +57,7 @@ stale-build.test.ts
 subagent-dispatch-stream.test.ts
 startup-diagnostics.test.ts
 task-model-stream.test.ts
+terminal-sessions-stream.test.ts
 tool-block-index.test.ts
 unattended-replay.test.ts
 verbatim-own-commands.test.ts

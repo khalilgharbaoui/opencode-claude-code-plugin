@@ -19,6 +19,7 @@ import { _setAccountUsageStorePathForTests } from "../src/account-usage.js"
 import { BtwHandledError } from "../src/btw-command.js"
 import plugin, {
   registerDoctorCommand,
+  registerTerminalCommand,
   registerSideQuestionCommand,
 } from "../src/index.js"
 import type { OpenCodeConfig } from "../src/opencode-types.js"
@@ -233,7 +234,7 @@ test("chat.params preserves options another plugin already wrote", async () => {
 // Command registration
 // ---------------------------------------------------------------------------
 
-test("/btw and the doctor register only when the user has not", () => {
+test("/btw, the doctor and the terminal command register only when the user has not", () => {
   const empty: OpenCodeConfig = {}
   assert.equal(registerSideQuestionCommand(empty), true)
   assert.equal(empty.command?.btw?.template, "/btw $ARGUMENTS")
@@ -242,15 +243,20 @@ test("/btw and the doctor register only when the user has not", () => {
     empty.command?.["claude-code-doctor"]?.template,
     "/claude-code-doctor $ARGUMENTS",
   )
+  assert.equal(registerTerminalCommand(empty), true)
+  assert.equal(empty.command?.["claude-code-terminal"]?.template, "/claude-code-terminal $ARGUMENTS")
 
   const mine: OpenCodeConfig = {
     command: {
       btw: { template: "my own btw" },
       "claude-code-doctor": { template: "my own doctor" },
+      "claude-code-terminal": { template: "my own terminal" },
     },
   }
   assert.equal(registerSideQuestionCommand(mine), false)
   assert.equal(registerDoctorCommand(mine), false)
+  assert.equal(registerTerminalCommand(mine), false)
+  assert.equal(mine.command?.["claude-code-terminal"]?.template, "my own terminal")
   assert.equal(mine.command?.btw?.template, "my own btw")
   assert.equal(mine.command?.["claude-code-doctor"]?.template, "my own doctor")
 })

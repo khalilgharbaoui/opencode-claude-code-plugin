@@ -453,7 +453,7 @@ test("setup registers /btw and the doctor; /btw returns at once and queues its m
   })
   await setup(ctx)
 
-  assert.deepEqual(added.map((definition) => definition.name).sort(), ["btw", "claude-code-doctor"])
+  assert.deepEqual(added.map((definition) => definition.name).sort(), ["btw", "claude-code-doctor", "claude-code-terminal"])
   const btw = added.find((definition) => definition.name === "btw")
   const doctor = added.find((definition) => definition.name === "claude-code-doctor")
 
@@ -472,6 +472,10 @@ test("setup registers /btw and the doctor; /btw returns at once and queues its m
 
   await doctor.execute({ sessionID: "ses_1", prompt: { text: "" }, delivery: "steer" })
   assert.deepEqual(prompts[2], { text: "/claude-code-doctor", sessionID: "ses_1", delivery: "steer" })
+
+  const terminal = added.find((definition) => definition.name === "claude-code-terminal")
+  await terminal.execute({ sessionID: "ses_1", prompt: { text: "0123abcd" }, delivery: "queue" })
+  assert.deepEqual(prompts[3], { text: "/claude-code-terminal 0123abcd", sessionID: "ses_1", delivery: "queue" })
 })
 
 test("setup subscribes to events and stops listening on cleanup", async () => {
