@@ -187,6 +187,14 @@ export interface TurnState {
    * (h #g323).
    */
   requestAwaitingReply: boolean
+  /**
+   * Claude Code is compacting its own context before its next request: from
+   * its `system`/`status` `compacting` frame to the `status` frame that closes
+   * it, or the `compact_boundary`. It writes nothing while the summary is
+   * written, so both watchdogs wait the compaction window meanwhile
+   * (`noteCompactionStatus`).
+   */
+  cliCompacting: boolean
   /** The newest API call's `stop_reason`, from its `message_delta`; null until one arrives. */
   replyStopReason: string | null
   /**
@@ -540,6 +548,7 @@ export function createTurnState(init: TurnStateInit): TurnState {
     startWatchdogBeforeInit: false,
     respawnAttempted: false,
     requestAwaitingReply: false,
+    cliCompacting: false,
     replyStopReason: null,
     deadRequestResend: "idle",
     watchdogClose: null,

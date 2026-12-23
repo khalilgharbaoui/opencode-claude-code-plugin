@@ -126,6 +126,7 @@ export const BUNDLE_DATA_ALLOWLIST: Readonly<Record<string, BundleValueKind>> = 
   betweenTurns: "flag",
   bridgeSkipNativeSkills: "flag",
   channelClosed: "flag",
+  compacting: "flag",
   compaction: "flag",
   compactionMode: "flag",
   emitted: "flag",
