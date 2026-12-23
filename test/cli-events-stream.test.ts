@@ -737,3 +737,63 @@ test("a tool_progress heartbeat keeps a long CLI tool alive and adds nothing to 
     else process.env.CLAUDE_CODE_RESULT_FALLBACK_MS = original
   }
 })
+
+/**
+ * Claude Code 2.1.356's `system`/`ui_invalidate` frame, verbatim but for its
+ * ids (measured on a `--bare` spawn, where it arrives once, before `init`;
+ * the plugin's own argv has not been seen to produce it). It is the TUI's
+ * redraw signal and says nothing about the turn (h #g351).
+ */
+const uiInvalidate = {
+  type: "system",
+  subtype: "ui_invalidate",
+  event: "ui.render",
+  uuid: "bc47a9a8-1d1b-4c8e-84b0-f61b9341520f",
+  session_id: "fake-session",
+  written_at: "2026-12-23T01:40:00.186Z",
+}
+
+test("a ui_invalidate frame (Claude Code 2.1.356) changes nothing and warns about nothing", async () => {
+  const quiet = await captureStderr(() => streamParts([init, text("hello"), endTurn, successResult]))
+  const withFrame = await captureStderr(() =>
+    streamParts([uiInvalidate, init, uiInvalidate, text("hello"), endTurn, successResult]),
+  )
+
+  assert.deepEqual(withFrame.lines, [], "no warning or error reaches stderr")
+  const shape = (parts: any[]) => parts.map((part) => (part.type === "text-delta" ? `text:${part.delta}` : part.type))
+  assert.deepEqual(shape(withFrame.value), shape(quiet.value))
+  const finish = withFrame.value.find((part) => part.type === "finish")
+  assert.equal(finish?.finishReason.unified, "stop")
+})
+
+test("a turn the CLI could not start shows Claude Code's own startup error and fails (h #g351)", async () => {
+  // Claude Code 2.1.356 with a damaged `.claude.json`: this one frame, no
+  // `init`, then exit 1. Verbatim but for the paths.
+  const configFileInvalid = {
+    type: "result",
+    subtype: "error_during_execution",
+    is_error: true,
+    result: "",
+    session_id: "fake-session",
+    startup_failure_reason: "config_file_invalid",
+    errors: [
+      "Configuration error in /home/u/.claude/.claude.json: JSON Parse error: Unterminated string\n" +
+        "No backup of this file was found.\n" +
+        "Fix the JSON in /home/u/.claude/.claude.json, or move the file aside to start with default settings.",
+    ],
+  }
+  const captured = await captureStderr(() => streamParts([configFileInvalid]))
+  const body = captured.value
+    .filter((part) => part.type === "text-delta")
+    .map((part) => part.delta)
+    .join("")
+  assert.match(body, /claude code error:\*\* Claude Code ended the turn with `error_during_execution`/)
+  assert.match(body, /Claude Code said:\n\nConfiguration error in \/home\/u\/\.claude\/\.claude\.json/)
+  assert.match(body, /or move the file aside to start with default settings\./)
+  const finish = captured.value.find((part) => part.type === "finish")
+  assert.equal(finish?.finishReason.unified, "error")
+  // The path stays out of the log line; the reason token goes in.
+  const warned = captured.lines.join("")
+  assert.match(warned, /"reason":"config_file_invalid"/)
+  assert.equal(warned.includes("/home/u/"), false)
+})

@@ -14,8 +14,14 @@ import { log } from "./logger.js"
 export const BASE_PROVIDER_ID = "claude-code"
 export const DEFAULT_ACCOUNT = "default"
 
+// `rules` joined in h #g351: from Claude Code 2.1.347 a spawn with
+// `CLAUDE_CONFIG_DIR` set no longer loads `~/.claude/CLAUDE.md` or
+// `~/.claude/rules`, only the config dir's own (measured on 2.1.356 against
+// 2.1.346, which loaded both). `CLAUDE.md` was already linked; without the
+// `rules` link every account's spawns lost the operator's rules.
 const SHARED_CAPABILITY_ITEMS = [
   "CLAUDE.md",
+  "rules",
   "settings.json",
   "skills",
   "agents",

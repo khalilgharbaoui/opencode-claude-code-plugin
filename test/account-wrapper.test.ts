@@ -360,6 +360,40 @@ test("shared Claude capabilities are symlinked into the account config dir", asy
   })
 })
 
+test("~/.claude/rules is linked into the account config dir (h #g351)", async () => {
+  // Claude Code 2.1.347 stopped loading `~/.claude/CLAUDE.md` and
+  // `~/.claude/rules` for a spawn with `CLAUDE_CONFIG_DIR` set (measured on
+  // 2.1.356): only the config dir's own copies load. `CLAUDE.md` was always
+  // linked; the rules folder has to be too, or an account loses them.
+  await withSandbox(async (box) => {
+    const source = join(box.home, ".claude")
+    mkdirSync(join(source, "rules"), { recursive: true })
+    writeFileSync(join(source, "rules", "style.md"), "# style\n", "utf8")
+
+    const runtime = await ensureAccountRuntime("work", box.fakeCli)
+    const target = runtime.configDir!
+
+    assert.equal(lstatSync(join(target, "rules")).isSymbolicLink(), true)
+    assert.equal(readlinkSync(join(target, "rules")), join(source, "rules"))
+    assert.equal(readFileSync(join(target, "rules", "style.md"), "utf8"), "# style\n")
+  })
+})
+
+test("an account's own rules folder is never replaced", async () => {
+  await withSandbox(async (box) => {
+    const source = join(box.home, ".claude")
+    mkdirSync(join(source, "rules"), { recursive: true })
+    const target = join(box.home, ".claude-work")
+    mkdirSync(join(target, "rules"), { recursive: true })
+    writeFileSync(join(target, "rules", "own.md"), "# own\n", "utf8")
+
+    await ensureAccountRuntime("work", box.fakeCli)
+
+    assert.equal(lstatSync(join(target, "rules")).isSymbolicLink(), false)
+    assert.equal(readFileSync(join(target, "rules", "own.md"), "utf8"), "# own\n")
+  })
+})
+
 test("a real file already in the account config dir is never replaced", async () => {
   await withSandbox(async (box) => {
     const source = join(box.home, ".claude")

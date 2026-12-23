@@ -18,6 +18,8 @@ import {
   formatPromptBlockedNote,
   formatRefusalFallbackNote,
   formatResultFailureNote,
+  resultStartupDetail,
+  resultStartupReason,
   isRateLimitRejected,
   isServedOnExtraUsage,
   parseCredentialExpiresAt,
@@ -1645,6 +1647,11 @@ export function createLineHandler(
         const failure = describeResultFailure(msg)
         if (failure) {
           state.resultFailure = msg.subtype
+          // A turn the CLI could not start (a damaged `.claude.json`, say)
+          // says why only in `errors`; the operator needs that sentence, which
+          // names the file and how to restore it (h #g351).
+          const startupDetail = resultStartupDetail(msg)
+          const said = startupDetail ? `${failure} Claude Code said:\n\n${startupDetail}` : failure
           // Same reason as the account note above: on a compaction turn this
           // would be stored as the summary rather than read (h #g214), and an
           // automatically switched turn is not this account's to describe.
@@ -1652,11 +1659,12 @@ export function createLineHandler(
             state.controller.enqueue({
               type: "text-delta",
               id: state.startTextBlock(),
-              delta: formatResultFailureNote(failure),
+              delta: formatResultFailureNote(said),
             })
           }
-          if (compactionFailure) state.compactionFailureText ??= failure
-          log.warn(failure, { sessionKey: state.sessionKey, subtype: msg.subtype })
+          if (compactionFailure) state.compactionFailureText ??= said
+          const startupReason = resultStartupReason(msg)
+          log.warn(failure, { sessionKey: state.sessionKey, subtype: msg.subtype, ...(startupReason ? { reason: startupReason } : {}) })
         }
 
         const turnStats = extractTurnStats(msg)

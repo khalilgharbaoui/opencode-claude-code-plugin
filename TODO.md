@@ -103,7 +103,24 @@
   examples still name `claude-opus-5-5` and `claude-sonnet-5-5`, while Claude Code 2.1.354 made the 5.6 models the
   default Opus and Sonnet. Moving them is a maintainer decision, not yet asked.
 - 2026-12-23: the maintainer's own Claude Code is 2.1.346, so Opus 5.6 and Sonnet 5.6 need an update to 2.1.354+
-  before they run here; read 2.1.347 to 2.1.354 for plugin impact first (In progress above).
+  before they run here; read 2.1.347 to 2.1.354 for plugin impact first (In progress above). Read through 2.1.356
+  in h #g351: safe to update once that branch is merged (it links `~/.claude/rules` into every account's config dir,
+  which 2.1.347 stopped reading from `~/.claude`).
+- 2026-12-23, from h #g351 (opencode 2.6, all behind flags that are off by default, so nothing to do until one turns
+  on): `subagent_join` gives `shell` a `persistent` field the proxied `bash` def does not offer (h #g308 adds only
+  `background`) and shortens the dispatch answer; `codemode_wait` adds a `wait` tool to Code Mode, to read against
+  the plugin's do-not-poll notes; `idle_compaction` is opencode's own idle compaction, to read against
+  `cacheKeepalive` (h #g330) and the manual-compaction release (h #g334: which `reason` does it end with?). Measure
+  each before it becomes a default.
+- 2026-12-23, from h #g351: opencode 2.6 adds `Model.experimental.defaultVariant`, and Claude Code 2.1.354 starts
+  Opus 5.6 and Sonnet 5.6 at `medium` when no effort is set. Declaring `defaultVariant: "medium"` on those two would
+  make opencode's picker show the effort that really runs. Maintainer decision, not yet asked.
+- 2026-12-23, from h #g351: opencode 2.6's `experimental.step` hook (one call per session step) is unused here; a
+  candidate for the progress line or the turn history, nothing planned.
+- 2026-12-23, from h #g351, watch: Claude Code 2.1.348 says `claude -p` stops before a Claude plan's chat continues
+  on a Console API key. It did not fire in any probe. A carried resume already passes `--allow-account-switch`
+  (h #g340); a resume on the SAME account whose config dir was logged into a key since is not handled and would end
+  on the CLI's refusal.
 - 2026-12-12, from h #g343: `apiCredits` counts only calls a transcript holds. Not counted: a `/btw` side question
 - 2026-12-15, from the PR #218 review (h #g345), pre-existing: `buildCompactionHistory` drops a single message
   larger than its 180,000-character limit instead of clipping it, so a compaction of one huge message hands the

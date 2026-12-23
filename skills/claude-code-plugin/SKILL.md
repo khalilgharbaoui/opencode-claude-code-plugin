@@ -453,8 +453,11 @@ binary. Never copy credentials between accounts. The model suffix is stripped an
 config dir set by the generated bash wrapper on macOS and Linux; on **Windows there is
 no wrapper at all** and the plugin does both itself on the spawn (`accountInProcess`),
 because a `.cmd` forwarding `%*` would re-parse every argument a third time. Existing
-`CLAUDE.md`, `settings.json`, `skills/`, `agents/`, `commands/`, `plugins/` in
+`CLAUDE.md`, `rules/`, `settings.json`, `skills/`, `agents/`, `commands/`, `plugins/` in
 `~/.claude` are linked only when targets are missing; existing targets stay untouched.
+Claude Code 2.1.347+ loads only the config dir's own `CLAUDE.md` and `rules/` when
+`CLAUDE_CONFIG_DIR` is set, so these two links are what keep `~/.claude`'s
+instructions in every account (`rules/` added in h #g351).
 Directories become junctions on Windows; a file there falls back symlink -> hard link ->
 copy, and a copy warns because it does not follow later edits. This shares
 capabilities/settings, not an isolation boundary. Auth/session files are not part of the

@@ -40,12 +40,15 @@ Non-default accounts use `CLAUDE_CONFIG_DIR` so auth/session state stays isolate
 
 ```text
 CLAUDE.md
+rules/
 settings.json
 skills/
 agents/
 commands/
 plugins/
 ```
+
+The two instruction items matter most on Claude Code 2.1.347 and later, which no longer loads `~/.claude/CLAUDE.md` or `~/.claude/rules` for a spawn with `CLAUDE_CONFIG_DIR` set, only the copies in the account's own config dir. The links are what keep your personal instructions in every account. An account dir that already has its own `CLAUDE.md` or `rules/` keeps it, and `~/.claude`'s is then not loaded for that account.
 
 Directories are linked, so an edit in `~/.claude` is seen by every account. Files are linked too wherever the filesystem allows it; on Windows a file link needs Developer Mode or an elevated process, so the plugin falls back to a hard link and, failing that, to a copy, which it warns about because a copy does not follow later edits. Anything that cannot be linked at all is skipped with a warning and costs the other capabilities nothing.
 
