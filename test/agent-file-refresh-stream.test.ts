@@ -198,3 +198,44 @@ test("an agent file edited between two turns spawns the next turn on the new for
   const third = await designerTurn("third")
   assert.equal(argvValue(third, "--model"), "claude-fable-5-2")
 })
+
+test("an alias in forceModel spawns the model the installed CLI can run, and that id is in the session key (h #g354)", async () => {
+  _resetAgentRegistryForTests()
+  _setAgentRegistryRecheckMs(0)
+  // The fake answers --version with 2.1.322, below Opus 5.6's floor (2.1.354).
+  writeDesigner("opus")
+  await installAgentRegistry({ directories: [agents], overlay: {} })
+  const model = createClaudeCode({
+    cliPath,
+    baseCliPath: cliPath,
+    cwd: dir,
+    bridgeOpencodeMcp: false,
+    bridgeOpencodeSkills: false,
+    proxyOpencodeMcpTools: false,
+    proxyTools: [],
+    autoContinueIncompleteTurns: false,
+    liveModelSwitch: false,
+  }).languageModel("claude-haiku-4-5")
+  const before = spawns().length
+  const { stream } = await model.doStream({
+    prompt: [{ role: "user", content: [{ type: "text", text: "alias" }] }],
+    tools: TOOLS,
+    headers: { "x-session-affinity": "ses_alias_child" },
+    providerOptions: { "claude-code": { opencodeAgent: "designer" } },
+  } as never)
+  const reader = stream.getReader()
+  for (;;) {
+    const { done } = await reader.read()
+    if (done) break
+  }
+  const keys = snapshotActiveProcesses()
+    .map((active) => active.sessionKey)
+    .filter((key) => key.includes("ses_alias_child"))
+  for (const key of keys) await deleteActiveProcessAndWait(key)
+  const after = spawns()
+  assert.equal(after.length, before + 1)
+  assert.equal(argvValue(after[after.length - 1]!, "--model"), "claude-opus-5-5")
+  assert.equal(keys.length, 1)
+  assert.match(keys[0]!, /claude-opus-5-5/, "the resolved id, not the alias")
+  assert.doesNotMatch(keys[0]!, /::opus::|"opus"/)
+})

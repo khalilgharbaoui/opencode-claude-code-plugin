@@ -416,6 +416,10 @@ export const BUNDLE_DATA_ALLOWLIST: Readonly<Record<string, BundleValueKind>> = 
   hookEvent: "enum",
   outcome: "enum",
   tool: "name",
+  // The Claude settings check (h #g354): the proxy name a hook matcher has to
+  // name, and the matcher itself, which survives only when it is a plain name.
+  proxyTool: "name",
+  matcher: "name",
   subagentType: "name",
   errorCategory: "enum",
   errorStatus: "count",

@@ -40,6 +40,7 @@ import path from "node:path"
 import { log } from "./logger.js"
 import { isCliAddedModel } from "./cli-model-catalog.js"
 import { defaultModels, retiredFastModel, retiredModel } from "./models.js"
+import { resolveModelAlias } from "./model-aliases.js"
 
 /** Directory names opencode reads agent markdown from, current form first. */
 export const AGENT_DIR_NAMES = ["agents", "agent"]
@@ -221,12 +222,18 @@ function withoutAccountMarker(modelId: string): string {
  * retirement, where refusing it would silently run some other model. A
  * retired model (`claude-sonnet-4-5`, h #g302) is accepted for the same
  * reason: the spawn runs its named replacement, with one WARN that says so.
+ *
+ * An alias (`opus`, `sonnet`, `haiku`, `fable`, h #g354) is resolved here, to
+ * the newest registered model of its family the installed Claude Code can
+ * run, so every declaration that goes through this function takes one and the
+ * resolved id, never the alias, reaches the session key and the spawn.
  */
 export function qualifyModelName(
   wanted: string,
   referenceModelId: string,
 ): string | null {
-  const base = withoutAccountMarker(wanted.trim())
+  const declared = withoutAccountMarker(wanted.trim())
+  const base = resolveModelAlias(declared) ?? declared
   if (!isRegisteredModelName(base) && !retiredFastModel(base) && !retiredModel(base)) return null
   return `${base}${accountMarker(referenceModelId)}`
 }

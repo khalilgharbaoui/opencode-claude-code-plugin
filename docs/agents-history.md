@@ -16499,3 +16499,97 @@ process. No model was called anywhere in this change.
 note; the fix that removes both is opencode's (an owner on the claim), and it was not filed. A peer process still
 running a plugin older than this one holds no claim, so the first restart after an upgrade can still double one
 turn. A second opencode on another machine sharing the database is out of reach of a local pid.
+
+## Model aliases, settings the proxy bypasses, and the two #211 quirks (2026-12-23)
+
+h #g354. Three items from the backlog, one lane, one PR. The maintainer, verbatim: "ok do it and tend to the rest as
+well but please no long sleeps or waitig times just get it all done". No model was called: every measurement below
+ran a scratch opencode under scratch `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` with
+the model and command probes off, the plugin loaded from the lane's worktree `dist`, and `opencode models` (both
+majors) or `GET /api/model` against a private `opencode serve` on 2.5.1. Spend: $0.
+
+### Model aliases
+
+`forceModel`, `defaultSubagentModel` and `fallbackModels` (provider and per agent) take `opus`, `sonnet`, `haiku` and
+`fable`. They are resolved in `qualifyModelName`, the one function all three already pass through, so the resolved
+id, never the alias, is what the session key, the spawn record and `--model` carry (`src/model-aliases.ts`).
+
+Which model: the newest plain family id (`claude-<family>-<n>[-<n>]`, so never a `-fast` twin, a `[1m]` id or a
+dated snapshot; the minor is at most two digits, which is what keeps `claude-opus-6-20270101` out) in
+`effectiveModels()` that the installed CLI can run. Three readings, none of them a spawn or a wait:
+
+1. The model probe's stored entry for this binary (`activeCliCatalogEntry`, h #g279): its per-id `known`, which
+   already has the CHANGELOG floors applied (h #g295). An id the entry does not hold (a store written before the
+   model was registered) falls to the next reading.
+2. `MODEL_CLI_FLOORS` against the entry's `cliVersion`, else the last `claude --version` this process read
+   (`lastDetectedCliVersion`, new in `src/cli-version.ts`, set where the probe answers).
+3. Neither: the newest registered, logged as `source: "unverified"`. An unknown model still runs, on fallback
+   limits, and Claude Code's own `unrecognized_model` line already WARNs with the fixing release (h #g170), so this
+   is the honest choice for a process that has read nothing yet; once the version is read the next spawn picks the
+   right model and the change is an ordinary model change (live switch or sibling carry).
+
+Today that is `opus` = `claude-opus-5-6` on Claude Code 2.1.354 or newer and `claude-opus-5-5` below, `sonnet`
+5.6/5.5 (and `claude-sonnet-5` below 2.1.284), `haiku` = `claude-haiku-5-5` (`claude-haiku-4-5` below 2.1.293),
+`fable` = `claude-fable-5-2` (`claude-fable-5-1` below 2.1.321). The account marker is the caller's, as for any
+declared name (h #g42); an alias's own `@account` is dropped. One INFO per alias, model and source per process
+(`model alias resolved`), so a resolution that changes is said again and a repeat is not. Through a real
+`doStream` and a fake CLI answering `2.1.322`, `forceModel: opus` spawned `--model claude-opus-5-5` and the session
+key held `claude-opus-5-5`.
+
+Not accepted by the per-call `task` model (h #g255) or the dispatch form's typed answer (h #g312), which keep taking
+ids and picker names; widening those was not asked for.
+
+### Settings the proxy bypasses
+
+Future Features, "Silent-breakage warnings in the doctor", items (a) and (b); (c), oh-my-opencode, was out of scope.
+`src/claude-settings-check.ts` reads `~/.claude/settings.json`, `$CLAUDE_CONFIG_DIR/settings.json`, each configured
+account's config dir and the cwd's `.claude/settings.json` and `settings.local.json`, for two keys only:
+`hooks.{PreToolUse,PostToolUse}[].matcher` and `sandbox.enabled`. Parsed with `jsonc-parser`, so a comment or a
+trailing comma does not hide a finding; nothing else in a file is kept, logged or printed.
+
+- (a) A matcher is judged by Claude Code's documented rule (empty or `*` matches every tool, a plain `A|B` list is
+  exact and case-sensitive, anything else is a regex; one that does not compile matches nothing). It is a finding
+  when it names a proxied tool's Claude name (`disallowedToolFlags`' map: `Bash`, `Edit`/`MultiEdit`, `Write`,
+  `WebFetch`, `Agent`, plus `Task`, the subagent tool's older name) and does NOT also name its
+  `mcp__opencode_proxy__` name. h #g241 measured the failure on 2.1.293: matcher `Bash` did not fire on a proxied
+  bash, `mcp__opencode_proxy__bash` did. The native tool is in `--disallowedTools`, so such a hook runs on nothing.
+- (b) `sandbox.enabled: true` while `bash` is proxied: the sandbox covers Claude Code's own Bash, and the proxied
+  bash runs in opencode.
+
+The proxy list is each provider's resolved one (a read-only preset's filtered list, else `proxyTools`, else the
+default), unioned over providers. The check runs in `logStartupDiagnostics` before its once-per-process guard, so
+the second pass after the account expansion reads the accounts' files too, and each finding WARNs once per process.
+The two WARN texts are constants, so the logger's once-per-text toast rule (h #g193) raises at most one toast per
+kind and the bundle keeps the text; the data keys `matcher` and `proxyTool` were added to the bundle allowlist as
+names (a regex matcher fails the name class and is redacted), and the doctor's bundle withholds the matcher as
+operator text. The doctor reads the files fresh per report and shows a **Claude Code settings the proxy bypasses**
+section only when there is a finding.
+
+### The two #211 quirks
+
+Both measured on opencode 2.5.1 and 1.19.4, with `accounts` and a `limit` on one or two models.
+
+- **opencode 1, fixed in the plugin.** A seed entry keyed by a bare id (`claude-sonnet-5-5`), or a bare id in an
+  account's own block (`claude-code-work.models["claude-opus-5-5"]`), was registered on that account's provider
+  twice: as its real `claude-opus-5-5@work` with the limit, and as a pass-through under the bare id at $0 with the
+  `provider model entry is partial` WARN. Before: 23, 24 and 24 models on `default`, `home` and `work`; after: 23
+  each, no WARN, the limit still on the `@account` model. `configModelsForProvider`'s second loop now skips a key
+  whose `<key>@<account>` model the provider registered; an id the plugin does not register is still the operator's
+  own model.
+- **opencode 2, documented, not fixable in the plugin.** With a seed `models` block, `GET /api/model` lists a bare
+  `claude-code` provider holding one model per entry: name the id, package `""`, no price, the limit applied. Read
+  out of the 2.5.1 binary (`opencode.config.provider`): the host applies every `provider.<id>` block after every
+  plugin's provider transform, `o0` sets `activation = "enabled"` on that provider (creating it when absent) and
+  `r0` adds a model for every key. So nothing the plugin plans can remove or hide it: the seed is removed by the
+  plugin and re-created by the host, and a `disabled` activation would be overwritten. Planning the seed as a real
+  provider would make it work, but as a second copy of the default account in the picker, which is worse than the
+  stub. The same measurement found the account-block half: a bare id under `claude-code-work` adds a
+  `claude-code-work/claude-haiku-5-5` stub beside `claude-haiku-5-5@work`, made by the same host code (the plugin's
+  `v2ModelsForProvider` adds no user keys). Keyed by the ids each account shows (`claude-haiku-5-5` under
+  `claude-code-default`, `claude-haiku-5-5@work` under `claude-code-work`) with no seed `models`, the list was clean:
+  23 and 23 models, the limits on each, no `claude-code`. That shape is now in `docs/models.md` and the skill, and
+  the two Backlog entries are closed in `TODO.md`.
+
+Tests: `test/model-aliases.test.ts` (10, new, portable), one `doStream` case in
+`test/agent-file-refresh-stream.test.ts`, `test/claude-settings-check.test.ts` (9, new, portable), one new case and
+one assertion in `test/user-model-limits.test.ts`.
