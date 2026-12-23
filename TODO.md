@@ -106,6 +106,10 @@
   pointer. Nothing deleted, target about 50 KB. Maintainer asked what would move ("what in agents do you want to move
   out?"), then: "2 yes".
 
+- 2026-12-23, found in h #g357, low: the resume store (`claude-sessions.json`) is read, merged and rewritten whole
+  after every finished turn, and grows to 11.3 MB on a busy machine (256 records, one digest per message, in two
+  chains): about 65 ms of opencode's thread per turn. `shape` differs from `chain` only in the assistant entries, so
+  it need not be stored, but an older plugin sharing the file reads a record without it as no candidate.
 - 2026-12-23, found at the release merge, low, not measured: `claudeSettingsFiles` (h #g354) de-duplicates by path
   string only, while every account's `settings.json` is a link to `~/.claude/settings.json`
   (`SHARED_CAPABILITY_ITEMS`), so with `accounts` set one hook matcher or `sandbox.enabled` is reported once per
@@ -345,21 +349,8 @@ raised, so they survive context compaction; removed when answered, done or dropp
   stall below). Answered 2026-12-23 ("ok do it and tend to the rest as well"): model aliases and the
   doctor warnings (a) and (b) are built in h #g354 (see Done); `task_send` and continuing a terminal
   session are still open.
-- 2026-10-08: subagent startup (~25 s). Maintainer: "do 1 but not fully just comment it out, 2 pin it, 3 lets
-  try 1 and 2 and see if 3 is needed". Done: `slack` parked under `_parkedMcpServers` in both Claude accounts'
-  `.claude.json` (pinned 1.3.0), opencode's slack pinned to 1.3.0 (backups `*.bak-slack-20261008-214042`).
-  It did not fix the wait, and option 3 (`strictMcpConfig`) would not either. Measured cause: opencode's
-  server worker FREEZES 30 to 35 s when the parent session takes its next step after a dispatch (probe on
-  the in-process proxy: no answer 21:47:20 to 21:47:56, no plugin log line in that window; the plugin's
-  next call came after). The parent here is ~1,500 messages / 10 MB, and tool round trips in it grew from
-  ~4 s to 100 to 250 s over the day. The subagent's claude waits for opencode_proxy, hits Claude Code's
-  30 s MCP connect timeout and starts WITHOUT its tools ("no shell tool"). Next: confirm in a fresh session;
-  find whether opencode or a plugin (dcp's message transform) burns the time. Maintainer: "1". The
-  plugin-side half is **done** (v0.54.2, h #g235): `MCP_TIMEOUT=120000` on every spawn unless set.
-  Fresh-session comparison (ses_ee2d834cbffetpphLRGHNa8dpJ, 6 messages): dispatch 22:15:24, spawn
-  +1 s, `claude` ready +3.2 s, first tool call +10 s; in the ~1,600-message session the same spawn took
-  35 s to get ready. So the stall scales with the parent session's size. Whether opencode or dcp's
-  message transform burns it (needs a large session with dcp disabled): maintainer, 2026-10-09: "later".
+- 2026-12-23: send the opencode-dcp report? The freeze in large sessions is its token count (h #g357, which closes
+  the 2026-10-08 subagent startup item). The text is drafted at the end of that history entry; nothing was posted.
 
 ## Owed checks
 
@@ -422,6 +413,10 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## Done
 
+- 2026-12-23: **done** (branch `perf/subagent-startup-stall`, h #g357): the subagent startup stall in large sessions.
+  opencode-dcp's token count, not opencode and not this plugin: about 2 s per step at 5,000 messages on opencode
+  2.5.1, 8 ms after `/compact`. October's 30 s did not come back and stays unexplained. Ours was one digest pass too
+  many at the end of a turn, removed. New `scripts/bench-prompt-passes.ts`, a troubleshooting section.
 - 2026-12-23: **done** (v0.85.0, h #g347 to h #g355): the December wave in one release (a second CI run, because the first found a Windows path bug): [#223](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/223), [#224](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/224)
   and [#226](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/226) by @army113, [#225](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/225) by @puzzlemoondev, and [#228](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/228) to [#232](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/232). Maintainer's
   decisions: `publishToOpencodeQuota` stays on ("i agree having opencode-quota is the opt-in and we integrate if its

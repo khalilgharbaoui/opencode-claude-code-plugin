@@ -77,6 +77,43 @@ test("a recorded conversation is found again by a new process", () => {
   }
 })
 
+// The shape chain is derived from the strict one rather than hashed again
+// (h #g357), so the record must still hold exactly what hashing it would give:
+// the model-change lookup compares it with a chain built that way.
+test("a record's shape chain is the one hashing the prompt would give", () => {
+  const { dir } = scratchStore()
+  try {
+    const prompt = [
+      { role: "system", content: "You are a helpful assistant." },
+      userText("Read the file."),
+      {
+        role: "assistant",
+        content: [
+          { type: "reasoning", text: "It is short." },
+          { type: "text", text: "Reading." },
+          { type: "tool-call", toolCallId: "call-1", toolName: "bash", input: { command: "cat a.txt" } },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          { type: "tool-result", toolCallId: "call-1", toolName: "bash", output: { type: "text", value: "hello" } },
+        ],
+      },
+      { role: "assistant", content: "It says hello." },
+      userText("Thanks.\n\n<dcp-message-id>m0005</dcp-message-id>"),
+    ] as any
+    recordResumePoint("key-shape", "claude-shape", prompt, CLI)
+    const record = JSON.parse(readFileSync(resumeStorePath(), "utf8")).sessions["key-shape"]
+    assert.deepEqual(record.chain, conversationDigests(prompt))
+    assert.deepEqual(record.shape, conversationDigests(prompt, { assistantContent: false }))
+    assert.notDeepEqual(record.shape, record.chain)
+  } finally {
+    _setResumeStorePath(null)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 /** A message as opencode-dcp hands it to a provider: its reference appended. */
 const dcpTag = (ref: string) => `<dcp-message-id>${ref}</dcp-message-id>`
 const dcpUser = (text: string, ref: string) => userText(`${text}\n\n${dcpTag(ref)}`)

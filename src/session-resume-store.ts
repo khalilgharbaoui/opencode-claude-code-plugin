@@ -8,6 +8,7 @@ import {
   DIGEST_VERSION,
   continuesRecordedConversation,
   conversationDigests,
+  shapeOfChain,
   forkSiblingSignature,
   modelSiblingSignature,
   sessionKeyCwd,
@@ -220,7 +221,10 @@ export function recordResumePoint(
 ): void {
   const chain = conversationDigests(prompt)
   if (chain.length === 0) return
-  const shape = conversationDigests(prompt, { assistantContent: false })
+  // Derived, not hashed again: user and tool messages digest the same in both
+  // chains, and on a long thread the second pass cost as much as the first
+  // (h #g357).
+  const shape = shapeOfChain(chain)
   const configDir = where?.configDir
   const account = where?.account
   const carried = where?.carried === true
