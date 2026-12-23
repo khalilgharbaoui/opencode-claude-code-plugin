@@ -15896,11 +15896,14 @@ model's data retention requirement, move to Claude Opus 5.5"; on 2026-12-14 it n
 Opus 5.6 migration guide: Opus 5.6 requires 30-day data retention unless the organization is eligible for zero data
 retention, and on the Claude API a request that does not meet it is a 400. `RETIRED_MODELS` gained `claude-opus-4-5`
 and `claude-opus-4-5-20251101`, both `retiredOn: "2027-01-22"`, `price: {input: 5, output: 25}`, `instead:
-"claude-opus-5-5"`. **Why 5.5 and not 5.6**: the mapping is static (`servedModelId` has no CLI version in hand at
-its seven call sites), so it must name a model every install can run; 5.6 needs Claude Code 2.1.354, released
-2026-12-21, and an organization that keeps 30-day retention, and costs the same $4/$20. The WARN still names both
-prices and tells the operator to pick another model, and the docs name `claude-opus-5-6` as Anthropic's first choice.
-Revisit once 2.1.354 is old enough to assume. **What Claude Code 2.1.356 does**, measured with a free probe (one
+"claude-opus-5-6"`. **Why 5.6**: the lane first served `claude-opus-5-5`, reasoning that the mapping is static
+(`servedModelId` has no CLI version in hand at its seven call sites) and 5.6 needs Claude Code 2.1.354, released
+2026-12-21, and 30-day retention. The maintainer decided otherwise, verbatim: "if 4.5 is retired yes retire it also
+default is 5.6 going forward", which is also the page's first choice, at the same $4/$20. Two costs of that stay the
+operator's to see rather than the plugin's to work around: a Claude Code below 2.1.354 is still handed the 5.6 id
+and its own `unrecognized_model` warning names 2.1.354 (h #g170, h #g346), and an organization without 30-day data
+retention gets a 400 from Opus 5.6 and names `claude-opus-5-5` in its config; the docs and SKILL.md say both. The
+WARN is the existing template and names `claude-opus-5-6` through it. **What Claude Code 2.1.356 does**, measured with a free probe (one
 `claude --print --input-format stream-json --bare --strict-mcp-config --no-session-persistence --model <id>` per id,
 sent `initialize` and `get_context_usage` and never a message, the catalog probe's shape, h #g279): `claude-opus-4-5`
 and `claude-opus-4-5-20251101` resolve to themselves at `rawMaxTokens` 200,000 and its picker lists `claude-opus-4-5`

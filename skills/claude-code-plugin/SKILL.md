@@ -1484,13 +1484,14 @@ this list lacks is registered too, named from the CLI, at an unknown (zero) pric
 - `claude-opus-4-5` (and its dated `claude-opus-4-5-20251101`) is retired the same way
   and no longer registered: Anthropic retires Opus 4.5 on the Claude API on 2027-01-22,
   and Claude Code 2.1.356 does not remap it. Named where the plugin resolves models
-  itself, it runs `claude-opus-5-5` with one WARN (`claude-opus-4-5 is retired on the
-  Claude API`) naming both prices ($4/$20 against $5/$25). Anthropic's first
-  recommendation is `claude-opus-5-6`, which needs Claude Code 2.1.354+ and 30-day data
-  retention, so the plugin serves the other one it names, Opus 5.5, which runs on every
-  supported CLI and in every organization; a user who wants 5.6 names it. opencode
-  refuses the retired id in an agent's `model:` or the top-level `model`: change those to
-  `claude-opus-5-6` or `claude-opus-5-5`.
+  itself, it runs `claude-opus-5-6` (Anthropic's first recommendation, and the plugin's
+  default Opus going forward) with one WARN (`claude-opus-4-5 is retired on the Claude
+  API`) naming both prices ($4/$20 against $5/$25). Opus 5.6 needs Claude Code 2.1.354+:
+  an older CLI is still handed the 5.6 id and its own unrecognized-model warning names
+  2.1.354, so tell the user to update. It also requires 30-day data retention: an
+  organization without it gets an error from Opus 5.6 and should name `claude-opus-5-5`
+  in its config. opencode refuses the retired id in an agent's `model:` or the top-level
+  `model`: change those to `claude-opus-5-6` (or `claude-opus-5-5`).
 - `claude-sonnet-5-5` is $2/$10 like Sonnet 5, but its cache reads are $0.10 (0.05x
   input, like Opus 5.5) where Sonnet 5's are $0.20; both have 5-minute writes at $2.50
   and 1-hour writes at $4.
@@ -1832,7 +1833,7 @@ Prefer the doctor: it needs no logging change and no restart.
 | Warning that a fast turn ran at standard speed | Fast mode ineligible (usage credits off, cooldown, not first-party) | Prefer non-fast id; paid usage changes require approval |
 | WARN `this fast-mode model id is retired` | `claude-opus-4-8-fast` named in config; Opus 4.8's fast mode is removed on 2026-11-30 | Nothing breaks (it runs Opus 4.8 at standard speed); replace it with `claude-opus-5-5-fast` to keep fast mode |
 | WARN `claude-sonnet-4-5 is retired on the Claude API` | `claude-sonnet-4-5` named in config; Sonnet 4.5 retires on 2026-11-30 | Nothing breaks (it runs `claude-sonnet-5-5`, $2/$10 instead of $3/$15); replace it with `claude-sonnet-5-5` |
-| WARN `claude-opus-4-5 is retired on the Claude API` | `claude-opus-4-5` named in config; Opus 4.5 retires on 2027-01-22 | Nothing breaks (it runs `claude-opus-5-5`, $4/$20 instead of $5/$25); replace it with `claude-opus-5-6` (Claude Code 2.1.354+) or `claude-opus-5-5` |
+| WARN `claude-opus-4-5 is retired on the Claude API` | `claude-opus-4-5` named in config; Opus 4.5 retires on 2027-01-22 | It runs `claude-opus-5-6`, $4/$20 instead of $5/$25, which needs Claude Code 2.1.354+ (update an older CLI) and 30-day data retention (otherwise name `claude-opus-5-5`); replace the id with `claude-opus-5-6` |
 | `claude --model claude-mythos-*` errors | Limited-availability model | Use the matching `claude-fable-*` (`claude-fable-5`, `claude-fable-5-1` or `claude-fable-5-2`) |
 | Startup warning about `ANTHROPIC_API_KEY` | CLI may prefer env credentials | Confirm billing intent; strip only with approval, without displaying the key |
 | A question form never renders and the turn hangs | Blocking notification/tool hooks, or a pending request not reaching the visible session | Check `GET /question` on the same server/workspace: absent means investigate pre-tool hooks or replacement tools; present means inspect session ownership, permission priority and event delivery. On the maintainer's Mac, awaiting `alerter` dismissal in `tool.execute.before` blocked the tool itself. Native providers load global plugins too. The separate detach/reattach issue #36604 remains open; #36603 closed unmerged. |

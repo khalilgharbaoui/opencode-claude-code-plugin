@@ -12,7 +12,7 @@
  * `test/retired-model-stream.test.ts`, which is POSIX-only.
  *
  * Opus 4.5 is retired the same way (h #g352): on 2027-01-22, running as
- * `claude-opus-5-5`; its cases are at the end of this file.
+ * `claude-opus-5-6`; its cases are at the end of this file.
  *
  * Usage: npx tsx --test test/retired-model.test.ts
  */
@@ -165,12 +165,12 @@ test("the model catalog never adds the retired id back, even if a picker lists i
 
 // ---------------------------------------------------------------------------
 // Opus 4.5 (h #g352): retired on 2027-01-22, the page naming
-// "`claude-opus-5-6` or `claude-opus-5-5`"; it runs as `claude-opus-5-5`, which
-// every supported Claude Code knows and every organization may call.
+// "`claude-opus-5-6` or `claude-opus-5-5`"; it runs as `claude-opus-5-6`, the
+// page's first choice and the maintainer's ("default is 5.6 going forward").
 // ---------------------------------------------------------------------------
 
 const OPUS_RETIRED = "claude-opus-4-5"
-const OPUS_INSTEAD = "claude-opus-5-5"
+const OPUS_INSTEAD = "claude-opus-5-6"
 
 test("Opus 4.5 is no longer registered, both its ids are retired, and Opus 4.6 is untouched", () => {
   assert.equal(Object.hasOwn(defaultModels, OPUS_RETIRED), false)
@@ -187,7 +187,7 @@ test("Opus 4.5 is no longer registered, both its ids are retired, and Opus 4.6 i
   }
 })
 
-test("Opus 4.5 is handed to the CLI as Opus 5.5, the account marker kept", () => {
+test("Opus 4.5 is handed to the CLI as Opus 5.6, the account marker kept", () => {
   assert.deepEqual(parseModelId(OPUS_RETIRED), { model: OPUS_INSTEAD, fast: false })
   assert.deepEqual(parseModelId(`${OPUS_RETIRED}@work`), { model: `${OPUS_INSTEAD}@work`, fast: false })
   assert.deepEqual(parseModelId("claude-opus-4-5-20251101"), { model: OPUS_INSTEAD, fast: false })
@@ -212,7 +212,7 @@ test("Opus 4.5 warns once, with both prices, and config naming it still resolves
   // One per id: the dated id is its own line, as Sonnet 4.5's is.
   assert.equal(warned.length, 2)
   assert.match(warned[0]!, /claude-opus-4-5 is retired on the Claude API on 2027-01-22/)
-  assert.match(warned[0]!, /runs as claude-opus-5-5 \(\$4\/\$20, against \$5\/\$25 per million/)
+  assert.match(warned[0]!, /runs as claude-opus-5-6 \(\$4\/\$20, against \$5\/\$25 per million/)
   assert.match(warned[0]!, /"retiredOn":"2027-01-22"/)
 
   assert.equal(qualifyModelName(OPUS_RETIRED, "claude-opus-5@work"), `${OPUS_RETIRED}@work`)

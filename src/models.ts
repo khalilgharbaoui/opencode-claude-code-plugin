@@ -653,20 +653,22 @@ export function retiredFastModel(
  * `defaultSubagentModel`, `fallbackModels`, `compactionModel`, `titleModel`,
  * a user-registered model entry) runs as the replacement, the CLI's own answer
  * for Opus 4.1, with one WARN naming it and both prices
- * (`reportRetiredModel`).
+ * (`reportRetiredModel`). From the day this ships rather than from the
+ * retirement date, so no turn depends on a clock (h #g298's rule).
  *
  * Opus 4.5 is retired on 2027-01-22 (the same page, read 2026-12-23: deprecated
- * 2026-11-23, replacement "`claude-opus-5-6` or `claude-opus-5-5`", and the
- * undated `claude-opus-4-5` with it). It runs as `claude-opus-5-5`, the one
- * of the two that every Claude Code this plugin supports knows and every
- * organization may call: Opus 5.6 needs Claude Code 2.1.354 (h #g346) and
- * 30-day data retention (a 400 for an organization without it), at the same
- * $4/$20. Claude Code 2.1.356 does not remap it either, measured with a free
- * probe (`initialize` and `get_context_usage`, no message): `--model
- * claude-opus-4-5` and the dated id resolve to themselves in a 200k window,
- * while its legacy remap of `claude-opus-4-1` now lands on `claude-opus-5-6`
- * (h #g352). From the day this ships rather than from the
- * retirement date, so no turn depends on a clock (h #g298's rule).
+ * 2026-11-23, replacement "`claude-opus-5-6` or `claude-opus-5-5`", 5.6 first,
+ * and the undated `claude-opus-4-5` with it). It runs as `claude-opus-5-6`, the
+ * maintainer's call: "if 4.5 is retired yes retire it also default is 5.6 going
+ * forward". Same $4/$20 as 5.5. Two costs of that choice, both the operator's
+ * to see: a Claude Code below 2.1.354 (h #g346) is still handed the 5.6 id, and
+ * its own `unrecognized_model` warning names 2.1.354 (h #g170); and an
+ * organization without 30-day data retention gets a 400 from Opus 5.6, so it
+ * names `claude-opus-5-5` in its config instead. Claude Code 2.1.356 does not
+ * remap Opus 4.5 itself, measured with a free probe (`initialize` and
+ * `get_context_usage`, no message): `--model claude-opus-4-5` and the dated id
+ * resolve to themselves in a 200k window, while its legacy remap of
+ * `claude-opus-4-1` now lands on `claude-opus-5-6` (h #g352).
  */
 export const RETIRED_MODELS: Readonly<
   Record<
@@ -692,12 +694,12 @@ export const RETIRED_MODELS: Readonly<
   },
   "claude-opus-4-5": {
     retiredOn: "2027-01-22",
-    instead: "claude-opus-5-5",
+    instead: "claude-opus-5-6",
     price: { input: 5, output: 25 },
   },
   "claude-opus-4-5-20251101": {
     retiredOn: "2027-01-22",
-    instead: "claude-opus-5-5",
+    instead: "claude-opus-5-6",
     price: { input: 5, output: 25 },
   },
 }

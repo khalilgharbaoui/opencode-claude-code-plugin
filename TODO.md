@@ -397,9 +397,10 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
   that does not fit its 180,000 characters in the middle into the room left (at least 2,000), as the replay clips,
   so a compaction of one huge message keeps its head and tail instead of handing the model only the instruction.
 - 2026-12-23: **done** (branch `fix/december-backlog`, h #g352): `claude-opus-4-5` and `claude-opus-4-5-20251101`
-  retired like Sonnet 4.5 (h #g302), running as `claude-opus-5-5` with one WARN naming both prices. The page now
-  names "`claude-opus-5-6` or `claude-opus-5-5`"; 5.5 is served because 5.6 needs Claude Code 2.1.354 and 30-day
-  data retention. Claude Code 2.1.356 does not remap it (free probe); its legacy Opus 4.1 remap now lands on 5.6.
+  retired like Sonnet 4.5 (h #g302), running as `claude-opus-5-6` with one WARN naming both prices. The page now
+  names "`claude-opus-5-6` or `claude-opus-5-5`"; maintainer, verbatim: "if 4.5 is retired yes retire it also
+  default is 5.6 going forward". Claude Code 2.1.356 does not remap it (free probe); its legacy Opus 4.1 remap now
+  lands on 5.6.
 - 2026-12-23: **done** (branch `fix/december-backlog`, h #g352): the subagent dispatch form's Opus and Sonnet presets
   name `claude-opus-5-6` and `claude-sonnet-5-6`, and the 5.5 ids on a Claude Code below 2.1.354 or of unknown
   version; doc examples moved to 5.6.

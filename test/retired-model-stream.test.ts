@@ -3,7 +3,7 @@
  * `claude-sonnet-4-5` hands a fake `claude` `--model claude-sonnet-5-5`, warns
  * once and records the replacement as what the session really runs (the
  * sidebar's model line); a `compactionModel` naming it spawns the replacement
- * too, and `claude-opus-4-5` spawns `claude-opus-5-5` the same way (h #g352).
+ * too, and `claude-opus-4-5` spawns `claude-opus-5-6` the same way (h #g352).
  * The registry and resolver checks are in `test/retired-model.test.ts`.
  *
  * POSIX-only: the fake CLI is a shebang script (`.github/windows-skipped-tests.txt`).
@@ -200,18 +200,19 @@ test("a retired model spawns its replacement with one WARN, and the spawn record
   assert.equal(argvValue(live, "--model"), INSTEAD)
 })
 
-test("Opus 4.5 spawns as Opus 5.5 with one WARN, and the spawn record names Opus 5.5 (h #g352)", async () => {
+test("Opus 4.5 spawns as Opus 5.6 with one WARN, and the spawn record names Opus 5.6 (h #g352)", async () => {
   _resetRetiredModelReports()
   let argv: string[] = []
   const lines = await captureLogs(async () => {
     argv = await runTurn("claude-opus-4-5", "ses_retired_opus")
   })
-  assert.equal(argvValue(argv, "--model"), "claude-opus-5-5")
+  assert.equal(argvValue(argv, "--model"), "claude-opus-5-6")
   const warned = warnings(lines)
   assert.equal(warned.length, 1)
   assert.match(warned[0]!, /claude-opus-4-5 is retired on the Claude API on 2027-01-22/)
+  assert.match(warned[0]!, /runs as claude-opus-5-6/)
   const recorded = createSpawnRecordReader(() => spawnRecords).read().get("ses_retired_opus")
-  assert.equal(recorded?.model, "claude-opus-5-5")
+  assert.equal(recorded?.model, "claude-opus-5-6")
 })
 
 test("a compactionModel naming the retired model spawns its replacement", async () => {
