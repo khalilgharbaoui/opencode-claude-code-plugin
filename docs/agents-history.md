@@ -16973,3 +16973,18 @@ holds its `result` back), and for the third part `test/api-credit.test.ts`, `tes
 ledger's settings, the maintainer's own over their renewal on an injected clock, and the doctor's section. With
 the mark lookup switched off the five carry tests fail; with a move marked like a carry the move test fails; without
 the parser's call the stream test fails.
+
+## AGENTS.md split into short rules and area files (2026-12-23)
+
+h #g359. `AGENTS.md` was 57 KB on 2026-09-01, 82 KB on 2026-10-01, 312 KB on 2026-11-01, 441 KB on 2026-12-01 and
+526 KB at v0.86.0, and every session in this repository loads all of it. A fresh implementor lane wrote 250,000 tokens
+to the cache on its first call ($1.27 on Opus 5.6 with a 5-minute cache), most of it this file. The maintainer asked
+"what in agents do you want to move out?", then "2 yes" and "do the shrinking you mentioned now".
+
+Every section moved word for word into `docs/agents/<area>.md`, checked by comparing every line of the old file with
+the new ones: only the section headings and the old introduction differ. `AGENTS.md` keeps the commands, the release
+steps and how to run the suite in full, a table of which area file to read before touching what, and each rule in one
+or two sentences: 42 KB. Fork sweeps keep only their newest dates there, because the weekly upkeep report reads them.
+
+`test/agents-file.test.ts` fails above 60 KB and when the table and `docs/agents/` disagree, because nothing had ever
+pushed back on the growth. The docs site leaves `docs/agents/` out, like this file.

@@ -36,6 +36,8 @@ function listPages(dir, prefix) {
   const slugs = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name.startsWith('_') || entry.name.startsWith('.')) continue;
+    // The maintainer's rule files, not pages, like agents-history.md below.
+    if (`${prefix}${entry.name}` === 'agents') continue;
     if (entry.isDirectory()) {
       slugs.push(...listPages(path.join(dir, entry.name), `${prefix}${entry.name}/`));
     } else if (entry.name.endsWith('.md') && `${prefix}${entry.name}` !== 'agents-history.md') {
