@@ -225,6 +225,17 @@ test("a model below its CHANGELOG floor is unknown whatever its row says", () =>
   assert.equal(applyCliFloors(models, undefined), models)
 })
 
+test("Opus 5.6 and Sonnet 5.6 are unknown below Claude Code 2.1.354", () => {
+  const known = { known: true, window: 1_000_000 }
+  const facts = { "claude-opus-5-6": known, "claude-sonnet-5-6": known }
+  const below = applyCliFloors(facts, "2.1.353")
+  assert.equal(below["claude-opus-5-6"].known, false)
+  assert.equal(below["claude-sonnet-5-6"].known, false)
+  const at = applyCliFloors(facts, "2.1.354")
+  assert.equal(at["claude-opus-5-6"], known)
+  assert.equal(at["claude-sonnet-5-6"], known)
+})
+
 test("an unknown effort level, a nonsense window and a missing model list are refused", () => {
   const fact = factFromProbe(
     "claude-opus-4-6",
