@@ -321,16 +321,16 @@ checks and suspected defects found in passing.
 
 ## Deferred decisions
 
-- 2026-12-23, from h #g358: `apiCredits` still assumes the renewal day from the Max login's subscription date when
-  `renewalDay` is not set, now marked with a `~`. In the one case compared it was wrong (26 against the Console's 3),
-  and on a wrong day the line jumps back to the whole grant. Stricter: stop assuming the day, so `"api": {}` shows no
-  line until `renewalDay` is set. Kept as an estimate so nobody's line goes dark on upgrade; the maintainer's call.
-
 Only decisions about this plugin belong here. Items about the global opencode config
 (Slack MCP auth, opencode's Linear OAuth, the unused `lmstudio` block) and the separate
 `opencode-local-ollama` package were moved on 2026-09-28 to the vault note
 `opencode/Open items.md`; they were recorded here only because the sessions that raised
 them ran in this directory.
+
+- 2026-12-23, from h #g358: `apiCredits` still assumes the renewal day from the Max login's subscription date when
+  `renewalDay` is not set, now marked with a `~`. In the one case compared it was wrong (26 against the Console's 3),
+  and on a wrong day the line jumps back to the whole grant. Stricter: stop assuming the day, so `"api": {}` shows no
+  line until `renewalDay` is set. Kept as an estimate so nobody's line goes dark on upgrade; the maintainer's call.
 
 ## Open from you
 
