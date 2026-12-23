@@ -2,6 +2,25 @@
 
 ## Ideas
 
+- 2026-12-23, maintainer: "we need to do 1 but after id like to explore what 3 is capable of and
+  weather its for us". Option 3 was a long-lived `claude setup-token` token per account
+  instead of periodic browser logins. Explore only, nothing decided.
+
+  Why it came up: `~/.claude-appical` was signed out mid-login (renewed 6.5 days earlier, 30-day
+  login, cause unknown) and the Compass renewal waited for a pane that was not running. Option 1
+  (claude-renew in the `chrome-agent-work` browser, run by the Compass watcher itself) is being
+  built in the toolbox and compass repos, not here.
+
+  What to measure before deciding:
+  1. What a `setup-token` token can do in this plugin's spawns: turns, `--resume`, the
+     `rate_limit_event` usage readings, `credential_expires_at`, `/cost`, and the extra-usage
+     read (`api/oauth/usage`), which may need a scope the token lacks.
+  2. How it would reach a spawn: the account wrapper exporting `CLAUDE_CODE_OAUTH_TOKEN` read
+     from the Keychain at spawn time, never written to a file or a log, and what
+     `claude auth status` and the doctor then report.
+  3. Its real lifetime and what happens when it ends or is revoked (the error kind, the
+     account-block note).
+
 - 2026-09-06, maintainer: "maybe someday we still want to align it with plan mode of opencode maybe".
   Deferred, not scheduled. Make `permissionMode: "plan"` follow opencode's own plan/build agent
   instead of being a static provider option.
