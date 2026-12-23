@@ -421,7 +421,9 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
   know the installed CLI and 5.6 errors without 30-day data retention). Started in its slot: `task_send`
   (`occ-tasksend`, branch `feat/task-send`, h #g355; measure first whether a `task` call naming a running child
   already reaches it). Still to start when the usage window allows: continuing a terminal session, the startup
-  stall. Releases now
+  stall. Release plan, maintainer, verbatim "yes do it please once the dust is settled": v0.85.0 as soon as the
+  running lanes are in (one CI run), the last two items as v0.86.0. Retired Opus 4.5 runs as `claude-opus-5-6`
+  (maintainer: "if 4.5 is retired yes retire it also default is 5.6 going forward"; #228's lane is switching it). Releases now
   get one CI run, on the tagged commit (maintainer, verbatim: "will this consume a lot of CI? keep that to a
   minumum without loosing quality?"). Still to start once a slot frees: the second session copy after a restart, the
   Future Features (doctor warnings, model aliases, `task_send`, continuing a terminal session), the subagent
