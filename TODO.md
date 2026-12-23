@@ -331,6 +331,13 @@ them ran in this directory.
 Questions the maintainer still owes an answer on. Written here the turn they are
 raised, so they survive context compaction; removed when answered, done or dropped.
 
+- 2026-12-23: shrink `AGENTS.md`, proposed for after v0.86.0 (every lane edits it). It is 515 KB (57 KB on 2026-09-01)
+  and every session loads all of it. Proposal: the tests list (84 KB) and the per-area detail (about 380 KB) move to
+  files under `docs/agents/`, read when that area is edited; the opencode and fork-sweep logs move too (the weekly
+  upkeep report reads `Sweep state, DATE` there, so repoint it); each rule stays as one or two sentences with a
+  pointer. Nothing deleted, target about 50 KB. Maintainer asked what would move ("what in agents do you want to move
+  out?"); waiting for a go.
+
 - 2026-11-10: what to build next from Future Features (doctor warnings for setups that fail silently,
   model aliases such as `opus`, a `task_send` to steer a background subagent, continuing a terminal
   `claude` session in opencode): pick any, or hold.
@@ -400,6 +407,8 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
     SOURCE's birth time (three of three), so $90 of `default` calls were billed to `api`. (b) The figure is read
     again only after a turn's `result`, so a long turn left it 9 minutes and $10 behind. (c) The assumed renewal day
     (26, off the Max login's subscription date) was wrong: the grant runs 2026-12-12 to 2027-01-03.
+    Decided, verbatim: "dont assume credit i guess do the fixes": no prefilled grant or renewal day, "left" only from
+    what the operator set, otherwise what was spent this calendar month (UTC).
   Still open from the wave shipped in v0.85.0: the oh-my-opencode doctor warning, and opencode v2.6.7, tagged but not
   read.
 
