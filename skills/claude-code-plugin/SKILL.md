@@ -138,7 +138,7 @@ Defaults below describe normal headless opencode use when the key is absent.
 | `failoverAccounts` | string[] | unset/derived | Account expansion supplies the resolved account list so a limited account can offer the others. Do not hand-wire it; set `accounts` instead. |
 | `baseCliPath` | string | unset/derived | The `cliPath` before the per-account wrapper substitution, so a failover can build another account's wrapper on the same binary. Supplied by the config hook. Do not hand-wire it. |
 | `accountInProcess` | boolean | unset/derived | Set by the config hook on Windows, where there is no per-account wrapper script: the spawn exports `CLAUDE_CONFIG_DIR` itself and strips the `@<account>` marker off `--model`. Do not hand-wire it. |
-| `subagentDispatch` | `"ask"` / `"off"` | `"off"` | **Opt-in: only an explicit `"ask"` raises the form**, so unset and `"off"` are identical and a dispatch is handed to opencode exactly as it is today. With `"ask"`, a proxied `task` or `task_batch` call is held at the drain and the turn ends on opencode's native `question` form asking how the subagents should run; the real `task` calls are released, with the answer applied, on the next step of the SAME opencode turn. Always exactly one question first (`Same as last time` when this conversation has one, `Default`, four curated model/effort combos, `Customise…`), so the common answer is one click. `Customise…` opens a second form with one row per agent type plus one account row when more than one account is offered. That account row also offers `Per type…` when the dispatch has more than one agent type, and a type row with more than one task offers `Per task…`; either one opens a third form, and asking for both gives one third form carrying the per-type account rows followed by the per-task rows. Every row takes a typed answer too: a model (its id or the picker's name, `fable 5.2 max`), an effort level, an `@account`, or any combination (`claude-opus-5-5 max @worker`); anything unrecognised keeps that row's default with a NOTICE. **The account is choosable at three widths and the narrowest wins**: the dispatch (`Account` row), the agent type (`Per type…` or `@name` on the type's row) and one task (`@name` on its row in the third form). Every account answer, typed ones included, is checked against the same same-group candidate list. The answer applies to each child's own `claude` spawn (`--model`, `CLAUDE_CODE_EFFORT_LEVEL`, and the account's wrapper and `CLAUDE_CONFIG_DIR`) and beats `forceModel`, `defaultSubagentModel` and the inherited effort, because it is about this dispatch. A child is matched to its task by the dispatching session, the subagent type and the task prompt, verified against `parentID`. A dismissed or unanswered form dispatches with the defaults and writes one `▌ **subagent dispatch:**` note; the dispatch is never lost. Never on compaction turns, never inside a child session (a subagent follows the choice its own parent made for it), and only where opencode's registry has the `question` entry. `Same as last time` is per opencode session and per agent type and is kept in `$XDG_STATE_HOME/opencode-claude-code-plugin/subagent-dispatch.json` (`0600`, capped at 128 sessions and 32 agent types each, pruned at 30 days, merged rather than overwritten between opencode processes, deleted with the session), so it survives an opencode restart; only the model id, effort level and account name are stored. A remembered model this install no longer has, or an account no longer configured or no longer in the group, is dropped from the row and named in one note. Both transports, both opencode majors. |
+| `subagentDispatch` | `"ask"` / `"off"` | `"off"` | **Opt-in: only an explicit `"ask"` raises the form**, so unset and `"off"` are identical and a dispatch is handed to opencode exactly as it is today. With `"ask"`, a proxied `task` or `task_batch` call is held at the drain and the turn ends on opencode's native `question` form asking how the subagents should run; the real `task` calls are released, with the answer applied, on the next step of the SAME opencode turn. Always exactly one question first (`Same as last time` when this conversation has one, `Default`, five curated model/effort combos, `Customise…`), so the common answer is one click. The Opus and Sonnet combos name `claude-opus-5-6` and `claude-sonnet-5-6`, and `claude-opus-5-5` and `claude-sonnet-5-5` instead when the installed `claude` is below 2.1.354 or its version could not be read (the version the prologue already read; the form spawns nothing). `Customise…` opens a second form with one row per agent type plus one account row when more than one account is offered. That account row also offers `Per type…` when the dispatch has more than one agent type, and a type row with more than one task offers `Per task…`; either one opens a third form, and asking for both gives one third form carrying the per-type account rows followed by the per-task rows. Every row takes a typed answer too: a model (its id or the picker's name, `fable 5.2 max`), an effort level, an `@account`, or any combination (`claude-opus-5-6 max @worker`); anything unrecognised keeps that row's default with a NOTICE. **The account is choosable at three widths and the narrowest wins**: the dispatch (`Account` row), the agent type (`Per type…` or `@name` on the type's row) and one task (`@name` on its row in the third form). Every account answer, typed ones included, is checked against the same same-group candidate list. The answer applies to each child's own `claude` spawn (`--model`, `CLAUDE_CODE_EFFORT_LEVEL`, and the account's wrapper and `CLAUDE_CONFIG_DIR`) and beats `forceModel`, `defaultSubagentModel` and the inherited effort, because it is about this dispatch. A child is matched to its task by the dispatching session, the subagent type and the task prompt, verified against `parentID`. A dismissed or unanswered form dispatches with the defaults and writes one `▌ **subagent dispatch:**` note; the dispatch is never lost. Never on compaction turns, never inside a child session (a subagent follows the choice its own parent made for it), and only where opencode's registry has the `question` entry. `Same as last time` is per opencode session and per agent type and is kept in `$XDG_STATE_HOME/opencode-claude-code-plugin/subagent-dispatch.json` (`0600`, capped at 128 sessions and 32 agent types each, pruned at 30 days, merged rather than overwritten between opencode processes, deleted with the session), so it survives an opencode restart; only the model id, effort level and account name are stored. A remembered model this install no longer has, or an account no longer configured or no longer in the group, is dropped from the row and named in one note. Both transports, both opencode majors. |
 | `subagentDispatchCrossGroup` | boolean | `false` | Let `subagentDispatch`'s account row offer accounts outside the dispatching account's own `accountGroups` group, and on opencode 2 let a `task` call's own `model` name one. **Off by default and never implied by anything else**: a subagent is handed the task text the main agent writes, which can quote the conversation, and it reads the repository, so offering another group is offering that group the conversation by another route. Does nothing when `accountGroups` is unset, where every account is already one group, or when `subagentDispatch` is off. |
 | `defaultSubagentModel` | string | unset | Seed-config default for discovered `mode: subagent` agents without a full `provider/model` pin; `forceModel` takes precedence. Keeps the caller's account. Unknown ids warn and keep the inherited model. Not independently read per expanded account. |
 | `defaultSubagentCacheTtl` | string | unset | Prompt cache TTL (`5m` / `1h`) for discovered `mode: subagent` agents that declare no `cacheTtl`; the agent's own value takes precedence. Unset leaves the CLI's default (1 hour on a subscription). Unknown values warn and change nothing. Headless and interactive spawns, never compaction. |
@@ -914,11 +914,11 @@ opencode's form is `providerID/modelID`, plus `#low`, `#medium`, `#high`, `#xhig
 
 | Install | Reference |
 |---|---|
-| No `accounts` | `claude-code/claude-sonnet-5-5` |
-| `accounts`, the default account | `claude-code-default/claude-sonnet-5-5` |
-| `accounts`, another account | `claude-code-<account>/claude-sonnet-5-5@<account>` |
+| No `accounts` | `claude-code/claude-sonnet-5-6` |
+| `accounts`, the default account | `claude-code-default/claude-sonnet-5-6` |
+| `accounts`, another account | `claude-code-<account>/claude-sonnet-5-6@<account>` |
 
-A bare model id (`claude-sonnet-5-5`, `claude-sonnet-5-5#high`) is completed to the
+A bare model id (`claude-sonnet-5-6`, `claude-sonnet-5-6#high`) is completed to the
 reference this conversation's own provider serves (the first column's provider and
 marker) before opencode sees it, so the subagent stays on the conversation's account.
 Only an id the plugin registers is completed, and only with no `@` marker or the
@@ -926,8 +926,8 @@ provider's own; a full reference, another account's marker and an unknown id rea
 opencode as written. Use the full reference only for another account or provider.
 
 Tell the user to name the model by id: "Run the reviewer subagent on
-`claude-sonnet-5-5#high`." Two ids in one request ("review it on `claude-opus-5-5` and
-on `claude-sonnet-5-5`, in parallel") become one `task_batch` with a model per task. A
+`claude-sonnet-5-6#high`." Two ids in one request ("review it on `claude-opus-5-6` and
+on `claude-sonnet-5-6`, in parallel") become one `task_batch` with a model per task. A
 model named in words is a guess, and it depends on the model doing the dispatching.
 Measured on opencode 2.0.31 with "a general subagent on Sonnet 5.5" and "on
 claude-sonnet-5-5": Opus 5.5 passed `claude-code/claude-sonnet-5-5` first time; Haiku
@@ -983,7 +983,9 @@ What happens, in order:
 1. The model calls `mcp__opencode_proxy__task` or `mcp__opencode_proxy__task_batch`.
 2. The plugin holds the call and ends the step on opencode's `question` form with ONE
    question: `Same as last time` (when this conversation has one), `Default`, five
-   curated model/effort combos (Haiku `low`, Sonnet `medium`, Opus `high`, `xhigh` and `max`), and `Customise…`.
+   curated model/effort combos (Haiku 5.5 `low`, Sonnet 5.6 `medium`, Opus 5.6 `high`,
+   `xhigh` and `max`; Sonnet and Opus 5.5 on a `claude` below 2.1.354 or of unknown
+   version), and `Customise…`.
 3. Answering anything but `Customise…` releases the subagents immediately, with that
    answer applied, on the next step of the SAME opencode turn.
 4. `Customise…` opens one row per agent type, plus an `Account` row when more than one
@@ -1000,8 +1002,8 @@ Rules worth stating to a user:
 - A task whose `task` call names its own `model` (opencode 2) is not asked about, and a
   dispatch whose every task names one raises no form: the user already chose.
 - Any row takes a typed answer: a registered model (its id or the picker's name, so
-  `fable 5.2 max` and `opus 5.5 / high` work), an effort level, an `@account`, or any
-  combination (`claude-opus-5-5 max @worker`). Unrecognised text keeps that row's default
+  `fable 5.2 max` and `opus 5.6 / high` work), an effort level, an `@account`, or any
+  combination (`claude-opus-5-6 max @worker`). Unrecognised text keeps that row's default
   with a NOTICE.
 - With opencode-dcp on opencode 2, plugin versions before the h #g312 fix read EVERY answer
   to this form (and to the account-switch form and the plan-mode approval) as a dismissal,
@@ -1477,7 +1479,7 @@ No manual skill copy/update is needed. Do not publish or release as part of conf
 ### Registered model ids
 
 Registered ids: `claude-haiku-4-5`, `claude-haiku-5-5`, `claude-sonnet-4-6`,
-`claude-sonnet-5`, `claude-sonnet-5-5`, `claude-sonnet-5-6`, `claude-opus-4-5`,
+`claude-sonnet-5`, `claude-sonnet-5-5`, `claude-sonnet-5-6`,
 `claude-opus-4-6`, `claude-opus-4-7`, `claude-opus-4-8`, `claude-opus-5`,
 `claude-opus-5-fast`, `claude-opus-5-5`, `claude-opus-5-5-fast`, `claude-opus-5-6`,
 `claude-fable-5`,
@@ -1495,7 +1497,7 @@ this list lacks is registered too, named from the CLI, at an unknown (zero) pric
   fable/mythos 5.2. It is display only.
 - Reasoning variants are the effort levels Claude Code accepts for that model, because the
   CLI silently runs a level a model lacks as `high` (read out of 2.1.314): none for Haiku
-  4.5, `low`/`medium`/`high` for Opus 4.5, `low`/`medium`/`high`/`max` for
+  4.5, `low`/`medium`/`high`/`max` for
   Sonnet 4.6 and Opus 4.6, and all five (`low`, `medium`, `high`, `xhigh`, `max`) for
   everything newer. With `cliModelCatalog` on they follow the installed CLI's own list.
   They are picked in opencode's model selector. A variant becomes
@@ -1524,9 +1526,23 @@ this list lacks is registered too, named from the CLI, at an unknown (zero) pric
   request to it fails, and Claude Code's own remap of retired ids covers Opus 4 and 4.1
   only. Named in `forceModel`, `defaultSubagentModel`, `fallbackModels`,
   `compactionModel`, `titleModel` or a user-registered model entry, it runs
-  `claude-sonnet-5-5` with one WARN (`claude-sonnet-4-5 is retired on the Claude API`)
-  naming the replacement and both prices ($2/$10 against $3/$15). opencode refuses it in
-  an agent's `model:` or the top-level `model`: change those to `claude-sonnet-5-5`.
+  `claude-sonnet-5-6` (the plugin's default Sonnet going forward) with one WARN
+  (`claude-sonnet-4-5 is retired on the Claude API`) naming the replacement and both
+  prices ($2/$10 against $3/$15). Sonnet 5.6 needs Claude Code 2.1.354+: an older CLI is
+  still handed the 5.6 id and its own unrecognized-model warning names 2.1.354, so tell the
+  user to update (it has no data-retention requirement, unlike Opus 5.6). opencode refuses
+  it in an agent's `model:` or the top-level `model`: change those to `claude-sonnet-5-6`.
+- `claude-opus-4-5` (and its dated `claude-opus-4-5-20251101`) is retired the same way
+  and no longer registered: Anthropic retires Opus 4.5 on the Claude API on 2027-01-22,
+  and Claude Code 2.1.356 does not remap it. Named where the plugin resolves models
+  itself, it runs `claude-opus-5-6` (Anthropic's first recommendation, and the plugin's
+  default Opus going forward) with one WARN (`claude-opus-4-5 is retired on the Claude
+  API`) naming both prices ($4/$20 against $5/$25). Opus 5.6 needs Claude Code 2.1.354+:
+  an older CLI is still handed the 5.6 id and its own unrecognized-model warning names
+  2.1.354, so tell the user to update. It also requires 30-day data retention: an
+  organization without it gets an error from Opus 5.6 and should name `claude-opus-5-5`
+  in its config. opencode refuses the retired id in an agent's `model:` or the top-level
+  `model`: change those to `claude-opus-5-6` (or `claude-opus-5-5`).
 - `claude-sonnet-5-5` is $2/$10 like Sonnet 5, but its cache reads are $0.10 (0.05x
   input, like Opus 5.5) where Sonnet 5's are $0.20; both have 5-minute writes at $2.50
   and 1-hour writes at $4.
@@ -1560,7 +1576,7 @@ this list lacks is registered too, named from the CLI, at an unknown (zero) pric
 - Registry costs are USD per million tokens, not subscription quota or a billing
   guarantee. Fast entries have fast pricing; other entries use standard rates. There
   is no above-200K tier in this registry; do not invent `cost.tiers` or
-  `cost.experimentalOver200K`. 4.5 models have 200K context/64K output; Sonnet 4.6 and
+  `cost.experimentalOver200K`. Haiku 4.5 has 200K context/64K output; Sonnet 4.6 and
   Opus 4.6 have 200K/128K, because Claude Code runs them in a 200K window (their 1M
   window is the `[1m]` id, which is not registered); later models have 1M/128K. With
   `cliModelCatalog` on the window is the one the installed CLI reports. Recheck vendor pricing/access separately when changing models.
@@ -1856,7 +1872,7 @@ Prefer the doctor: it needs no logging change and no restart.
 | `Subagent failed (task_id …): Tool execution aborted` while the child finished fine | Bug fixed in 0.15.1 | Upgrade |
 | A `subtask: true` command's subagent output is "lost" | Bug fixed in 0.15.4 | Upgrade |
 | Two subagents run one after another | The CLI serialises MCP calls | Plugin 0.17.0+; the model must use `mcp__opencode_proxy__task_batch` |
-| On opencode 2, a subagent the user asked for on a particular model ran on another | Claude passed no `model` (the subagent's tool row shows none), most often because the model was named in words and the dispatching model did not turn it into a reference; or the plugin is older than 0.60.0, whose `task` tool had no `model` | Have the user name the model by id (`claude-sonnet-5-5`, completed to this conversation's own account) or by full reference for another account; see "One subagent on a model the user names". If the tool row does carry a `model` and the sidebar row shows another model, that is a bug: ask for `/claude-code-doctor bundle` |
+| On opencode 2, a subagent the user asked for on a particular model ran on another | Claude passed no `model` (the subagent's tool row shows none), most often because the model was named in words and the dispatching model did not turn it into a reference; or the plugin is older than 0.60.0, whose `task` tool had no `model` | Have the user name the model by id (`claude-sonnet-5-6`, completed to this conversation's own account) or by full reference for another account; see "One subagent on a model the user names". If the tool row does carry a `model` and the sidebar row shows another model, that is a bug: ask for `/claude-code-doctor bundle` |
 | `Invalid model "…"` or `Model "…" is not available` on a subagent row, on opencode 2 | Claude passed a reference opencode does not have, usually a guess at a model named in words | Nothing ran: opencode refused it before starting anything, and Claude normally tries again. A bare id the plugin registers is completed instead of refused, so on a current plugin this is a misspelt id, another account's marker without its provider, or a guessed provider; an older plugin refused every bare id. Naming the model by id or full reference avoids the guessing |
 | A dispatch refused with `… which is outside this conversation's account group, so no tasks were started` | The `model` sits on a plugin account in another `accountGroups` group | Working as designed. Name a model on an account in this conversation's group, or set `subagentDispatchCrossGroup: true` only if the user wants groups crossed |
 | On opencode 1, Claude says its task tool cannot take a model, or a dispatch fails with "This opencode's task tool takes no per-call `model`" | opencode 1's `task` has no `model` field | Not available on 1.x. Use an agent's `forceModel`, `defaultSubagentModel`, or `subagentDispatch: "ask"` |
@@ -1867,7 +1883,8 @@ Prefer the doctor: it needs no logging change and no restart.
 | 400 `Third-party apps now draw from your extra usage…` | Subscription/account usage gate, including disabled extra usage or an exhausted window | Explain waiting, account choice and billing options; do not enable paid usage, switch auth or change transport without approval |
 | Warning that a fast turn ran at standard speed | Fast mode ineligible (usage credits off, cooldown, not first-party) | Prefer non-fast id; paid usage changes require approval |
 | WARN `this fast-mode model id is retired` | `claude-opus-4-8-fast` named in config; Opus 4.8's fast mode is removed on 2026-11-30 | Nothing breaks (it runs Opus 4.8 at standard speed); replace it with `claude-opus-5-5-fast` to keep fast mode |
-| WARN `claude-sonnet-4-5 is retired on the Claude API` | `claude-sonnet-4-5` named in config; Sonnet 4.5 retires on 2026-11-30 | Nothing breaks (it runs `claude-sonnet-5-5`, $2/$10 instead of $3/$15); replace it with `claude-sonnet-5-5` |
+| WARN `claude-sonnet-4-5 is retired on the Claude API` | `claude-sonnet-4-5` named in config; Sonnet 4.5 retires on 2026-11-30 | Nothing breaks (it runs `claude-sonnet-5-6`, $2/$10 instead of $3/$15; Claude Code 2.1.354+); replace it with `claude-sonnet-5-6` |
+| WARN `claude-opus-4-5 is retired on the Claude API` | `claude-opus-4-5` named in config; Opus 4.5 retires on 2027-01-22 | It runs `claude-opus-5-6`, $4/$20 instead of $5/$25, which needs Claude Code 2.1.354+ (update an older CLI) and 30-day data retention (otherwise name `claude-opus-5-5`); replace the id with `claude-opus-5-6` |
 | `claude --model claude-mythos-*` errors | Limited-availability model | Use the matching `claude-fable-*` (`claude-fable-5`, `claude-fable-5-1` or `claude-fable-5-2`) |
 | Startup warning about `ANTHROPIC_API_KEY` | CLI may prefer env credentials | Confirm billing intent; strip only with approval, without displaying the key |
 | A question form never renders and the turn hangs | Blocking notification/tool hooks, or a pending request not reaching the visible session | Check `GET /question` on the same server/workspace: absent means investigate pre-tool hooks or replacement tools; present means inspect session ownership, permission priority and event delivery. On the maintainer's Mac, awaiting `alerter` dismissal in `tool.execute.before` blocked the tool itself. Native providers load global plugins too. The separate detach/reattach issue #36604 remains open; #36603 closed unmerged. |

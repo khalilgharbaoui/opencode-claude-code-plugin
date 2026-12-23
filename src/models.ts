@@ -367,20 +367,9 @@ export const defaultModels: Record<string, OpenCodeModel> = {
     multiplier: 2,
     releaseDate: "2026-12-21",
   }),
-  // Opus 4.5 takes `low` to `high` only; the CLI clamps `xhigh` and `max`
-  // to `high` (h #g279).
-  "claude-opus-4-5": defineModel({
-    id: "claude-opus-4-5",
-    name: "Claude Opus 4.5",
-    family: "opus",
-    reasoning: true,
-    context: 200_000,
-    output: 64_000,
-    cost: opusCost,
-    multiplier: 5,
-    releaseDate: "2025-11-01",
-    efforts: ["low", "medium", "high"],
-  }),
+  // Opus 4.5 is retired on the Claude API on 2027-01-22 and is no longer
+  // registered: see `RETIRED_MODELS` below (h #g352).
+  //
   // A 200k window and no `xhigh`, as Sonnet 4.6 above; `claude-opus-4-6[1m]`
   // is the 1M id.
   "claude-opus-4-6": defineModel({
@@ -649,9 +638,12 @@ export function retiredFastModel(
  * model Anthropic recommends instead, and its own list price in dollars per
  * million tokens (the replacement's is in `defaultModels`).
  *
- * Sonnet 4.5 is retired on 2026-11-30 (Anthropic's model-deprecations page,
- * replacement `claude-sonnet-5-5`; Claude Code 2.1.322's own deprecation list
- * says `status: "deprecated", date: "2026-11-30"`). After that a request to it
+ * Sonnet 4.5 is retired on 2026-11-30 (Anthropic's model-deprecations page;
+ * Claude Code 2.1.322's own deprecation list says `status: "deprecated", date:
+ * "2026-11-30"`). The page named `claude-sonnet-5-5` as its replacement when
+ * h #g302 shipped and names `claude-sonnet-5-6` alone now (read 2026-12-23), so
+ * it runs as `claude-sonnet-5-6`, the maintainer's call: "if 4.5 is retired yes
+ * retire it also default is 5.6 going forward" (h #g352). After that a request to it
  * fails, and the CLI does nothing about it: its legacy remap
  * (`CLAUDE_CODE_DISABLE_LEGACY_MODEL_REMAP`) covers only Opus 4.0 and 4.1,
  * which it runs as the latest Opus, while a retired id outside it is an API
@@ -666,6 +658,25 @@ export function retiredFastModel(
  * for Opus 4.1, with one WARN naming it and both prices
  * (`reportRetiredModel`). From the day this ships rather than from the
  * retirement date, so no turn depends on a clock (h #g298's rule).
+ *
+ * Opus 4.5 is retired on 2027-01-22 (the same page, read 2026-12-23: deprecated
+ * 2026-11-23, replacement "`claude-opus-5-6` or `claude-opus-5-5`", 5.6 first,
+ * and the undated `claude-opus-4-5` with it). It runs as `claude-opus-5-6`, the
+ * maintainer's call: "if 4.5 is retired yes retire it also default is 5.6 going
+ * forward". Same $4/$20 as 5.5. Two costs of that choice, both the operator's
+ * to see: a Claude Code below 2.1.354 (h #g346) is still handed the 5.6 id, and
+ * its own `unrecognized_model` warning names 2.1.354 (h #g170); and an
+ * organization without 30-day data retention gets a 400 from Opus 5.6, so it
+ * names `claude-opus-5-5` in its config instead. The first holds for Sonnet 4.5's
+ * `claude-sonnet-5-6` too; the second does not: Claude Code 2.1.354's CHANGELOG
+ * names only "the default Opus" as one that requires data retention, and
+ * Sonnet 5.6's migration guide and what's-new page never mention it. On
+ * Enterprise plans both 5.6 models start off until an admin turns them on
+ * (the same CHANGELOG). Claude Code 2.1.356 does not
+ * remap Opus 4.5 itself, measured with a free probe (`initialize` and
+ * `get_context_usage`, no message): `--model claude-opus-4-5` and the dated id
+ * resolve to themselves in a 200k window, while its legacy remap of
+ * `claude-opus-4-1` now lands on `claude-opus-5-6` (h #g352).
  */
 export const RETIRED_MODELS: Readonly<
   Record<
@@ -679,15 +690,25 @@ export const RETIRED_MODELS: Readonly<
 > = {
   "claude-sonnet-4-5": {
     retiredOn: "2026-11-30",
-    instead: "claude-sonnet-5-5",
+    instead: "claude-sonnet-5-6",
     price: { input: 3, output: 15 },
   },
   // The dated id is the API's own name for it, and the one the
   // deprecations page lists.
   "claude-sonnet-4-5-20250929": {
     retiredOn: "2026-11-30",
-    instead: "claude-sonnet-5-5",
+    instead: "claude-sonnet-5-6",
     price: { input: 3, output: 15 },
+  },
+  "claude-opus-4-5": {
+    retiredOn: "2027-01-22",
+    instead: "claude-opus-5-6",
+    price: { input: 5, output: 25 },
+  },
+  "claude-opus-4-5-20251101": {
+    retiredOn: "2027-01-22",
+    instead: "claude-opus-5-6",
+    price: { input: 5, output: 25 },
   },
 }
 

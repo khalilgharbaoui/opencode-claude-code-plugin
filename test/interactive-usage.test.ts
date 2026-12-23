@@ -385,7 +385,7 @@ const CLI_2_1_322_MODEL_TIERS: Record<string, string> = {
   // `modelUsage` counts to the last digit (Opus 5.6 0.528944, Sonnet 5.6
   // 0.266398, cache reads plus 1-hour writes).
   "claude-sonnet-5-6": "tier_2_10_cache_read_0_10",
-  "claude-opus-4-5": "tier_5_25",
+  // `claude-opus-4-5` (`tier_5_25`) is retired and no longer registered (h #g352).
   "claude-opus-4-6": "tier_5_25",
   "claude-opus-4-7": "tier_5_25",
   "claude-opus-4-8": "tier_5_25",

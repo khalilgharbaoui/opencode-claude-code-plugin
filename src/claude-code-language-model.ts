@@ -1709,6 +1709,10 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
     // Same shape as the aside branch below, and the exchange is stripped from
     // rebuilt transcripts the same way a `/btw` pair is.
     if (doctor) {
+      // Every exit before the stream below drops the abort watch: nothing
+      // here reads it, and a listener left on a signal that outlives the
+      // turn is one this turn no longer needs (h #g352).
+      turnAbort.dispose()
       const doctorOptions = {
         cliPath,
         interactive: !!useInteractive,
@@ -1757,6 +1761,8 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
 
     const aside = !compactionMode && scope !== "no-tools" ? parseSideQuestion(options.prompt) : null
     if (aside) {
+      // The aside passes opencode's own signal to the side question.
+      turnAbort.dispose()
       // `/btw` is an ordinary user message in this conversation, so opencode
       // keeps the exchange, but it is answered over the CLI's side_question
       // control channel, never as a turn. The command hook normally sent the
@@ -1876,6 +1882,8 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
     }
 
     if (this.isTitleRequest(scope, options) && !compactionMode) {
+      // `titleModel`'s spawn takes opencode's own signal (h #g352).
+      turnAbort.dispose()
       log.info("doStream no-tools title stub", {
         compactionMode,
         opencodeAgent: this.getOpencodeAgent(options),
@@ -2015,6 +2023,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
     // message and has no fresh user input — spawning Claude here would
     // just produce a stub like "No input received. Standing by".
     if (!compactionMode && !hasNewUserContent(options.prompt)) {
+      turnAbort.dispose()
       log.info("doStream short-circuit: no new user content")
       const stream = new ReadableStream<LanguageModelV3StreamPart>({
         start(controller) {
@@ -2046,9 +2055,11 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
       ? null
       : consumeSubagentDispatchAnswer(sk, options.prompt as any)
     if (dispatchStep?.kind === "form") {
+      turnAbort.dispose()
       return this.subagentDispatchFormStream(dispatchStep.call, warnings)
     }
     if (dispatchStep?.kind === "release") {
+      turnAbort.dispose()
       return this.subagentDispatchReleaseStream(dispatchStep, sk, warnings)
     }
 
@@ -2252,6 +2263,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
         account: failover.target ?? sourceAccount,
         reason: failoverAnswer.reason,
       })
+      turnAbort.dispose()
       const note = formatFailoverStopNote(failoverAnswer.reason)
       const stream = new ReadableStream<LanguageModelV3StreamPart>({
         start(controller) {
@@ -2323,6 +2335,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
           // The override just set names an account that cannot be started,
           // so it goes too.
           clearAccountOverride(failoverAnswer.sourceAccount)
+          turnAbort.dispose()
           log.warn("no configured account could take this turn; it ends here", {
             sessionKey: sk,
             account: autoSwitch.failedAccount,
@@ -3648,6 +3661,8 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
           this.getReasoningEffort(options.providerOptions),
         ),
       }),
+      // Read above with the MCP status, so the form's presets cost no spawn.
+      cliVersion,
     }
 
     log.info("doStream starting", {

@@ -15,7 +15,7 @@ When you run `/compact` in opencode, the plugin handles it on a short-lived dedi
 2. **Latency.** Claude Haiku 4.5 hits ~150 tok/s with a hard 8k output cap, so compaction completes predictably (~30s for a long transcript).
 3. **Cleanliness.** The compaction spawn skips MCP servers, the tool proxy, and the multi-step continuation hint. It's a one-shot text-out call; the rest is overhead.
 
-The transcript itself is serialized rich: tool inputs and tool results are both included (each clipped at 10k chars), with oldest entries dropped first when the aggregate exceeds 180k chars. The summarizer sees actual tool activity rather than placeholders.
+The transcript itself is serialized rich: tool inputs and tool results are both included (each clipped at 10k chars), with oldest entries dropped first when the aggregate exceeds 180k chars. The first message that does not fit whole keeps its start and its end, clipped in the middle into the room left, so a single message larger than the budget is summarized rather than lost. The summarizer sees actual tool activity rather than placeholders.
 
 ### When compaction hits a usage limit
 

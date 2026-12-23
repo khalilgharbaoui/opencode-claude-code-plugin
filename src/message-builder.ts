@@ -539,7 +539,8 @@ function isConversationMessage(msg: { role: string }): boolean {
  * - mode "compaction": rich serializer for opencode /compact. Includes
  *   tool roles, renders tool_use input and tool_result content (each
  *   clipped at MAX_TOOL_RESULT_CHARS), and caps aggregate output at
- *   MAX_HISTORY_CHARS by dropping oldest entries first.
+ *   MAX_HISTORY_CHARS by dropping oldest entries first, after clipping the
+ *   first one that does not fit whole into the room left (h #g352).
  *
  * `messages` renders an explicit run of messages instead of the prompt's own
  * history: the stretch a reused Claude session missed while the conversation
@@ -712,15 +713,28 @@ function compactionTemplateHeadings(instruction: Prompt[number]): string[] {
     .filter((line) => /^## \S/.test(line))
 }
 
+/**
+ * The least room a message that does not fit whole is clipped into; below it
+ * the message is dropped like every older one. The replay's per-message
+ * budget, so a clipped message still says something.
+ */
+const MIN_COMPACTION_CLIP_CHARS = MAX_REPLAY_MESSAGE_CHARS
+/** The `\n…[N chars omitted]…\n` marker `clipMiddle` writes, with room to spare. */
+const CLIP_MARKER_CHARS = 48
+
 function buildCompactionHistory(prompt: Prompt): string | null {
   // Iterate newest-first, accumulate up to MAX_HISTORY_CHARS, then reverse
   // to chronological order. Oldest messages get dropped when the budget
-  // is exhausted — they are the least relevant for a summary of recent
-  // work.
+  // is exhausted, since they are the least relevant for a summary of recent
+  // work. The first message that does not fit whole is clipped in the middle
+  // into the room left, as `renderReplay` clips (h #g352): dropped whole, a
+  // compaction of one message larger than the budget handed the model only
+  // the instruction, and a huge message just past newer ones vanished.
   const entries: string[] = []
   let total = 0
   let totalToolResults = 0
   let droppedOldest = 0
+  let clippedChars = 0
 
   // Skip the trailing user message: opencode's /compact appends the
   // synthesis instruction as the final user turn. The instruction itself
@@ -746,7 +760,16 @@ function buildCompactionHistory(prompt: Prompt): string | null {
 
     const entry = `${roleLabel}: ${text}`
     if (total + entry.length > MAX_HISTORY_CHARS) {
-      droppedOldest = i + 1
+      const room = MAX_HISTORY_CHARS - total - roleLabel.length - 2 - CLIP_MARKER_CHARS
+      if (room >= MIN_COMPACTION_CLIP_CHARS) {
+        entries.push(`${roleLabel}: ${clipMiddle(text, room)}`)
+        total += entries[entries.length - 1].length
+        totalToolResults += toolResultCount
+        clippedChars = text.length - room
+        droppedOldest = i
+      } else {
+        droppedOldest = i + 1
+      }
       break
     }
     entries.push(entry)
@@ -762,6 +785,7 @@ function buildCompactionHistory(prompt: Prompt): string | null {
     chars: total,
     toolResults: totalToolResults,
     droppedOldestBefore: droppedOldest,
+    clippedChars,
   })
 
   return entries.join("\n\n")

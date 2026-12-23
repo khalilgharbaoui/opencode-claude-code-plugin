@@ -345,6 +345,12 @@ test("with subagentDispatch ask, the dispatch is held, asked about, then release
     // Exactly one question, which is the one-click common case.
     const input = JSON.parse(question.input)
     assert.equal(input.questions.length, 1)
+    // The fake CLI reports 2.1.293, below the 5.6 models' 2.1.354 floor, so
+    // the version the prologue read makes the presets the 5.5 ones (h #g352).
+    const offered: string[] = input.questions[0].options.map((option: { label: string }) => option.label)
+    assert.ok(offered.includes("claude-sonnet-5-5 / medium"))
+    assert.ok(offered.includes("claude-opus-5-5 / max"))
+    assert.ok(!offered.some((label) => label.includes("5-6")), "no preset this CLI cannot run")
     assert.equal(first.find((part) => part.type === "finish").finishReason.unified, "tool-calls")
     // No `task` call went out yet.
     assert.equal(first.filter((part) => part.type === "tool-call").length, 1)

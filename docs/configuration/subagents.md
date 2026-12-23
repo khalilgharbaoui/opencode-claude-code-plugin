@@ -109,19 +109,19 @@ Or once, for every subagent that declares nothing, as `defaultSubagentMaxTurns` 
 
 On opencode 2 you can pick a subagent's model in the message that asks for it. Claude passes the model along with the dispatch, as the `model` of opencode's own `subagent` tool, and opencode starts that subagent on it. There is nothing to configure. opencode 1's `task` tool has no such field, so there use an agent's [`forceModel`](#subagents-your-account-their-model) or the [dispatch form](#choosing-per-dispatch-not-per-file) instead. Contributed by [@taylormitchell](https://github.com/taylormitchell) (PR #123).
 
-**Name the model by its id, or by its full reference.** A model id on its own, such as `claude-sonnet-5-5`, runs the subagent on this conversation's own account: the plugin completes it to the reference your provider serves before opencode sees it. To put a subagent on another account, or on another provider, give the full `provider/model` reference, the same you would write as `model` in your opencode config:
+**Name the model by its id, or by its full reference.** A model id on its own, such as `claude-sonnet-5-6`, runs the subagent on this conversation's own account: the plugin completes it to the reference your provider serves before opencode sees it. To put a subagent on another account, or on another provider, give the full `provider/model` reference, the same you would write as `model` in your opencode config:
 
 | Your install | Reference |
 |---|---|
-| No `accounts` | `claude-code/claude-sonnet-5-5` |
-| `accounts`, on the default account | `claude-code-default/claude-sonnet-5-5` |
-| `accounts`, on another account | `claude-code-work/claude-sonnet-5-5@work` |
+| No `accounts` | `claude-code/claude-sonnet-5-6` |
+| `accounts`, on the default account | `claude-code-default/claude-sonnet-5-6` |
+| `accounts`, on another account | `claude-code-work/claude-sonnet-5-6@work` |
 
-Add `#low`, `#medium`, `#high`, `#xhigh` or `#max` to pick a reasoning variant, as in `claude-sonnet-5-5#high`. Every model has them except Haiku 4.5. Two messages that work:
+Add `#low`, `#medium`, `#high`, `#xhigh` or `#max` to pick a reasoning variant, as in `claude-sonnet-5-6#high`. Every model has them except Haiku 4.5. Two messages that work:
 
-> Run the reviewer subagent on `claude-sonnet-5-5#high` and summarise what it finds.
+> Run the reviewer subagent on `claude-sonnet-5-6#high` and summarise what it finds.
 
-> Review this diff twice in parallel, once on `claude-opus-5-5` and once on `claude-sonnet-5-5`, and tell me where they disagree.
+> Review this diff twice in parallel, once on `claude-opus-5-6` and once on `claude-sonnet-5-6`, and tell me where they disagree.
 
 The second becomes one `task_batch` with a model on each task, so both reviews run at the same time.
 
@@ -155,24 +155,26 @@ With it on, the dispatch is held at the point it would have left for opencode, a
 ```
 About to dispatch 3 subagents (2 implementor, designer). How should they run?
 
-  Same as last time      implementor: claude-sonnet-5-5 / medium. designer: claude-opus-5-5 / high
+  Same as last time      implementor: claude-sonnet-5-6 / medium. designer: claude-opus-5-6 / high
   Default                implementor: claude-opus-5 / high. designer: claude-opus-5 / high
   claude-haiku-5-5 / low Every subagent in this dispatch. Cheapest and fastest.
-  claude-sonnet-5-5 / medium  Every subagent in this dispatch. Balanced.
-  claude-opus-5-5 / high Every subagent in this dispatch. Most capable.
-  claude-opus-5-5 / xhigh  Every subagent in this dispatch. Thinks longer than high.
-  claude-opus-5-5 / max  Every subagent in this dispatch. Deepest thinking.
+  claude-sonnet-5-6 / medium  Every subagent in this dispatch. Balanced.
+  claude-opus-5-6 / high Every subagent in this dispatch. Most capable.
+  claude-opus-5-6 / xhigh  Every subagent in this dispatch. Thinks longer than high.
+  claude-opus-5-6 / max  Every subagent in this dispatch. Deepest thinking.
   Customise…             Choose per agent type on the next screen, and per account or per task after that.
 ```
 
 `Default` is today's behaviour, spelled out: whatever the agent definition, `defaultSubagentModel` and the inherited effort already give each type. `Same as last time` only appears once this conversation has answered for every type in the dispatch. Both of them, and each combo, release the dispatch immediately.
+
+The Opus and Sonnet presets are the 5.6 models, which need Claude Code 2.1.354 or later. With an older `claude`, or one whose version the plugin could not read, the same presets name `claude-opus-5-5` and `claude-sonnet-5-5` instead, so the form never offers a model your CLI cannot run. The version is the one the plugin already read for its version-gated flags, so the form starts no process of its own.
 
 `Customise…` opens a second form with **one row per agent type**, plus one `Account` row when more than one account is on offer:
 
 ```
 "implementor" (2 subagents): how should they run? Add "@worker" to a typed
 answer to send it to that account.
-  Default / claude-haiku-5-5 / low / claude-sonnet-5-5 / medium / … / Per task…
+  Default / claude-haiku-5-5 / low / claude-sonnet-5-6 / medium / … / Per task…
 
 "designer" (draw the screen): how should it run? Add "@worker" to a typed
 answer to send it to that account.
@@ -196,7 +198,7 @@ second                Same as the rest (…) / Default / …
 
 So one implementor can be given Opus while the other two stay on the default, and the implementors can run on one account while the designer runs on another. **Customisation you do not ask for costs nothing**: a dispatch answered at the first screen never builds the second or the third, and a single-account install never sees an account row, a `Per type…` option or the `@` hint at all.
 
-Every row also takes a typed answer, because opencode's form has a custom-answer field. A model, an effort level, an `@account`, or any combination, in whichever order and with whatever separator you reach for: `claude-opus-5-5 max`, `claude-opus-5-5 / max`, `xhigh`, `@worker`, `claude-opus-5-5 max @worker`. A model can be its id or the name the picker shows: `fable 5.2 max`, `opus 5.5 / high`, `Claude Opus 5.5 fast` and `sonnet-4.6` all work, and a name that does not land on a model this install has is refused rather than guessed. That is how a **single task** gets its own account: type `@worker` into its row on the third form. Anything the plugin does not recognise as one of its registered models, as a CLI effort level, or as an account this conversation may reach keeps that row's default and logs a NOTICE, rather than being forwarded to a spawn that would reject it.
+Every row also takes a typed answer, because opencode's form has a custom-answer field. A model, an effort level, an `@account`, or any combination, in whichever order and with whatever separator you reach for: `claude-opus-5-6 max`, `claude-opus-5-6 / max`, `xhigh`, `@worker`, `claude-opus-5-6 max @worker`. A model can be its id or the name the picker shows: `fable 5.2 max`, `opus 5.6 / high`, `Claude Opus 5.5 fast` and `sonnet-4.6` all work, and a name that does not land on a model this install has is refused rather than guessed. That is how a **single task** gets its own account: type `@worker` into its row on the third form. Anything the plugin does not recognise as one of its registered models, as a CLI effort level, or as an account this conversation may reach keeps that row's default and logs a NOTICE, rather than being forwarded to a spawn that would reject it.
 
 **The account is choosable at three widths, and the narrower one wins**: the whole dispatch (the `Account` row), one agent type (`Per type…`, or `@name` typed into that type's row) and one task (`@name` typed into its row on the third form). A task that names none of the three runs on the account it would have run on anyway.
 

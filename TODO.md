@@ -99,9 +99,6 @@
 
 ## Backlog
 
-- 2026-12-23, from h #g346: the subagent dispatch form's preset combos (`src/subagent-dispatch.ts`) and several doc
-  examples still name `claude-opus-5-5` and `claude-sonnet-5-5`, while Claude Code 2.1.354 made the 5.6 models the
-  default Opus and Sonnet. Moving them is a maintainer decision, not yet asked.
 - 2026-12-23: the maintainer's own Claude Code is 2.1.346, so Opus 5.6 and Sonnet 5.6 need an update to 2.1.354+
   before they run here; read 2.1.347 to 2.1.354 for plugin impact first (In progress above). Read through 2.1.356
   in h #g351: safe to update once that branch is merged (it links `~/.claude/rules` into every account's config dir,
@@ -122,11 +119,6 @@
   (h #g340); a resume on the SAME account whose config dir was logged into a key since is not handled and would end
   on the CLI's refusal.
 - 2026-12-12, from h #g343: `apiCredits` counts only calls a transcript holds. Not counted: a `/btw` side question
-- 2026-12-15, from the PR #218 review (h #g345), pre-existing: `buildCompactionHistory` drops a single message
-  larger than its 180,000-character limit instead of clipping it, so a compaction of one huge message hands the
-  model only the instruction. Maintainer, verbatim: "Backlog (Recommended)".
-- 2026-12-15, from the same review, pre-existing: the title-stub branch of `doStream` never disposes its abort
-  watch (`watchTurnAbort`). Maintainer, verbatim: "Backlog (Recommended)".
   (headless `side_question`), `leanGenerate` and `titleModel` (`--no-session-persistence`), and the calls of the
   compaction fork and the interactive aside fork, whose transcript copies the plugin deletes (`retireCompactionFork`,
   `askAside`). Counting them would mean reading the result frame's cost on those paths, or reading a fork's copy
@@ -246,15 +238,6 @@
   subfolder is `team/reviewer`) and primary agents from `{mode,modes}/*.md`; the plugin reads only the top level
   of `agents/` and `agent/`, so such an agent gets none of its plugin keys (`forceModel` and the rest).
   Pre-existing on both majors.
-
-- 2026-11-30: retire `claude-opus-4-5` (and `claude-opus-4-5-20251101`) before 2027-01-22 (offered 2026-12-14 as
-  "Retire it now", maintainer verbatim: "Later"; the Monday upkeep report keeps flagging it). Anthropic
-  deprecated it on 2026-11-23 (the model-deprecations page; replacement `claude-opus-5-5`), and the plugin
-  still registers it. Same treatment as Sonnet 4.5 (h #g302): `RETIRED_MODELS`, so it runs as the
-  replacement with one WARN naming both prices, and check then what Claude Code remaps itself (2.1.322
-  remapped only Opus 4.0 and 4.1). Target early January, a week or two ahead, so it stays usable until
-  near its date (h #g302 shipped 20 days ahead). Claude Code 2.1.332's deprecation list has it (first party
-  January 22, 2027) with no remap (h #g331).
 
 - 2026-11-16, from the h #g320 diagnosis: (1) done 2026-11-23: `▌ **stream timeout:**` closes in opencode.db,
   deduplicated by message time: 24 in the 30 days before v0.73.4 (tagged 2026-11-15 01:45 UTC), 2 since,
@@ -453,6 +436,20 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## Done
 
+- 2026-12-23: **done** (branch `fix/december-backlog`, h #g352): every prologue exit that answers without a turn
+  stream disposes the abort watch (`watchTurnAbort`): the title stub, the doctor, `/btw`, a step with nothing new,
+  both dispatch-form turns, the account-failover stop and the exhausted `"auto"` chain. The main path keeps it.
+- 2026-12-23: **done** (branch `fix/december-backlog`, h #g352): `buildCompactionHistory` clips the first message
+  that does not fit its 180,000 characters in the middle into the room left (at least 2,000), as the replay clips,
+  so a compaction of one huge message keeps its head and tail instead of handing the model only the instruction.
+- 2026-12-23: **done** (branch `fix/december-backlog`, h #g352): `claude-opus-4-5` and `claude-opus-4-5-20251101`
+  retired like Sonnet 4.5 (h #g302), running as `claude-opus-5-6` with one WARN naming both prices. The page now
+  names "`claude-opus-5-6` or `claude-opus-5-5`"; maintainer, verbatim: "if 4.5 is retired yes retire it also
+  default is 5.6 going forward". Claude Code 2.1.356 does not remap it (free probe); its legacy Opus 4.1 remap now
+  lands on 5.6. Retired `claude-sonnet-4-5` follows: it runs as `claude-sonnet-5-6` now (the page names 5.6 alone).
+- 2026-12-23: **done** (branch `fix/december-backlog`, h #g352): the subagent dispatch form's Opus and Sonnet presets
+  name `claude-opus-5-6` and `claude-sonnet-5-6`, and the 5.5 ids on a Claude Code below 2.1.354 or of unknown
+  version; doc examples moved to 5.6.
 - 2026-12-23: **done** (v0.84.0, PR [#227](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/227)
   by @army113 with a maintainer follow-up, h #g346): Claude Opus 5.6 and Sonnet 5.6 registered at their published
   prices, Claude Code 2.1.354 as their floor, no fast twin for Opus 5.6.

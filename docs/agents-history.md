@@ -16353,3 +16353,82 @@ every other probe ran against the fake API or logged out. Not run: the interacti
 (`INTERACTIVE_MEASURED_CLI` stays 2.1.314), the forms, `/btw` and the doctor on 2.6. opencode v2.6.7 is tagged on
 GitHub but was not on npm, and was not read. The upkeep marks are `--mark-read claude-code 2.1.356` and
 `--mark-read opencode2 2.6.6`.
+
+## The December backlog: 5.6 presets, Opus 4.5 retired, a clipped compaction, the abort watch (2026-12-23)
+
+h #g352. Four small changes the maintainer approved together, verbatim: "ok do it and tend to the rest as well but
+please no long sleeps or waitig times just get it all done".
+
+**1. The dispatch form's presets name the 5.6 models.** Claude Code 2.1.354 made Opus 5.6 and Sonnet 5.6 its default
+Opus and Sonnet (h #g346), while `DISPATCH_COMBOS` still offered `claude-opus-5-5` and `claude-sonnet-5-5`. The Opus
+and Sonnet rungs now name `claude-opus-5-6` and `claude-sonnet-5-6`, and each carries `olderCli`, the 5.5 id it is
+offered as instead when the installed CLI is below the 5.6 model's `MODEL_CLI_FLOORS` entry (2.1.354) or its version
+could not be read, which is how every version gate in `src/cli-version.ts` reads an unknown version
+(`resolveDispatchCombos`, `cliVersionAtLeast`). Haiku stays `claude-haiku-5-5`. The version is a new
+`DispatchContext.cliVersion`, the value the prologue already read through `detectCliVersion` beside the MCP status, so
+the form starts no process; `parseComboLabel` reads the answer against the same context, so a label the form offered
+always resolves. A typed `claude-opus-5-5 / max` is still accepted as a typed answer on any version. Doc examples
+that presented 5.5 as the current model moved to 5.6; measured history and the rules that name what was measured on
+5.5 were left alone, as were `Claude Opus 5.5 fast` examples, because Opus 5.6 has no fast twin.
+
+**2. Opus 4.5 is retired, as Sonnet 4.5 was (h #g302).** The model-deprecations page, read 2026-12-23: Opus 4.5
+deprecated 2026-11-23, retired on the Claude API on 2027-01-22, the undated `claude-opus-4-5` included, recommended
+replacement "`claude-opus-5-6` or `claude-opus-5-5`" ("Move to Claude Opus 5.6. If your organization can't meet that
+model's data retention requirement, move to Claude Opus 5.5"; on 2026-12-14 it named `claude-opus-5-5` alone). The
+Opus 5.6 migration guide: Opus 5.6 requires 30-day data retention unless the organization is eligible for zero data
+retention, and on the Claude API a request that does not meet it is a 400. `RETIRED_MODELS` gained `claude-opus-4-5`
+and `claude-opus-4-5-20251101`, both `retiredOn: "2027-01-22"`, `price: {input: 5, output: 25}`, `instead:
+"claude-opus-5-6"`. **Why 5.6**: the lane first served `claude-opus-5-5`, reasoning that the mapping is static
+(`servedModelId` has no CLI version in hand at its seven call sites) and 5.6 needs Claude Code 2.1.354, released
+2026-12-21, and 30-day retention. The maintainer decided otherwise, verbatim: "if 4.5 is retired yes retire it also
+default is 5.6 going forward", which is also the page's first choice, at the same $4/$20. Two costs of that stay the
+operator's to see rather than the plugin's to work around: a Claude Code below 2.1.354 is still handed the 5.6 id
+and its own `unrecognized_model` warning names 2.1.354 (h #g170, h #g346), and an organization without 30-day data
+retention gets a 400 from Opus 5.6 and names `claude-opus-5-5` in its config; the docs and SKILL.md say both. The
+WARN is the existing template and names `claude-opus-5-6` through it. **What Claude Code 2.1.356 does**, measured with a free probe (one
+`claude --print --input-format stream-json --bare --strict-mcp-config --no-session-persistence --model <id>` per id,
+sent `initialize` and `get_context_usage` and never a message, the catalog probe's shape, h #g279): `claude-opus-4-5`
+and `claude-opus-4-5-20251101` resolve to themselves at `rawMaxTokens` 200,000 and its picker lists `claude-opus-4-5`
+as "Opus 4.5", so no remap; `claude-opus-4-1` now resolves to `claude-opus-5-6` at 1M (h #g302 measured
+`claude-opus-5-5` on 2.1.322), so the CLI's own legacy remap moved to 5.6; `claude-sonnet-4-5` still resolves to
+itself. The picker row is never added back (`addableId` reads `RETIRED_MODELS`). The catalog entry is gone, so the
+model table, the picker list in SKILL.md and the "4.5 models" sentences changed; the WARN text is the existing
+template, so `src/log-messages.ts` needed no regeneration. TODO.md's 2026-11-30 Backlog entry is closed.
+
+**Sonnet 4.5 follows to 5.6.** The maintainer's "default is 5.6 going forward" covers Sonnet too, so retired
+`claude-sonnet-4-5` and `claude-sonnet-4-5-20250929` now run as `claude-sonnet-5-6`, not the `claude-sonnet-5-5`
+h #g302 shipped. The same page, read 2026-12-23, names one replacement for Sonnet 4.5 now: `claude-sonnet-5-6` ("To
+migrate, see the Claude Sonnet 5.6 migration guide"); it named `claude-sonnet-5-5` when h #g302 was written. Same
+$2/$10 as 5.5, 1M window, reasoning variants. The first catch holds unchanged (a Claude Code below 2.1.354 is still
+handed the 5.6 id, and its own `unrecognized_model` warning names 2.1.354); the second does not apply: Claude Code
+2.1.354's CHANGELOG says only "Changed the default Opus to one that requires data retention", and Sonnet 5.6's
+migration guide and what's-new page never mention retention. The same CHANGELOG says that on Enterprise plans Opus
+5.6 and Sonnet 5.6 start off until an admin turns them on, which the docs now say too. `RETIRED_MODELS`, the comment
+above it, both retired-model test files (the "rest of the Sonnet line" check now covers Sonnet 5.5 as well),
+docs/models.md, SKILL.md and the AGENTS.md rule moved; the WARN is the same template.
+
+**3. A compaction keeps a message larger than its budget.** `buildCompactionHistory` walked newest first and broke on
+the first message that did not fit `MAX_HISTORY_CHARS` (180,000), so a compaction whose history was one message over
+it (which `pendingPromptSummary` deliberately sends to the model, h #g345) returned null and the model got only the
+instruction, and a huge message just past a few newer ones vanished whole. Now the first message that does not fit is
+clipped with `clipMiddle` (the replay's clip, h #g223: at most 1,000 characters of head, the rest tail) into the room
+left, when at least `MIN_COMPACTION_CLIP_CHARS` (2,000, the replay's per-message budget) is left; older messages are
+dropped as before, and `built compaction history` logs `clippedChars`. The room leaves 48 characters for the clip
+marker, so the transcript stays within 180,000 (a 300,000-character message gave 179,978). Both new cases fail on the
+old code. TODO.md's 2026-12-15 entry is closed.
+
+**4. Every prologue exit disposes the abort watch.** `watchTurnAbort` (h #g182) puts one `abort` listener on the
+signal the prologue is handed, and the title stub returned without `dispose()`, as did the doctor, `/btw`, a step with
+nothing new, both dispatch-form turns, the account-failover stop and an exhausted `"auto"` chain; the
+`session.generate`, pending-prompt, lean-generate, extra-usage, budget and `abortedBeforeWork` exits already did. All
+eight now dispose. The main path keeps the watch for the whole turn: its `onAbort` is the turn's abort handler.
+Measuring it took one wrong first try: the prologue is handed `AbortSignal.any([opencode's, the run's own])`
+(`runAccountFailover`, h #g257), so `getEventListeners` on the caller's signal reads 0 with or without the fix. The
+test wraps `EventTarget.prototype.addEventListener` / `removeEventListener` for the length of one `doStream` and
+counts `abort` listeners still registered on any `AbortSignal`: 1 on the old code for the title stub and for the
+doctor, `/btw` and nothing-new cases, 0 with the fix. TODO.md's 2026-12-15 entry is closed.
+
+Gate in the worktree: `npm run typecheck`, the full `npm test` with its exit code checked, and `npm run build`; the
+PR carries `[skip-ci]` because the maintainer runs CI once on the release commit that merges this wave. Not done: a
+live opencode run of the form on a 2.1.353 CLI (the fake CLI's 2.1.293 covers the fallback through a real
+`doStream`), and a live Opus 4.5 turn (the free probe and the fake CLI's argv cover the mapping).

@@ -375,10 +375,10 @@ test("configModelsForProvider reports the published context and output limits", 
   const models = configModelsForProvider({}, "claude-code")
   const limitOf = (id: string) => (models[id] as Record<string, unknown>).limit
 
-  // 4.5 generation: 200k context, 64k output. Not 1M. (Sonnet 4.5 is retired
-  // and no longer registered, h #g302.)
+  // 4.5 generation: 200k context, 64k output. Not 1M. (Sonnet 4.5 and Opus 4.5
+  // are retired and no longer registered, h #g302, h #g352.)
   assert.deepEqual(limitOf("claude-haiku-4-5"), { context: 200_000, output: 64_000 })
-  assert.deepEqual(limitOf("claude-opus-4-5"), { context: 200_000, output: 64_000 })
+  assert.equal(models["claude-opus-4-5"], undefined)
 
   // The 4.6 generation: 128k output, but Claude Code runs the bare id in a 200k
   // window (`rawMaxTokens` 200,000 on 2.1.288 to 2.1.314; the 1M window is the

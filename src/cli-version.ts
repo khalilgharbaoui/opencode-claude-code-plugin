@@ -264,6 +264,18 @@ function gte(v: CliVersion, target: { major: number; minor: number; patch: numbe
 }
 
 /**
+ * Whether `v` is at least the `major.minor.patch` written in `floor`. An
+ * unknown version, or a floor that is not three numbers, is false, the same
+ * conservative answer every gate in this file gives.
+ */
+export function cliVersionAtLeast(v: CliVersion | null, floor: string): boolean {
+  if (!v) return false
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(floor.trim())
+  if (!match) return false
+  return gte(v, { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) })
+}
+
+/**
  * `--thinking-display` was introduced in Claude Code 2.1.142 alongside
  * Opus 4.7's "omitted by default" thinking behavior. Older CLIs reject
  * the flag with a parse error, so we gate it. Unknown version → return

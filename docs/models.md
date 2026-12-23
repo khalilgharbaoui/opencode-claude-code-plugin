@@ -5,7 +5,7 @@ sidebar:
   order: 4
 ---
 
-The plugin auto-registers the following, and they appear in the model picker with no extra config: Haiku 4.5/5.5, Sonnet 4.6/5/5.5/5.6, Opus 4.5/4.6/4.7/4.8/5/5.5/5.6 (plus fast-mode entries for Opus 5 and 5.5), Fable 5/5.1/5.2 and Mythos 5/5.1/5.2 (plus a fast-mode entry for each 5.2). Each carries the reasoning variants Claude Code accepts for it: none on Haiku 4.5, fewer on Opus 4.5 and the 4.6 models, and all five (`low` / `medium` / `high` / `xhigh` / `max`) on everything newer. By default the list, the windows and the variants follow what your installed `claude` reports; see [Learned from the Claude CLI](#learned-from-the-claude-cli).
+The plugin auto-registers the following, and they appear in the model picker with no extra config: Haiku 4.5/5.5, Sonnet 4.6/5/5.5/5.6, Opus 4.6/4.7/4.8/5/5.5/5.6 (plus fast-mode entries for Opus 5 and 5.5), Fable 5/5.1/5.2 and Mythos 5/5.1/5.2 (plus a fast-mode entry for each 5.2). Each carries the reasoning variants Claude Code accepts for it: none on Haiku 4.5, fewer on the 4.6 models, and all five (`low` / `medium` / `high` / `xhigh` / `max`) on everything newer. By default the list, the windows and the variants follow what your installed `claude` reports; see [Learned from the Claude CLI](#learned-from-the-claude-cli).
 
 | ID | Display name | Context | Output | Reasoning variants | Price × |
 |---|---|---|---|---|---|
@@ -15,7 +15,6 @@ The plugin auto-registers the following, and they appear in the model picker wit
 | `claude-sonnet-5` | Claude Sonnet 5 | 1M | 128,000 | low/medium/high/xhigh/max | 2× |
 | `claude-sonnet-5-5` | Claude Sonnet 5.5 | 1M | 128,000 | low/medium/high/xhigh/max | 2× |
 | `claude-sonnet-5-6` | Claude Sonnet 5.6 | 1M | 128,000 | low/medium/high/xhigh/max | 2× |
-| `claude-opus-4-5` | Claude Opus 4.5 | 200k | 64,000 | low/medium/high | 5× |
 | `claude-opus-4-6` | Claude Opus 4.6 | 200k | 128,000 | low/medium/high/max | 5× |
 | `claude-opus-4-7` | Claude Opus 4.7 | 1M | 128,000 | low/medium/high/xhigh/max | 5× |
 | `claude-opus-4-8` | Claude Opus 4.8 | 1M | 128,000 | low/medium/high/xhigh/max | 5× |
@@ -49,7 +48,9 @@ Haiku 5.5 is also the one model Anthropic prices by prompt length: a request who
 
 Sonnet 5 and Sonnet 5.5 are $2/M input and $10/M output, with cache writes at $2.50/M (1-hour writes $4/M). Cache reads are $0.20/M on Sonnet 5 and $0.10/M on Sonnet 5.5 (0.05× input, like Opus 5.5); earlier releases of the plugin registered Sonnet 5.5 at $0.20/M, so the cost opencode showed for its cache reads was twice the bill. Sonnet 5's price was announced as introductory until 2026-08-31, but Anthropic cancelled the increase to $3/$15, so $2/$10 is its standard price. Sonnet 5.5 runs on any recent Claude Code, but **2.1.284 is the first release that knows it**. An older CLI still serves it, on fallback limits (a 200k context window instead of 1M, and an estimated cost). The plugin warns once when the CLI reports that, and `claude update` fixes it.
 
-**`claude-sonnet-4-5` is retired.** Anthropic retires Sonnet 4.5 on the Claude API on **2026-11-30**, and after that a request to it fails (the [model deprecations page](https://platform.claude.com/docs/en/about-claude/model-deprecations) names `claude-sonnet-5-5` as the replacement). Claude Code does not remap it: its own remap of retired models covers Opus 4 and 4.1 only, and any other retired id is a "model not found" error. So the plugin no longer offers it in the picker, and an id still named where the plugin resolves models itself (`forceModel`, `defaultSubagentModel`, `fallbackModels`, `compactionModel`, `titleModel`, or a model you registered under `provider.claude-code.models`, the dated `claude-sonnet-4-5-20250929` included) runs `claude-sonnet-5-5` instead, from the day you upgrade, with one warning per opencode process naming the replacement and both prices: $2/$10 per million input/output tokens, against Sonnet 4.5's $3/$15. Sonnet 5.5 takes reasoning variants and has a 1M window; a model you registered yourself keeps the window you gave it. A model opencode resolves itself (an agent's `model:`, the top-level `model`) is refused by opencode as unknown, so change those to `claude-sonnet-5-5`.
+**`claude-sonnet-4-5` is retired.** Anthropic retires Sonnet 4.5 on the Claude API on **2026-11-30**, and after that a request to it fails (the [model deprecations page](https://platform.claude.com/docs/en/about-claude/model-deprecations) names `claude-sonnet-5-6` as the replacement). Claude Code does not remap it: its own remap of retired models covers Opus 4 and 4.1 only, and any other retired id is a "model not found" error. So the plugin no longer offers it in the picker, and an id still named where the plugin resolves models itself (`forceModel`, `defaultSubagentModel`, `fallbackModels`, `compactionModel`, `titleModel`, or a model you registered under `provider.claude-code.models`, the dated `claude-sonnet-4-5-20250929` included) runs `claude-sonnet-5-6` instead, from the day you upgrade, with one warning per opencode process naming the replacement and both prices: $2/$10 per million input/output tokens, against Sonnet 4.5's $3/$15. Sonnet 5.6 takes reasoning variants and has a 1M window; a model you registered yourself keeps the window you gave it. Sonnet 5.6 needs **Claude Code 2.1.354 or newer**: an older `claude` is still handed the 5.6 id and warns that it does not know the model, naming 2.1.354, so update Claude Code. Unlike Opus 5.6 it has no data-retention requirement, and on Enterprise plans an admin turns both 5.6 models on first. A model opencode resolves itself (an agent's `model:`, the top-level `model`) is refused by opencode as unknown, so change those to `claude-sonnet-5-6` (or `claude-sonnet-5-5` on an older Claude Code).
+
+**`claude-opus-4-5` is retired too.** Anthropic retires Opus 4.5 on the Claude API on **2027-01-22** (the [model deprecations page](https://platform.claude.com/docs/en/about-claude/model-deprecations) names `claude-opus-5-6` or `claude-opus-5-5` as the replacement), and Claude Code does not remap it (measured on 2.1.356). It is handled exactly as Sonnet 4.5 is: no longer in the picker, and an id still named where the plugin resolves models itself (the dated `claude-opus-4-5-20251101` included) runs `claude-opus-5-6`, Anthropic's first choice, from the day you upgrade, with one warning per opencode process naming both prices: $4/$20 per million input/output tokens, against Opus 4.5's $5/$25. Opus 5.6 needs **Claude Code 2.1.354 or newer**: an older `claude` is still handed the 5.6 id and warns that it does not know the model, naming 2.1.354, so update Claude Code. Opus 5.6 also requires 30-day data retention: an organization without it gets an error from every Opus 5.6 request, so name `claude-opus-5-5` in your config instead. An agent's `model:` or the top-level `model` naming the retired id is refused by opencode as unknown: change those to `claude-opus-5-6` (or `claude-opus-5-5`).
 
 Opus 5.5 is priced below the Opus line at $4/M input and $20/M output, with cache writes at $5/M and cache reads at $0.20/M (0.05× input rather than the usual 0.1×). It needs **Claude Code 2.1.280 or newer**: the API rejects it from an older CLI with a 400 naming that floor, which shows up as a failed turn.
 
@@ -105,7 +106,7 @@ To change a model's limits, or add a custom one:
   "provider": {
     "claude-code": {
       "models": {
-        "claude-sonnet-5-5": {
+        "claude-sonnet-5-6": {
           "limit": { "context": 200000, "output": 32768 }
         },
         "my-custom-model": {
@@ -123,6 +124,6 @@ You don't need to redeclare every model; only the ones you name change.
 
 The rest of such an entry is not taken by the plugin: names and prices stay the plugin's, so the `(N×)` labels and the cost opencode shows keep matching the bill. On opencode 1 that is what you see. opencode 2 applies the config's own fields itself, after the plugin has registered its models, so there a `name` or `cost` you set for one of these models does change what opencode shows (measured on opencode 2.5.1).
 
-**With [`accounts`](configuration/accounts.md)**, an entry under `provider.claude-code.models` applies to every account's provider (`claude-code-<account>`, model `claude-sonnet-5-5@<account>`), unless that account has a `models` block of its own (`provider.claude-code-<account>.models`), which then replaces it for that account.
+**With [`accounts`](configuration/accounts.md)**, an entry under `provider.claude-code.models` applies to every account's provider (`claude-code-<account>`, model `claude-sonnet-5-6@<account>`), unless that account has a `models` block of its own (`provider.claude-code-<account>.models`), which then replaces it for that account.
 
 **A model id the plugin does not register** is added as you wrote it, with what you left out filled in from a template (zero price, which means unknown, and a 200k window) rather than refused.

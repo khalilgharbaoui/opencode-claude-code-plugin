@@ -153,6 +153,71 @@ function parsedCompaction(prompt: any) {
   )
 }
 
+// h #g352: a message that does not fit the 180,000-character transcript whole
+// is clipped in the middle into the room left, never dropped whole.
+const COMPACTION_BUDGET = 180_000
+const INSTRUCTION = { role: "user", content: [{ type: "text", text: "summarize this conversation" }] }
+const huge = (size: number) => `HEAD-MARKER ${"h".repeat(size)} TAIL-MARKER`
+
+test("compaction of one message larger than the budget keeps its head and tail", () => {
+  const transcript = compactConversationHistory(
+    p([{ role: "user", content: huge(300_000) }, INSTRUCTION]),
+    { mode: "compaction" },
+  )
+  assert.ok(transcript, "the history must not be empty")
+  assert.ok(transcript.length <= COMPACTION_BUDGET, `${transcript.length} chars`)
+  assert.ok(transcript.length > COMPACTION_BUDGET - 200, "the room is used, not wasted")
+  assert.match(transcript, /^User: HEAD-MARKER /)
+  assert.match(transcript, / TAIL-MARKER$/)
+  assert.match(transcript, /chars omitted\]…/)
+
+  // The envelope a compaction turn writes carries that transcript, not only
+  // the instruction.
+  const text = parsedCompaction(p([{ role: "user", content: huge(300_000) }, INSTRUCTION])).message.content.find(
+    (b: any) => b.type === "text",
+  ).text
+  assert.match(text, /<conversation_transcript>[\s\S]*HEAD-MARKER[\s\S]*TAIL-MARKER[\s\S]*<\/conversation_transcript>/)
+})
+
+test("compaction clips the first message that does not fit, keeps newer ones whole and drops older ones", () => {
+  const transcript = compactConversationHistory(
+    p([
+      { role: "user", content: "OLDEST-MESSAGE" },
+      { role: "assistant", content: [{ type: "text", text: huge(170_000) }] },
+      { role: "user", content: "NEWER-QUESTION " + "n".repeat(20_000) },
+      { role: "assistant", content: [{ type: "text", text: "NEWEST-ANSWER" }] },
+      INSTRUCTION,
+    ]),
+    { mode: "compaction" },
+  )!
+  assert.ok(transcript.length <= COMPACTION_BUDGET, `${transcript.length} chars`)
+  assert.doesNotMatch(transcript, /OLDEST-MESSAGE/)
+  assert.match(transcript, /^Assistant: HEAD-MARKER /)
+  assert.match(transcript, /TAIL-MARKER\n\nUser: NEWER-QUESTION n+\n\nAssistant: NEWEST-ANSWER$/)
+})
+
+test("compaction still drops whole a message that does not fit when too little room is left", () => {
+  const transcript = compactConversationHistory(
+    p([
+      { role: "user", content: huge(5_000) },
+      { role: "assistant", content: [{ type: "text", text: "NEWEST " + "n".repeat(COMPACTION_BUDGET - 1_000) }] },
+      INSTRUCTION,
+    ]),
+    { mode: "compaction" },
+  )!
+  assert.doesNotMatch(transcript, /HEAD-MARKER|TAIL-MARKER/)
+  assert.match(transcript, /^Assistant: NEWEST /)
+})
+
+test("a compaction transcript that fits is unchanged by the clip", () => {
+  const prompt = p([
+    { role: "user", content: "what's 2+2?" },
+    { role: "assistant", content: [{ type: "text", text: "4" }] },
+    INSTRUCTION,
+  ])
+  assert.equal(compactConversationHistory(prompt, { mode: "compaction" }), "User: what's 2+2?\n\nAssistant: 4")
+})
+
 test("compaction wraps transcript in <conversation_transcript> tag", () => {
   const out = parsedCompaction(
     p([
