@@ -331,7 +331,7 @@ function shellDoubleQuote(value: string): string {
   return value.replace(/[$`"\\]/g, "\\$&")
 }
 
-function titleizeAccount(account: string): string {
+export function titleizeAccount(account: string): string {
   return normalizeAccountName(account)
     .split("-")
     .filter(Boolean)

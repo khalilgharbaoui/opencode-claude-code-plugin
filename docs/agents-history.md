@@ -15994,3 +15994,212 @@ with the window and the next fire closing on time) and the AGENTS.md entries. Te
 (portable), three cases in `test/result-fallback-sleep.test.ts` (POSIX only). Not measured: a live opencode run,
 a compaction of 360K tokens on this Mac (the contributor's numbers), the interactive transport's own timers during a
 TUI compaction.
+
+## Claude Code accounts in opencode-quota (2026-12-18)
+
+h #g350. A contributor who runs several accounts, with `accountFailover`, could see their limits only in the
+sidebar's `Accounts` section and in `/claude-code-doctor`. opencode-quota shows every other provider's limits and
+nothing for the `claude-code-<name>` accounts: its built-in Anthropic group reads only the Claude CLI's own login,
+which is the plugin's `default` account, and never marks it as serving a `claude-code-default` model. Plugin issue
+#167 asked for the same view of every profile in OpenChamber and was closed, because that panel is OpenChamber's own
+code. Now every account's windows appear in Quota's sidebar, status line, `/quota`, Desktop, CLI and export, with the
+account behind the session's model marked, and nothing to configure.
+
+**Background in opencode-quota.** Its PR #500 added a reader for this plugin's private `account-usage.json`. The
+opencode-quota maintainer closed it on 2026-12-17 in favour of RFC #570, and PR #597 shipped what #570 asked for:
+external sources, version 1, a folder of JSON files that any plugin or tool publishes into, each shown as its own
+`ext-<source id>` provider. Quota no longer takes code that reads another plugin's private files, so this plugin
+publishes instead. In #570 the contributor left the plugin side to this repository's maintainer, who decides whether
+it lands, and the option's name and default. #597 shipped in opencode-quota 6.5.0 on 2026-12-18; until then the
+format lived on Quota's `main` only. Nothing in opencode-quota changed for this.
+
+**The store's listener.** `src/account-usage.ts` gained one listener slot, `setAccountUsageWriteListener`. `writeStore`
+calls it after the rename lands, with the merged readings it just wrote, every process's, inside a try: a throwing
+listener changes neither the write's answer nor the file, and a failed write calls none. The store does not import
+the publisher, following `src/session-fork.ts`'s injection, so the import graph stays acyclic and the TUI bundle gains
+only the pure slot. Every writer goes through `writeStore`, so a reading, a noted mark, a login date and a changed
+account list all republish. Setting the slot again replaces the listener, which makes V2's repeated registration
+harmless.
+
+**The publisher.** `src/quota-source.ts` builds, writes and removes `claude-code.json`, and never throws. The folder is
+Quota's own path, `<XDG_STATE_HOME, trimmed, or ~/.local/state>/opencode/opencode-quota/sources` on every platform,
+trimmed the way Quota trims it rather than with the plugin stores' untrimmed `||`. When it is not a directory nothing
+happens. Otherwise `claude-code.json.<pid>.tmp` (`0600`; a name ending in `.json` would be read by Quota as a source)
+is renamed over the file, and any failure removes the temp file. Nothing calls `mkdir`. The document is source label
+`Claude Code` with one account per name that has at least one row, sorted by name: id the account name, label
+`titleizeAccount` (now exported from `src/accounts.ts`, so the label is the provider name's without the plan tier),
+and `opencodeProviderId` `accountProviderId(name)`, or plain `claude-code` for `default` when no `accounts` list is
+configured. Rows follow a fixed order: `five_hour` `5h`, `seven_day` `Weekly`, `seven_day_opus` `Opus weekly`,
+`seven_day_sonnet` `Sonnet weekly`, `seven_day_overage_included` `Extra weekly` (those five with Quota's window kind),
+`overage` `Extra`, `unknown` `Usage limit`, then any other window by name under its own name with spaces, as the
+sidebar spells it. `Extra weekly` has a row only under pressure (`isUnderPressure`: what `isPlanWindowSpent` accepts,
+or `WARNING_PERCENT` used or more, the sidebar's `limited` and `warning`), a change made after the live check below:
+on the contributor's desktop a 95%-left Extra weekly beside Weekly read as a second limit, and was confusing all the
+time. The file is rebuilt whole on every write, so the first reading back below 75% drops the row, and Quota drops it
+at `resetsAt` in any case. Percent left is 0 for whatever `isPlanWindowSpent` accepts, else 100 minus `usagePercent`, to the
+store's one decimal and never below 0; a window with no number gets no row, because unknown is not full. Each row
+carries its reading's own `observedAt`, so Quota's "checked ... ago" stays true, and either `resetsAt` or, with no
+reset, `expiresAt` at `UNTIMED_READING_TTL_MS` after the reading. Quota caps every row at 8 days from `observedAt`, the store's own cutoff, so the file sets no cap. Ids
+are checked against Quota's rules first (account `^[a-z0-9][a-z0-9_-]{0,47}$`, row `^[a-z0-9_]{1,48}$`), because
+Quota voids the whole file for one invalid entry and the store allows 64-character names. The store's caps (32
+accounts, 8 windows) fit Quota's (32 accounts, 256 rows). The file holds account names, window labels, percentages
+and times: no token, email, organization, plan tier or path.
+
+**Startup.** `configureQuotaSource` (`src/quota-source.ts`) starts or stops publishing. Both majors (V1's `config`
+hook, V2's provider transform) call it just before `registerSidebarAccounts`, the way `apiCredits` and
+`showExtraUsage` each get their own startup call. The plan had put this inside `registerSidebarAccounts` as a second
+parameter; the code review moved it out, because the plan-tier module then owned Quota's file and every caller of the
+sidebar registration had to pass a Quota flag. Running before the registration also means the registration's own
+write publishes with this pass's settings, never an earlier pass's. On, it sets the listener and publishes once from
+`snapshotAccountUsage()`, because `registerKnownAccounts` writes nothing for an unchanged list and so would miss the
+start. Off, it clears the listener and removes the file, but only one this plugin published: every account in it
+must name `claude-code` or a `claude-code-` provider. Quota's own docs use `claude-code.json` for a hand-written
+Claude Code source, and turning the option off must not take that away. Whether an `accounts` list is configured is
+`resolveAccounts`' answer (a list exactly when one is configured), kept in the listener rather than in
+`account-usage.json`, because an older build in another process would drop an unknown field on its next write. With
+different configs across processes the last one to write decides, as it already does for `known`.
+`publishToOpencodeQuota` is declared in `src/types.ts` and resolved by `resolvePublishToOpencodeQuota` against one
+constant, `DEFAULT_PUBLISH_TO_OPENCODE_QUOTA` (`true`); a boolean is taken as given and anything else is the default.
+`src/index.ts` and `src/v2.ts` are the module's only importers, and a test walks the TUI entry's imports so it stays
+out of `dist/tui.js`. Neither entrypoint writes a default of its own, as with `accountFailover` turning opt-in.
+
+**The contributor's decisions**, each made while planning and chosen over the alternatives named:
+
+- On by default when Quota's folder exists, with an option that stops it. Chosen over no option, which suits the
+  plugin's own screens but leaves no control at the source over data leaving the plugin's folder, and over opt-in,
+  which breaks "configure nothing". This is the plugin's first output meant for another program, and its precedent
+  for output read outside it is a switch at the source: `plugin.log` is off by default and `/claude-code-doctor
+  bundle` runs only on request. Making it opt-in later changes only the default constant, the docs, the skill and the
+  tests. The name was chosen over a shorter one that does not say where the data goes; the maintainer may rename it.
+- Every window the plugin records gets a row, with its label spelled out. Chosen over `5h` and `Weekly` only, and over
+  adding just the per-model weekly windows: a filter is code the goal does not need, and the per-model and extra-usage
+  windows can block a turn. Quota therefore lists every current window, where the sidebar picks the ones that
+  matter now.
+- The `default` account is included. Chosen over leaving it to Quota's built-in Anthropic group, which never gets the
+  current-model marker for a `claude-code-default` model and misses a default login kept outside `~/.claude`. Both
+  read the same login unless `CLAUDE_CONFIG_DIR` points elsewhere, so it can appear twice; that is accepted.
+- A refused window shows 0% left, whatever number it carries. Chosen over a separate rate-limited status: 0% left
+  already says the window is out. This is #570's rule.
+- A window served on paid extra usage also shows 0% left. Its plan allowance is used up although Claude keeps serving
+  the account. Chosen over showing the window's own number and dropping it when it carries none.
+- The account behind the session's model is matched by its opencode provider id. Chosen over an "active" status the
+  plugin would maintain: the provider id already names the account.
+- The source id is `claude-code`: the plugin's provider id and the name in Quota's own example, so Quota's provider is
+  `ext-claude-code`. Chosen over `opencode-claude-code-plugin`, which cannot clash but puts a longer id into
+  `providers.off` and Quota's diagnostics. Quota has no registry, so another publisher picking the same id would
+  replace this file on each of its writes until one of them stops.
+- A row expires at its window's reset, not after a short fixed time, because readings arrive only on turns and a
+  timeout would empty the rows between them. Accounts are labelled by name only, because Quota's sidebar is narrow
+  and the model picker already shows the plan tier.
+
+**Why this write is allowed when `tui.json` and `settings.local.json` are not.** `AGENTS.md` forbids writing the
+operator's `tui.json` from the server half (h #g234) and writing a permission back into `.claude/settings.local.json`
+(h #g220), because the plugin does not own either file: one is the operator's TUI config, the other holds a person's
+standing decisions, and a plugin write there would change behaviour behind its owner's back and outlive the config
+that produced it. Quota's sources folder differs on each count. Quota made it for other plugins and tools to publish
+into and documents how. The plugin never creates it, so the write happens only where Quota has asked for one. The
+file is named after this plugin's own source id, so it replaces nothing of Quota's or the operator's. And
+`publishToOpencodeQuota: false` stops the write and removes the file, only ever one it published. Quota only reads it, and an expired or deleted
+file shows nothing. The earlier rules still hold for files the plugin does not own; they are not a reason to drop
+this one.
+
+**Not built.** A publish-status line in `/claude-code-doctor`: a missing group is visible in Quota as soon as it
+matters; build it if users report a missing group they cannot explain. A log line for a failed publish: it shows as a
+stale or missing group, and `plugin.log` is off by default. Skipping a startup rewrite whose content is unchanged:
+opencode 2 repeats registration a handful of times an hour, and each rewrite is one small file. Re-reading the store
+just before publishing, to close the gap when two processes write at once: the next write from either closes it.
+Moving the write off the turn path: it costs about what the store write before it costs. Deferred: rows for a login's
+end date or the plan tier, a row for a configured account with no reading yet, dropping an account as soon as it
+leaves the configuration (it stays until its readings reset, as in the sidebar), and deleting the file on uninstall
+(its rows expire). Outside this work: any change to opencode-quota, OpenChamber's panel, letting Quota switch
+accounts, and Quota's secondary Windows folder (`%LOCALAPPDATA%\opencode\opencode-quota\sources`), since Quota
+prefers the main one.
+
+Tests: `test/quota-source.test.ts` (32, new: the document, Extra weekly only under pressure, the write and removal,
+the store's caps against Quota's limits, starting and stopping, and the TUI import walk), four in `test/account-usage.test.ts` (the listener), and one
+each in `test/index-hooks.test.ts` and `test/v2-entrypoint.test.ts` (both entrypoints, on and off).
+
+**Risks kept.** An account with extra usage turned off may report an `overage` window as refused or used up, and an
+`Extra` row at 0% could then pull Quota's headline for the account down; if it does, which windows get a row is a
+follow-up decision. After an automatic failover, turns on a `claude-code-eng` model may run on another account while
+Quota's marker stays on Eng, because the match is by provider by design. Quota's "checked ... ago" shows the oldest
+current reading, which for an idle account's weekly window can be days old; that is accurate. One process with
+publishing off and another with it on make the file come and go with whichever writes last, which is why the docs say
+to set the option in the global config. A window on extra usage is published at 0% left with a future reset, and its
+`observedAt` moves with every turn served that way. Quota's `waitForQuotaReset` (on by default), after opencode reports
+a turn's error as a rate limit, used-up quota or 429, holds the retry until the earliest reset among the current
+account's 0%-left rows observed in the last minute, at most five hours. So a failed turn opencode reported that way, on
+an account extra usage still serves, could wait for that reset. The plugin's stream errors carry no status code, and
+how opencode classes them was not checked.
+
+**Live check** (2026-12-18, opencode 2.5.1 with `--standalone`, scratch `XDG_CONFIG_HOME`/`DATA`/`CACHE`/`STATE` and
+`TMPDIR`, this branch's `dist`, opencode-quota `main` at `93a04fd` built locally before 6.5.0 shipped,
+`accounts: ["eng"]`, a copy of the contributor's `account-usage.json`). Before any turn: the first start (`opencode models`) left
+Quota's folder and `claude-code.json` in place, and Quota's `opencode-quota show` listed Claude Code (Default) 5h,
+Weekly and Extra weekly and (Eng) Weekly before any turn. The current account: one turn on `claude-code-eng/claude-haiku-5-5@eng`
+($0.02) rewrote the file in the same second (Eng 5h 29% left), and `/quota` in that session with
+`words.onlyCurrentModel` on reported only `Claude Code (Eng) 5h 29% left · 7d 87% left`. Turning it off: with
+`publishToOpencodeQuota: false` the next start deleted the file, and the glance showed only Quota's own Anthropic
+rows. Neither account reported an `overage` window, so the first risk above is still open. Both had reported
+`seven_day_overage_included` (Extra weekly); Eng's had reset on 2026-12-15 and was left out. Seen along the way:
+Quota's `checked_at` for the group was Default's Extra weekly reading from four days earlier; `opencode-quota show`
+cuts names at 19 characters, so `Claude Code (Defau…` hides the window, while `/quota`'s per-account lines read in
+full; and Quota's built-in Anthropic group shows the default login a second time when it is on. How to drive Quota
+headless on opencode 2: `opencode run "/quota"` sends the text to the model; a command goes through `opencode api
+POST /api/session/{id}/command?location[directory]=<dir>` (without the location the command list is empty), and its
+report waits in `GET /api/session/{id}/inbox`, not in the messages. A scratch background service needs its own port
+(`opencode service set port`), because the managed port belongs to the desktop app's service.
+
+**Review (2026-12-23), and the default.** Reviewed by a lane on the maintainer's instruction "Review after the others
+(Recommended)", which also asked whether the option should be off by default like `showExtraUsage` and `apiCredits`.
+The maintainer decided, verbatim: "i agree having opencode-quota is the opt-in and we integrate if its there". So
+`publishToOpencodeQuota` stays on by default, and the reason is the opt-in itself: installing opencode-quota 6.5 or
+later creates the sources folder, and without that folder nothing is written. The contributor's case above (on when
+Quota's folder exists, with a switch at the source) is the one taken; no second opt-in on the plugin side.
+
+Read against opencode-quota 6.5.0 as published (the npm tarball of `@slkiser/opencode-quota`, `dist/lib/
+external-sources.js`, `core/validate.js`, `core/persist.js`, `lib/opencode-runtime-paths.js`, and the format page
+`docs/readme/external-integration.md` at `v6.5.0`): the folder is `join(dirname(snapshotFilePath()), "sources")`
+with the state root `XDG_STATE_HOME?.trim() || ~/.local/state`, as here; Quota itself `mkdir`s it (`0700`) when its
+watcher starts unless `providers.off` holds `"external"`; `parseFile` takes exactly what `buildQuotaSource` writes
+(version 1, at most 32 accounts and 256 rows in total, account ids `EXTERNAL_SLUG`, row ids `^[a-z0-9_]{1,48}$`,
+labels up to 80 code points, `percentRemaining` up to 100, `five_hour` and `week` among its window kinds, ISO times
+checked to the day); and `externalPrefixes` marks the current model's rows by `row.opencodeProviderId ===
+model.providerID`, which `claude-code-<name>` and, on a single-account install, `claude-code` satisfy. The store's caps
+(32 accounts, 8 windows) land exactly on Quota's 32 and 256. Quota skips names not ending in `.json`, so the temp
+file is invisible to it. The retry risk above does not reach a usage limit: `resolveQuotaResetRetryDelayMs` acts only
+when opencode types the error `provider.rate-limit` or `provider.quota` or gives status 429, and a usage limit here
+ends on a finish, never an error part, so it never reaches a retry hook (h #g277). An error part opencode would class
+that way was not seen, and the order of this plugin's `{retry: false}` and Quota's `{retry: true}` on one event was
+not measured.
+
+Two changes the review made before merge, both reversing a line above:
+
+- **Never write over a `claude-code.json` the plugin did not write** (`mayReplace`). Quota's own format page shows,
+  as its first example, a hand-written `claude-code.json` whose accounts name `claude-work` and `claude-home`. The PR
+  kept such a file when the option turned off, but every publish renamed over it, and with the option on by default
+  that is every start: a user who followed Quota's docs would lose their file to an upgrade. A publish now replaces
+  only a missing file or a regular file of at most 128 KiB whose accounts all name `claude-code` or `claude-code-*`
+  (`isOwnSource`, now also refusing a document that is not an object); anything else stays (another provider's
+  account, an account with no provider, a file that does not parse, a symlink, a directory) and the publish returns
+  false until it is gone. This plugin's writes are atomic, so a broken file is never its own. The off switch's removal
+  uses the same test, so it no longer follows a symlink either. This replaces "another publisher picking the same id
+  would replace this file on each of its writes": the plugin now yields.
+- **A store write's publish leaves the turn path.** The store writes from the stream parser (`rate_limit_event`, a
+  limit reply, a login date at the `result`) and from `completeResult` (a noted mark), and the listener ran the
+  publish inside that write. Measured on this Mac (APFS, load about 8, 2,000 writes of a two-account, three-window
+  record): 0.30 ms per store write with publishing off, 0.57 ms with it on, 0.25 ms with Quota's folder absent (one
+  `lstat`). Cheap, but every other side feature here keeps its work off the turn (`apiCredits` reads `RESULT_SETTLE_MS`
+  after a result, the model probe never runs on one). The listener now keeps the newest record and arms one `unref`'d
+  timer, `QUOTA_PUBLISH_DELAY_MS` (250 ms), which publishes every write of that stretch in one file write; startup
+  still publishes at once, and turning the option off drops a waiting publish. A process that exits inside the
+  250 ms loses nothing: the next start publishes from the store. This replaces "Moving the write off the turn path:
+  it costs about what the store write before it costs" under Not built.
+
+Tests after the review: `test/quota-source.test.ts` 40 (was 32): a directory at the file's path and a read-only folder
+(POSIX) returning false with no temp file; another publisher's file, Quota's docs example, an account with no
+provider, `not json`, `null` and an empty file never written over; a symlink neither written over nor through nor
+removed; its own earlier file, an empty one included, replaced; a store write leaving the file untouched until the
+waiting publish runs, by itself after the delay or flushed; three writes landing in one publish with the newest
+readings; the off switch dropping a waiting publish; another publisher's file kept on and off. The live checks above
+were not repeated.

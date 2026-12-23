@@ -11,6 +11,7 @@ import {
 import { readAccountTier, registerSidebarAccounts } from "./account-tier.js"
 import { configureApiCreditLedger } from "./api-credit-ledger.js"
 import { ensureExtraUsageWatch, resolveShowExtraUsage } from "./extra-usage-fetch.js"
+import { configureQuotaSource, resolvePublishToOpencodeQuota } from "./quota-source.js"
 import { log, setToastNotifier, type LogSinkEntry } from "./logger.js"
 import {
   activateCliModelCatalog,
@@ -880,6 +881,12 @@ export function createV2Setup(deps: V2SetupDeps): (ctx: V2Context) => Promise<V2
         beginUserModelLimitPass()
         const plans = planV2Providers(seedSettings, deps.defaultProxyTools, (providerID) =>
           configuredModelEntries(config, providerID),
+        )
+        // The accounts in opencode-quota, on unless `publishToOpencodeQuota` is
+        // false (h #g350), started before the registration below writes.
+        configureQuotaSource(
+          resolveAccounts(seedSettings.accounts),
+          resolvePublishToOpencodeQuota(seedSettings.publishToOpencodeQuota),
         )
         // Every configured account into the usage store, so the sidebar's
         // `Accounts` section lists them all from its first draw (h #g248).

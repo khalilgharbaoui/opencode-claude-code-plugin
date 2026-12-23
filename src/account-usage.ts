@@ -71,13 +71,18 @@
  *
  * ## File and failure
  *
- * `$XDG_STATE_HOME/opencode-claude-code-plugin/account-usage.json`, the fifth
- * file the plugin writes there, with the same discipline as the resume and
+ * `$XDG_STATE_HOME/opencode-claude-code-plugin/account-usage.json`, one of the
+ * files the plugin writes there, with the same discipline as the resume and
  * spawn stores (h #g197, h #g234): merge-on-write so two opencode processes do
  * not erase each other, atomic rename, `0600` in a `0700` directory, bounded,
  * and an unreadable or half-written file is an empty store. It holds account
  * NAMES, window names, plan tier labels (`Max 20x`), numbers and times, and
  * nothing else: a login's end is a date, never a token.
+ *
+ * Each write that lands then hands the merged readings to the one listener the
+ * server half set (`setAccountUsageWriteListener`), so every process's readings
+ * reach whatever it runs without this module importing it. A listener that
+ * throws changes neither the write's result nor the file.
  *
  * Imports nothing that logs, because the TUI bundle reads it on the terminal's
  * own thread (h #g193): every function here is silent and never throws.
@@ -204,6 +209,17 @@ const MAX_RESETS_TEXT = 80
 let pathOverride: string | null = null
 let cache: { path: string; usage: AccountUsage } | null = null
 let loginCache: { path: string; logins: LoginExpiries } | null = null
+let writeListener: ((usage: AccountUsage) => void) | null = null
+
+/**
+ * Run `listener` after every write that lands, with the readings just written,
+ * every process's merged. One slot: setting it again replaces the last one,
+ * and null clears it. The server half sets it, so this module never imports
+ * what it runs.
+ */
+export function setAccountUsageWriteListener(listener: ((usage: AccountUsage) => void) | null): void {
+  writeListener = listener
+}
 
 export function accountUsageStorePath(): string {
   if (pathOverride) return pathOverride
@@ -369,10 +385,15 @@ function writeStore(file: string, usage: AccountUsage, known: KnownAccounts, log
     const tmp = `${file}.${process.pid}.tmp`
     writeFileSync(tmp, JSON.stringify({ version: 1, accounts, ...registered }), { mode: 0o600 })
     renameSync(tmp, file)
-    return true
   } catch {
     return false
   }
+  try {
+    writeListener?.(usage)
+  } catch {
+    // The readings are on disk whatever the listener did with them.
+  }
+  return true
 }
 
 /** This process's view, loaded from disk once and kept current by its own writes. */
@@ -882,9 +903,10 @@ export function createAccountUsageReader(
   }
 }
 
-/** Test-only. Points the store at another file and forgets the cache. */
+/** Test-only. Points the store at another file, and forgets the cache and the write listener. */
 export function _setAccountUsageStorePathForTests(path: string | null): void {
   pathOverride = path
   cache = null
   loginCache = null
+  writeListener = null
 }
