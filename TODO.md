@@ -403,7 +403,15 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
   and measure only), then [#225](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/225) by
   @puzzlemoondev, then reading Claude Code 2.1.347 to 2.1.354 and verifying opencode 2.6.4. Maintainer, verbatim:
   "The ones adding new models go first then we do the rest", "Review after the others (Recommended)" for #225 and
-  "After the PRs (Recommended)" for the upstream reads.
+  "After the PRs (Recommended)" for the upstream reads. Then, 2026-12-23, verbatim: "ok do it and tend to the rest
+  as well but please no long sleeps or waitig times just get it all done". Claude Code updated 2.1.346 -> 2.1.356
+  the same night. Four lanes run at once: the PR review (#223, #224, #226, worktrees `occ-pr223/224/226`, history
+  h #g347 to h #g349), #225's review (`occ-pr225`, renumbered h #g350), Claude Code 2.1.347 to 2.1.356 plus opencode
+  2.6.4 (`occ-upstream`, branch `compat/claude-code-2-1-356`, h #g351) and the small fixes (`occ-smallfix`, branch
+  `fix/december-backlog`, h #g352: 5.6 dispatch presets, retiring `claude-opus-4-5`, the huge-message compaction
+  clip, the title stub's abort watch). Next wave once those report: the second session copy after a restart, the
+  Future Features (doctor warnings, model aliases, `task_send`, continuing a terminal session), the subagent
+  startup stall in large sessions, and the two #211 quirks.
 
 ## Done
 
