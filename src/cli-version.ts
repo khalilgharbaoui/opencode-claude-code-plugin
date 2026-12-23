@@ -514,6 +514,13 @@ export function detectHeadlessSupport(cliPath: string): Promise<HeadlessSupport>
 }
 
 /**
+ * `off` makes a resumed conversation answer under the system prompt this spawn
+ * gives it rather than the one recorded on its first request, and has to be
+ * passed on every spawn that wants it (measured on 2.1.356, h #g356). Probed
+ * with `--help`.
+ */
+export const PROMPT_SNAPSHOT_FLAG = "--system-prompt-snapshot"
+/**
  * Probe whether the binary's own `--help` mentions a flag. For flags with no
  * published version marker (`--plugin-dir`), where an invented semver
  * threshold would be a guess. One `--help` spawn per cliPath+flag, cached for

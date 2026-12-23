@@ -182,6 +182,15 @@ export function takeResultCost(
   return { deltaUsd: totalCostUsd - previous, noBaseline: false }
 }
 
+/**
+ * The running total a Claude session had before this process met it: a
+ * terminal conversation a fork is about to start from (h #g356), whose total
+ * the fork's first `result` carries.
+ */
+export function seedSessionTotal(claudeSessionId: string, totalCostUsd: number): void {
+  lastTotals.delete(claudeSessionId)
+  lastTotals.set(claudeSessionId, totalCostUsd)
+}
 /** Add one result's spend to a session's own total. */
 export function recordSessionCost(session: string, deltaUsd: number): void {
   if (!(deltaUsd > 0)) return

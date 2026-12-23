@@ -61,6 +61,7 @@ import {
 } from "./budget-ledger.js"
 import { cleanupStaleUnscopedInstall } from "./cleanup-stale.js"
 import { DOCTOR_COMMAND, DOCTOR_COMMAND_DESCRIPTION } from "./doctor.js"
+import { TERMINAL_COMMAND, TERMINAL_COMMAND_DESCRIPTION } from "./terminal-sessions.js"
 import { configureLogger, log } from "./logger.js"
 import { registerOpencodeLogSink } from "./tui-log-sink.js"
 import {
@@ -155,6 +156,16 @@ export function registerDoctorCommand(config: OpenCodeConfig): boolean {
   return true
 }
 
+/** `/claude-code-terminal` (h #g356), on the doctor's terms. */
+export function registerTerminalCommand(config: OpenCodeConfig): boolean {
+  config.command ??= {}
+  if (config.command[TERMINAL_COMMAND]) return false
+  config.command[TERMINAL_COMMAND] = {
+    template: `/${TERMINAL_COMMAND} $ARGUMENTS`,
+    description: TERMINAL_COMMAND_DESCRIPTION,
+  }
+  return true
+}
 let ownsSideQuestionCommand = false
 
 /**
@@ -850,6 +861,7 @@ const server: OpenCodePlugin = async (input) => {
     config: async (config) => {
       if (registerSideQuestionCommand(config)) ownsSideQuestionCommand = true
       registerDoctorCommand(config)
+      registerTerminalCommand(config)
       // The bundled `claude-code-plugin` skill: opencode lists it for every
       // provider via skills.paths; the spawn path also stages it as a
       // --plugin-dir so Claude's own Skill tool can load it.

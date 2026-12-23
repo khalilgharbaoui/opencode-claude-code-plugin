@@ -255,6 +255,19 @@ export function recordResumePoint(
   })
 }
 
+/**
+ * Every recorded conversation, newest first: which Claude sessions are
+ * opencode's own, and which one a session last answered on (h #g356).
+ */
+export function listResumeRecords(): {
+  sessionKey: string
+  claudeSessionId: string
+  configDir?: string
+}[] {
+  return [...load()]
+    .sort(([, a], [, b]) => b.updatedAt - a.updatedAt)
+    .map(([sessionKey, { claudeSessionId, configDir }]) => ({ sessionKey, claudeSessionId, configDir }))
+}
 /** Forget a key, alongside `deleteClaudeSessionId`. */
 export function forgetResumePoint(sessionKey: string): void {
   if (!load().has(sessionKey)) return

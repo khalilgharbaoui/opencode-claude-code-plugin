@@ -67,6 +67,7 @@ import {
   takeResultCost,
   type TurnBudget,
 } from "./budget-ledger.js"
+import { isTerminalForkSource } from "./terminal-sessions.js"
 import { noteTurnOutput } from "./turn-history.js"
 import { formatAskUserQuestion, isAskUserQuestionTool } from "./ask-user-question.js"
 import { createExitPlanModeQuestionCall } from "./plan-mode-question.js"
@@ -1429,9 +1430,11 @@ export function createLineHandler(
         // with both gone, the next turn replays the thread instead.
         // A compaction run on a fork of the conversation (h #g284) starts
         // from its parent's total the same way.
+        // So does the copy of a terminal conversation (h #g356).
+        const branchedFrom = compactionForkSource(state.activeProcess?.cliArgs)
         const forkedFrom =
           rewindForkSource(state.activeProcess?.cliArgs) ??
-          (ctx.compactionMode ? compactionForkSource(state.activeProcess?.cliArgs) : undefined)
+          (ctx.compactionMode || isTerminalForkSource(branchedFrom) ? branchedFrom : undefined)
         // No `init` mapped the fork's id yet: a later turn of a fork that did
         // start can fail before an API call too, and that is not this case.
         const forkNeverStarted =

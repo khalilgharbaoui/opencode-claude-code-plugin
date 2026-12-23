@@ -202,12 +202,32 @@ export function loginCommandFor(
   home = homedir(),
   platform: string = process.platform,
 ): string {
-  if (!configDir) return "claude auth login"
+  return claudeCommandFor("claude auth login", configDir, home, platform)
+}
+
+/** Any `claude` command line on one account, as `loginCommandFor` spells it. */
+export function claudeCommandFor(
+  command: string,
+  configDir: string | undefined,
+  home: string = homedir(),
+  platform: string = process.platform,
+): string {
+  if (!configDir) return command
   if (platform === "win32") {
-    return `$env:CLAUDE_CONFIG_DIR='${configDir.replace(/'/g, "''")}'; claude auth login; Remove-Item Env:CLAUDE_CONFIG_DIR`
+    return `$env:CLAUDE_CONFIG_DIR=${shellQuote(configDir, home, platform)}; ${command}; Remove-Item Env:CLAUDE_CONFIG_DIR`
   }
-  const shown = configDir === home || configDir.startsWith(`${home}/`) ? `~${configDir.slice(home.length)}` : configDir
-  return `CLAUDE_CONFIG_DIR=${shown} claude auth login`
+  return `CLAUDE_CONFIG_DIR=${shellQuote(configDir, home, platform)} ${command}`
+}
+
+/**
+ * A path as the shell above takes it: PowerShell's single quotes on Windows,
+ * elsewhere `~` for the home directory, or single quotes where the path holds
+ * something a shell reads.
+ */
+export function shellQuote(path: string, home: string = homedir(), platform: string = process.platform): string {
+  if (platform === "win32") return `'${path.replace(/'/g, "''")}'`
+  if (!/^[\w@%+=:,./-]+$/.test(path)) return `'${path.replace(/'/g, `'\\''`)}'`
+  return path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path
 }
 
 /** `loginCommandFor` in backticks, with the shell named where it matters. */

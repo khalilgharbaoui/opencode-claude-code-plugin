@@ -3,6 +3,7 @@ import { join } from "node:path"
 import type { LanguageModelV3 } from "@ai-sdk/provider"
 import { findServedConversation } from "./conversation-gap.js"
 import { log } from "./logger.js"
+import { PROMPT_SNAPSHOT_FLAG } from "./cli-version.js"
 import { recheckNativeMemoryExcludes, type NativeMemoryExclude } from "./native-memory.js"
 import {
   deleteActiveProcessAndWait,
@@ -99,7 +100,11 @@ export function compactionForkArgs(
   for (let i = 0; i < conversationArgs.length; i++) {
     const arg = conversationArgs[i]
     const arity = DROPPED_FLAGS[arg]
-    if (arity === undefined) {
+    // A session bound to a terminal conversation runs under the prompt it is
+    // given rather than the recorded one (h #g356), so there the prompt file is
+    // part of what the cache is keyed on.
+    const keepsPrompt = arg === "--append-system-prompt-file" && conversationArgs.includes(PROMPT_SNAPSHOT_FLAG)
+    if (arity === undefined || keepsPrompt) {
       out.push(arg)
       continue
     }

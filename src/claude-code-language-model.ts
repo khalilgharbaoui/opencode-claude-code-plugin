@@ -7,6 +7,7 @@ import type {
   LanguageModelV3Usage,
   SharedV3Warning,
 } from "@ai-sdk/provider"
+import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { generateId } from "./ids.js"
 import type {
@@ -16,12 +17,26 @@ import type {
 } from "./types.js"
 import { translateStreamForHost } from "./host-tools.js"
 import {
+  boundTerminalConversation,
   filterSideQuestionHistory,
   getClaudeUserMessage,
   getTrailingUserMessages,
+  hasEarlierConversation,
   lastReplyText,
   pendingPromptSummary,
 } from "./message-builder.js"
+import {
+  TERMINAL_COMMAND,
+  answerTerminalCommand,
+  formatTerminalLost,
+  hasTerminalBinding,
+  noteTerminalBinding,
+  noteTerminalFork,
+  parseTerminalCommand,
+  recordedCostUsd,
+  type HandoffLookup,
+  type TerminalAccount,
+} from "./terminal-sessions.js"
 import { userEnvelope } from "./user-envelope.js"
 import {
   classifyConversationChange,
@@ -160,6 +175,8 @@ import {
   getClaudeSessionId,
   claudeSessionIsWriting,
   listClaudeSessionKeys,
+  listClaudeSessions,
+  stopIdleProcessesForSession,
   deleteClaudeSessionId,
   deleteActiveProcess,
   deleteActiveProcessAndWait,
@@ -221,6 +238,7 @@ import {
   sessionParentKnown,
   sessionSpend,
   type TurnBudget,
+  seedSessionTotal,
 } from "./budget-ledger.js"
 import {
   cliSupportsClaudeMdExcludes,
@@ -228,6 +246,7 @@ import {
   cliSupportsInteractiveBypass,
   cliSupportsLiveModelSwitch,
   cliSupportsRestricted,
+  PROMPT_SNAPSHOT_FLAG,
   detectCliSupportsFlag,
   detectCliVersion,
   reportUnmeasuredInteractiveCli,
@@ -240,6 +259,7 @@ import {
   findForkResumePoint,
   findResumePoint,
   findSiblingResumePoint,
+  listResumeRecords,
   recordResumePoint,
   reloadResumeStore,
 } from "./session-resume-store.js"
@@ -634,6 +654,81 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
    */
   private stripContextRemindersEnabled(): boolean {
     return stripContextRemindersEnabled(this.config)
+  }
+
+  /** One message the plugin writes itself: no CLI, no model, no usage. */
+  private pluginAnswerStream(
+    warnings: SharedV3Warning[],
+    path: string,
+    build: () => Promise<string>,
+  ): ReadableStream<LanguageModelV3StreamPart> {
+    const finishReason = this.toFinishReason("stop")
+    const usage = this.toUsage({ input_tokens: 0, output_tokens: 0 })
+    return new ReadableStream<LanguageModelV3StreamPart>({
+      async start(controller) {
+        controller.enqueue({ type: "stream-start", warnings })
+        try {
+          const text = await build()
+          const id = generateId()
+          controller.enqueue({ type: "text-start", id })
+          controller.enqueue({ type: "text-delta", id, delta: text })
+          controller.enqueue({ type: "text-end", id })
+          controller.enqueue({
+            type: "finish",
+            finishReason,
+            usage,
+            providerMetadata: {
+              "claude-code": { path, synthetic: true, usageUnavailable: true },
+            },
+          })
+        } catch (error) {
+          controller.enqueue({ type: "error", error })
+        } finally {
+          controller.close()
+        }
+      },
+    })
+  }
+
+  /**
+   * The Claude session `/claude-code-terminal handoff` names (h #g356): the one
+   * that answered this opencode session last, whichever agent or model that
+   * was. Its idle child is stopped, so the next turn here `--resume`s the
+   * transcript with whatever the terminal added to it.
+   */
+  private async terminalHandoff(
+    affinity: string,
+    cliPath: string,
+    ownConfigDir: string,
+  ): Promise<HandoffLookup> {
+    if (affinity === "default") return { kind: "none" }
+    const belongs = (key: string) => {
+      const parts = describeSessionKey(key)
+      return parts.session === affinity && !parts.compaction
+    }
+    const live = new Map(listClaudeSessions().filter(([key]) => belongs(key)))
+    const record =
+      this.config.resumeAfterRestart === false
+        ? undefined
+        : listResumeRecords().find(({ sessionKey }) => belongs(sessionKey))
+    const key = record?.sessionKey ?? [...live.keys()].at(-1)
+    const claudeSessionId = (key && live.get(key)) ?? record?.claudeSessionId
+    if (!key || !claudeSessionId) return { kind: "none" }
+    const configDir = record?.configDir ?? ownConfigDir
+    const { cwd } = describeSessionKey(key)
+    if (!existsSync(join(configDir, "projects", encodeCwd(cwd), `${claudeSessionId}.jsonl`))) {
+      return { kind: "none" }
+    }
+    if (!(await stopIdleProcessesForSession(affinity))) return { kind: "busy" }
+    return {
+      kind: "ready",
+      handoff: {
+        claudeSessionId,
+        cwd,
+        configDir,
+        promptSnapshotFlag: await detectCliSupportsFlag(cliPath, PROMPT_SNAPSHOT_FLAG),
+      },
+    }
   }
 
   /**
@@ -1672,9 +1767,11 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
     const transport = requestedTransport(this.config)
     const doctor =
       !compactionMode && scope !== "no-tools" ? parseDoctorCommand(options.prompt) : null
+    const terminalCommand =
+      !compactionMode && scope !== "no-tools" ? parseTerminalCommand(options.prompt) : null
     // Legacy interactive keeps its historical non-Bun fallback. Explicit
     // transport selection fails clearly instead of silently changing modes.
-    const selectedTransport = doctor
+    const selectedTransport = doctor || terminalCommand
       ? transport === "interactive" ? "interactive" : "headless"
       : this.config.transport === undefined && !hasInteractiveTransport()
       ? "headless"
@@ -1795,31 +1892,51 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
         maxBackgroundSubagents: this.config.maxBackgroundSubagents,
         cacheKeepalive: this.config.cacheKeepalive ?? 0,
       }
-      const stream = new ReadableStream<LanguageModelV3StreamPart>({
-        async start(controller) {
-          controller.enqueue({ type: "stream-start", warnings })
-          try {
-            const text = await buildDoctorReport(doctorOptions)
-            const id = generateId()
-            controller.enqueue({ type: "text-start", id })
-            controller.enqueue({ type: "text-delta", id, delta: text })
-            controller.enqueue({ type: "text-end", id })
-            controller.enqueue({
-              type: "finish",
-              finishReason: toFinishReason("stop"),
-              usage: toUsage({ input_tokens: 0, output_tokens: 0 }),
-              providerMetadata: {
-                "claude-code": { path: "doctor", synthetic: true, usageUnavailable: true },
-              },
-            })
-          } catch (error) {
-            controller.enqueue({ type: "error", error })
-          } finally {
-            controller.close()
-          }
-        },
-      })
-      return { stream, request: { body: { text: `/${DOCTOR_COMMAND}` } } }
+      return {
+        stream: this.pluginAnswerStream(warnings, "doctor", () => buildDoctorReport(doctorOptions)),
+        request: { body: { text: `/${DOCTOR_COMMAND}` } },
+      }
+    }
+
+    // The accounts whose terminal conversations this one may read (h #g356):
+    // its own, then every other in its group, by the carry's rule (h #g226).
+    const terminalAccounts = (): TerminalAccount[] => {
+      const own = failover.target ?? sourceAccount
+      const ownDir = resolveConfigDir(this.skillBridgeSpawn(failover).configDir)
+      const others =
+        this.config.crossAccountResume === false
+          ? []
+          : accountsInGroupOf(own, this.config.failoverAccounts, groups)
+              .filter((account) => account !== own)
+              .map((account) => ({ account, configDir: configDirForAccount(account) }))
+              .filter(({ configDir }) => configDir !== ownDir)
+      return [{ account: own, configDir: ownDir }, ...others]
+    }
+
+    // `/claude-code-terminal` is answered here as the doctor is: no CLI
+    // process, no model call, and the exchange never reaches Claude.
+    if (terminalCommand) {
+      turnAbort.dispose()
+      const answer = async () => {
+        const { text, bound } = await answerTerminalCommand({
+          argument: terminalCommand.argument,
+          cwd,
+          accounts: terminalAccounts(),
+          known: new Set([
+            ...listClaudeSessions().map(([, claudeSessionId]) => claudeSessionId),
+            ...listResumeRecords().map((record) => record.claudeSessionId),
+          ]),
+          hasSession: affinity !== "default",
+          hasConversation: hasEarlierConversation(options.prompt),
+          handoff: () => this.terminalHandoff(affinity, cliPath, resolveConfigDir(this.skillBridgeSpawn(failover).configDir)),
+        })
+        if (bound) log.notice("this opencode session continues a terminal claude conversation", { sessionKey: sk })
+        return text
+      }
+      return {
+        stream: this.pluginAnswerStream(warnings, "terminal", answer),
+        request: { body: { text: `/${TERMINAL_COMMAND}` } },
+      }
     }
 
     const aside = !compactionMode && scope !== "no-tools" ? parseSideQuestion(options.prompt) : null
@@ -3208,6 +3325,49 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
       }
     }
 
+    // This opencode session continues a terminal conversation (h #g356), and
+    // this turn has no Claude session of its own to go on with: its first
+    // message, another agent's first one, or a session that could not be
+    // resumed. So it starts from a copy of that conversation, and whatever
+    // was said in opencode since is replayed on top of it. Asked again below,
+    // because a rewound thread turns the replay back on there. The group rule
+    // needs no lookup of its own: only accounts of this one's group are read.
+    const boundTerminal =
+      affinity === "default" ? null : boundTerminalConversation(options.prompt)
+    if (boundTerminal) noteTerminalBinding(affinity)
+    let terminalNote: string | null = null
+    const continueTerminalConversation = async (): Promise<void> => {
+      if (!boundTerminal || compactionMode || !includeHistoryContext || forkFromClaudeSessionId) return
+      const [own, ...others] = terminalAccounts()
+      const carry = await carryTranscriptToAccount({
+        sessionId: boundTerminal.claudeSessionId,
+        cwd,
+        targetConfigDir: own.configDir,
+        accountConfigDirs: others.map(({ configDir }) => configDir),
+      })
+      if (carry.kind === "refused") {
+        replayReason = `terminal-${carry.reason}`
+        if (mode !== "generate") terminalNote = formatTerminalLost(boundTerminal.claudeSessionId)
+        log.notice("the terminal claude conversation this session continues could not be read", {
+          sessionKey: sk,
+          reason: replayReason,
+        })
+        return
+      }
+      forkFromClaudeSessionId = carry.sessionId
+      includeHistoryContext = boundTerminal.hasConversation
+      noteTerminalFork(carry.sessionId)
+      const spent = await recordedCostUsd(
+        join(own.configDir, "projects", encodeCwd(cwd), `${carry.sessionId}.jsonl`),
+      )
+      if (spent !== undefined) seedSessionTotal(carry.sessionId, spent)
+      log.notice("starting from a copy of the terminal claude conversation this session continues", {
+        sessionKey: sk,
+        carried: carry.kind === "carried",
+        replaying: includeHistoryContext,
+      })
+    }
+    await continueTerminalConversation()
     // A turn that is about to resend the whole thread as text. It is lossy
     // (per-message text and tool results are clipped, images and reasoning are
     // dropped) and it is the expensive path, so it says so once, at NOTICE,
@@ -3368,6 +3528,20 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
       }
     }
 
+    if (conversationChange?.kind === "rewound") await continueTerminalConversation()
+    if (turnAbort.aborted) return abortedBeforeWork("reading the terminal conversation")
+    // A resumed conversation answers under the system prompt recorded on its
+    // first request, which here is the terminal's: opencode's agent and this
+    // plugin's own instructions would never apply. The flag has to be on every
+    // spawn that resumes it, not only the first (measured, h #g356).
+    const promptSnapshotOff = async (): Promise<boolean> =>
+      !compactionMode &&
+      hasTerminalBinding(affinity) &&
+      plannedResume(sk, forkFromClaudeSessionId) !== null &&
+      (await Promise.race([
+        detectCliSupportsFlag(cliPath, PROMPT_SNAPSHOT_FLAG),
+        turnAbort.whenAborted.then(() => false),
+      ]))
     // What this key is being asked to continue, so a later fork of it can be
     // recognised. Only written when the feature is on, so a default install
     // does no hashing at all.
@@ -3408,7 +3582,9 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
         encodeCwd(cwd),
       )
       const plan = await planCompactionFork({
-        enabled: this.config.forkCompaction === true,
+        // opencode holds none of what was said in the terminal, so a summary
+        // of its own messages would lose that part (h #g356).
+        enabled: this.config.forkCompaction === true || boundTerminal !== null,
         interactive: useInteractive,
         cwd,
         affinity,
@@ -4539,6 +4715,8 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
               // the TUI cannot hold can never spawn one.
               if (!posture) throw new Error("the interactive transport cannot hold this permission posture")
               warnCliCapsOnInteractive(agentCliCaps)
+              const ownPrompt = await promptSnapshotOff()
+              if (stoppedBeforeWork()) return
               const ap = spawnInteractiveProcess({
                 cwd,
                 cliPath,
@@ -4564,6 +4742,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
                 ...(forkFromClaudeSessionId && !resumeSessionId
                   ? { forkOf: forkFromClaudeSessionId }
                   : {}),
+                promptSnapshotOff: ownPrompt,
                 // The headless spawn's env, so hygiene, effort and the
                 // agent's prompt cache TTL reach both transports alike, plus
                 // what keeps a proxied call in the foreground (h #g210).
@@ -4677,6 +4856,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
                   },
                 )
             const systemPromptFile = writeAppendedSystemPrompt(systemPromptText)
+            const ownPrompt = !state.activeProcess && (await promptSnapshotOff())
             // Claude Code's own copy of an instruction file this prompt
             // already holds: an `AGENTS.md` it reads itself since 2.1.277, or
             // a `CLAUDE.md` copying one (h #g303). On a resume the model
@@ -4686,7 +4866,8 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
             if (!state.activeProcess && cliSupportsClaudeMdExcludes(cliVersion)) {
               const memoryConfigDir = resolveConfigDir(self.skillBridgeSpawn(failover).configDir)
               const resume = plannedResume(sk, forkFromClaudeSessionId)
-              const visible = resume
+              // Without the recorded prompt, what counts is this spawn's own.
+              const visible = resume && !ownPrompt
                 ? (readPromptSnapshots(
                     join(memoryConfigDir, "projects", encodeCwd(cwd), `${resume.claudeSessionId}.jsonl`),
                   ) ?? [])
@@ -4746,6 +4927,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
               forkFromClaudeSessionId,
               forkAtMessageUuid,
               allowAccountSwitch,
+              promptSnapshotOff: ownPrompt,
               model: spawnModelId,
               // `--effort` rather than CLAUDE_CODE_EFFORT_LEVEL where a later
               // effort change may be applied live: the variable beats
@@ -4879,6 +5061,16 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
             state.endTextBlock()
           }
 
+          // This session continues a terminal conversation that is gone
+          // (h #g356), so the reply below was written without it.
+          if (terminalNote) {
+            controller.enqueue({
+              type: "text-delta",
+              id: state.startTextBlock(),
+              delta: terminalNote,
+            })
+            state.endTextBlock()
+          }
           // Its own text part, led by FAILOVER_MARKER, so a later transcript
           // rebuild strips it exactly: it was never Claude's output.
           if (failoverNote) {

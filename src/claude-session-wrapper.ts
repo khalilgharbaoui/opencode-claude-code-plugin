@@ -16,6 +16,7 @@ import type { ReasoningEffort } from "./types.js"
 import { log } from "./logger.js"
 import { REJECTED_EXIT_PLAN_MODE_PREFIX } from "./plan-mode-question.js"
 import { pluginTmpDir } from "./tmp.js"
+import { PROMPT_SNAPSHOT_FLAG } from "./cli-version.js"
 
 export interface InteractiveSpawnOptions {
   cwd: string
@@ -57,6 +58,8 @@ export interface InteractiveSpawnOptions {
   /** Temp file for --append-system-prompt-file (parity with the headless
    *  spawn; unlinked when the session is killed). */
   systemPromptFile?: string
+  /** `--system-prompt-snapshot off`, as the headless spawn passes it (h #g356). */
+  promptSnapshotOff?: boolean
   /** "" = skip CLAUDE.md + ambient settings (fast e2e); null/undefined =
    *  normal settings (default — parity with the headless transport). */
   settingSources?: string | null
@@ -319,6 +322,7 @@ export function interactiveExtraArgs(opts: InteractiveSpawnOptions): string[] {
   if (opts.systemPromptFile) {
     extraArgs.push("--append-system-prompt-file", opts.systemPromptFile)
   }
+  if (opts.promptSnapshotOff) extraArgs.push(PROMPT_SNAPSHOT_FLAG, "off")
   return extraArgs
 }
 
