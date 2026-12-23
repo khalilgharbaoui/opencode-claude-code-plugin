@@ -1169,7 +1169,7 @@ Names below become `mcp__opencode_proxy__<name>`; input config is case-insensiti
 | `task` | `"Task"`, default; disables CLI Agent and dispatches opencode subagents under its permissions. No proxy deadline by default; a positive `proxyToolTimeoutMs` entry adds one. Takes `background: true` only on a host that runs background subagents and lets the model choose (1.x with the flag, opencode 2.0 to 2.2; on 2.3.0+ every dispatch is a background one and the field is gone, see below), and `model` only on opencode 2 (recipe "One subagent on a model the user names"). |
 | `task_batch` | Included with Task; one MCP call fans out two or more independent task inputs concurrently. Separate task calls were measured serial (2026-09-06, two 8-second calls: the second MCP request left the CLI 7 ms after the first resolved). The input must be a `tasks` array of at least two items, each with `description`, `prompt` and `subagent_type`; anything else is refused before the calls are queued. |
 | `task_status` | Included with Task, and only on a host that runs background subagents. Reads a background subagent's state by `task_id` and collects its result. A recovery path for a completion notification that never arrived, not a progress poll; a result is handed over once. Answered in-process (opencode has no such tool) and refuses any session that is not this conversation's subagent. Not nameable in `proxyTools`. |
-| `task_cancel` | Included with Task, same host gate as `task_status`. Aborts a background subagent's child session; a cancelled subagent sends no completion notification. |
+| `task_cancel` | Included with Task, same host gate as `task_status`. Aborts a background subagent's child session; a cancelled subagent sends no completion notification. To redirect one instead, the model sends `task` with its `task_id` (there is no `task_send`; see "Steering a running background subagent"). |
 | `question` | `"Question"`, opt-in; replaces AskUserQuestion only if the live opencode registry has question. Round-trip verified on plugin 0.18.0 / CLI 2.1.258 / opencode 1.18.29, headless and as a real TUI form, with no `permission` block; grant `permission.question` only if a subagent's form is refused. Opt-in because it disables Claude's own AskUserQuestion. |
 | `compress` | `"Compress"`, opt-in; in-process summary/reset interceptor, no opencode permission prompt and no built-in replacement. Discards prior CLI detail on a later eligible turn, retaining the summary, not the full transcript. Keep off unless explicitly requested. Reset round-trip verified live on CLI 2.1.263 / opencode 1.18.31. Not the same tool as a forwarded opencode `compress` (see `proxyOpencodeTools`): this one resets the Claude session, that one compresses opencode's transcript. Enabling both leaves this one holding the name. |
 
@@ -1282,6 +1282,21 @@ same dispatch prose (now ending `You will receive a <background-result kind="sub
 message`). On 2.4.0+ the hint and the `task` / `task_batch` notes name that tag; the log
 line carries `"reports":"background-result"` (`"subagent"` before). Nothing else about
 the tools changes.
+
+**Steering a running background subagent** needs no tool of its own (h #g355): `task`
+with the child's `task_id` (and the same `subagent_type`) sends it a follow-up while it
+runs, on every host. opencode 1.x queues it (answering `Additional context sent to the
+running background task.`): the child finishes its current work first, and the one
+completion message carries only its reply to the follow-up. opencode 2.0 to 2.2 and 2.3+
+deliver it at the child's next step without stopping it; on 2.0 to 2.2 only with
+`background: true`, or the call blocks until the child finishes. The `task` notes and the
+system hint say this per host, and `task_cancel`'s description points at it. opencode 2
+refuses a `task_id` whose parent is another conversation; opencode 1.x does not, so on a
+1.x host that runs background subagents the plugin refuses it before queueing
+(`not a subagent of this conversation, so nothing was sent`; a batch starts none of its
+tasks; no opencode session id fails closed). `maxBackgroundSubagents` does not count a
+follow-up to a still-running child as another subagent. Measured live on 2.5.1 and
+1.19.4 with Haiku 5.5.
 
 Troubleshooting: `background` missing from the tool schema, or a refusal naming the env
 var, means the flag is not set on the opencode process (setting it in a shell after

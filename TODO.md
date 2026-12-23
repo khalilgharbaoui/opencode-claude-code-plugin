@@ -99,6 +99,14 @@
 
 ## Backlog
 
+- 2026-12-23, from h #g355: on a default opencode 1.x install (no `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS`) a
+  `task` with a `task_id` still reaches opencode unchecked, and opencode 1.x resumes any session it is named (or
+  starts a fresh child for an id it cannot find). The parent check `refuseForeignFollowUp` is registered only where
+  background subagents run; extending it to every 1.x `task` changes a default install, so it is a maintainer call.
+- 2026-12-23, from h #g355: measure whether the `task` description (agent-list overlay plus `TASK_PROXY_NOTE` plus
+  the background note, about 1,650 characters before the overlay) is cut by Claude Code's MCP description limit with a
+  real agent list, and if so whether the background note at the end reaches the model. The system hint carries the
+  same rules and is never cut.
 - 2026-12-23: the maintainer's own Claude Code is 2.1.346, so Opus 5.6 and Sonnet 5.6 need an update to 2.1.354+
   before they run here; read 2.1.347 to 2.1.354 for plugin impact first (In progress above). Read through 2.1.356
   in h #g351: safe to update once that branch is merged (it links `~/.claude/rules` into every account's config dir,

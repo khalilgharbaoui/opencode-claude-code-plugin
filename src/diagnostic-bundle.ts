@@ -169,6 +169,9 @@ export const BUNDLE_DATA_ALLOWLIST: Readonly<Record<string, BundleValueKind>> = 
   // How many streamed messages a refusal fallback withdrew (h #g300).
   retracted: "count",
   requested: "count",
+  // How many follow-up task_ids a call named that were not this
+  // conversation's subagents (h #g355).
+  refused: "count",
   // What kind of value an unusable `cacheKeepalive` was (`typeof`), never the
   // value itself (h #g330).
   valueType: "enum",

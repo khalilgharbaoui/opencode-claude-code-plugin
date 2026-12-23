@@ -23,6 +23,14 @@
  *    stops a background child, so a runaway subagent could only be stopped by
  *    the operator, in another pane.
  *
+ * Steering a running child is NOT a third tool, because opencode already has
+ * it (h #g355): a `task` naming the child's id reaches it on every host,
+ * measured on 1.19.4 (queued after its current run) and 2.5.1 (joins the run
+ * at its next step), and read out of 2.2.7. What the plugin adds is what the
+ * model is told, a parent check on opencode 1.x (`refuseForeignFollowUp`),
+ * whose `task` tool has none, and a cap count that does not count a follow-up
+ * as a new subagent.
+ *
  * Both are answered here against the child's own opencode session, whose id
  * IS the `task_id` opencode hands back, using the captured SDK client. They
  * are interceptors (`ProxyToolInterceptor`), never broker-backed calls: they
@@ -465,7 +473,12 @@ export async function admitBackgroundDispatch(
 ): Promise<ProxyToolResult | null> {
   const requested = requestedBackgroundChildren(toolName, input, everyDispatch)
   if (requested === 0) return null
-  const running = await countOtherRunningWithin(new Set(), budgetMs)
+  // A follow-up to a child this process started is not counted twice: left
+  // out of the others, it is counted once among the requested, which is right
+  // whether it is still running (no new subagent) or finished (it runs again).
+  // Counted as running too, a follow-up to the only child under a cap of one
+  // was refused although it starts nothing new (h #g355).
+  const running = await countOtherRunningWithin(new Set(followUpTaskIds(toolName, input)), budgetMs)
   if (running !== undefined && running + requested <= cap) return null
   log.notice("background dispatch refused by maxBackgroundSubagents", {
     toolName,
@@ -593,6 +606,74 @@ function readTaskId(input: Record<string, unknown>): string | null {
   if (typeof raw !== "string") return null
   const id = raw.trim()
   return id.length > 0 ? id : null
+}
+
+/**
+ * The subagent sessions a `task` or `task_batch` input sends a follow-up to:
+ * every `task_id` it names, in order, without repeats. On opencode 2 the
+ * plugin's `task_id` becomes `sessionID` only on the way out
+ * (`src/host-tools.ts`), so the input here always has the plugin's spelling;
+ * `readTaskId` reads the other two as well.
+ */
+export function followUpTaskIds(toolName: string, input: Record<string, unknown>): string[] {
+  const items =
+    toolName === "task"
+      ? [input]
+      : toolName === "task_batch" && Array.isArray(input.tasks)
+        ? input.tasks.filter(
+            (task): task is Record<string, unknown> => !!task && typeof task === "object",
+          )
+        : []
+  const ids = new Set<string>()
+  for (const item of items) {
+    const id = readTaskId(item)
+    if (id) ids.add(id)
+  }
+  return [...ids]
+}
+
+/**
+ * The parent check a follow-up needs on opencode 1.x (h #g355), or null to
+ * let the call through. opencode 1.19.4's `task` tool looks a `task_id` up
+ * and prompts that session whatever its parent (read out of the binary: no
+ * parent check, and an id it cannot find starts a fresh child instead), so a
+ * follow-up to a running background child, which the notes now tell Claude
+ * to send, could reach another conversation's session. opencode 2 refuses
+ * that itself (`Session ... is not a child of the current session`, 2.2.7 and
+ * 2.5.1), so this is registered on opencode 1.x only, and only on a host that
+ * runs background subagents, where the collect/cancel pair already holds the
+ * same rule. Fails closed exactly like `task_status` and `task_cancel`: with
+ * no opencode session id nothing can be checked, so nothing is sent.
+ */
+export async function refuseForeignFollowUp(
+  toolName: string,
+  input: Record<string, unknown>,
+  callerSessionId: string | undefined,
+): Promise<string | null> {
+  const ids = followUpTaskIds(toolName, input)
+  if (ids.length === 0) return null
+  const batch = toolName === "task_batch"
+  const notSent = batch ? "none of this batch's tasks were started" : "nothing was sent"
+  if (!callerSessionId || callerSessionId === "default") {
+    return (
+      `Cannot check that task_id ${ids[0]} belongs to this conversation (this` +
+      ` turn has no opencode session id), so ${notSent}. Omit task_id to start` +
+      " a fresh subagent."
+    )
+  }
+  const parents = await Promise.all(ids.map((id) => fetchSessionParentId(id)))
+  const foreign = ids.filter((_, index) => parents[index] !== callerSessionId)
+  if (foreign.length === 0) return null
+  log.notice("follow-up to a session that is not this conversation's subagent refused", {
+    toolName,
+    taskId: foreign[0]!,
+    refused: foreign.length,
+  })
+  return (
+    `task_id ${foreign[0]} is not a subagent of this conversation, so ${notSent}.` +
+    " Pass the id a dispatch this conversation itself made, or omit task_id to" +
+    " start a fresh subagent."
+  )
 }
 
 const MISSING_TASK_ID =

@@ -16604,3 +16604,74 @@ however late the probe answers) and offers the older preset on undefined; an ali
 the newest unverified on undefined, as before. `cliVersionAtLeast`, used by nothing else, is gone. Two cases in
 `test/model-aliases.test.ts`: `cliRunsModel` itself, and the alias and the preset naming the same Opus and Sonnet on
 2.1.346, 2.1.353, 2.1.354 and 2.1.356.
+
+## Steering a running background subagent: no `task_send` (2026-12-23)
+
+h #g355. The Future Features item "Steer a running background subagent": "`task_send` beside `task_status` /
+`task_cancel`, parent-guarded, queued delivery into the child session. Claude can redirect a child instead of
+cancelling it." The maintainer's go: "ok do it and tend to the rest as well but please no long sleeps or waitig times
+just get it all done". Measured first whether opencode already does it, and it does, on every host.
+
+**opencode 1.19.4** (read out of `~/.opencode1/bin/opencode`, then live). The `task` tool looks a `task_id` up with
+no parent check (`r.get(task_id)`, and an id it cannot find falls back to creating a fresh child), and before starting
+a job it calls `BackgroundJob.extend({id, run})`: when a job with that id is running, the new run is chained after the
+job's tail (`Ft(previous).pipe(kt(run))`, `pending + 1`) and the call returns at once with
+`<task id="..." state="running"><summary>Background task updated</summary>` and the text `Additional context sent to
+the running background task.` That holds with or without `background` on the follow-up. Live through a private
+`opencode serve` with `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true`, the worktree build and Haiku 5.5: the parent
+dispatched a `general` child to run `sleep 25` and answer ALPHA, then sent `task` with its `task_id` and "answer BETA
+instead" (no `background`). The follow-up returned at once with that text; the child finished the sleep, answered
+ALPHA, then got the follow-up as a new user message and answered BETA; one completion message reached the parent,
+`<task id=... state="completed"><summary>Background task completed: sleeper</summary><task_result>BETA`. So on 1.x
+a follow-up is queued after the current run, not a mid-run redirect, and the first answer never reaches the parent.
+
+**opencode 2.5.1** (read out of `~/.opencode/bin/opencode`, then live). The `subagent` tool's `sessionID` is "Send a
+follow-up to an existing subagent, running or finished", its description says "A follow-up to a running child joins
+its current run", it refuses an id whose `parentID` is not the caller (`Session ... is not a child of the current
+session`), switches the child's agent when the call names a different one, and prompts the child with
+`resume: false` only when it is NOT running. Live through `oc2-serve-probe.sh`, same script: both calls returned at
+once with the usual prose (which on 2.5.1 itself ends "To send it follow-ups or change its instructions while it
+runs, ..."); the follow-up reached the child as a user message right after its `sleep 25` shell call completed, the
+child answered BETA in the same run, and one `<background-result kind="subagent" ... state="completed">BETA` reached
+the parent.
+
+**opencode 2.2.7** (read out of `@opencode/core` 2.2.7's `dist/chunks/skill-vdr792s2.js`, not run): the same parent
+check and the same prompt without `resume: false`, so a running child reads it at its next step; a follow-up without
+`background: true` then `jobs.block`s on the child, so it waits for the child to finish. Its background answer already
+says "To send it follow-ups or change its instructions while it runs, call subagent again with this sessionID."
+
+**What was built, and why not a tool.** A `task_send` interceptor that prompted the child itself would deliver the
+message, but outside opencode's job machinery: on 1.x the job's `extend` is what keeps the completion notification
+coming for the new run, and on 2.x the `subagent` tool is what starts the recovery record. Re-implementing either is
+the "a subagent opencode does not own" this module's header already refuses. And a tool would change the model's tool
+surface on every opencode 2 install, where the measurement shows the existing call already does the job. So:
+
+1. What Claude is told. The three `task` notes, the three system hints (2.4's derived form included) and
+   `task_cancel`'s description now say how to steer on the host in front of them: on 1.x the message is queued, read
+   after the current work, and the one completion message carries only the last reply (so ask the child to repeat
+   anything needed, and to stop work that has gone wrong, cancel and then send `task` with the same id, which keeps
+   its context); on 2.0 to 2.2, `background: true` with the id redirects at the next step and without it the call
+   waits; on 2.3+ a follow-up redirects at the next step. Every one says to repeat the `subagent_type`, because
+   opencode 2 switches the child's agent to whatever the follow-up names. The shared `task_id` field description was
+   left alone, so a 1.x install without background subagents sees nothing new.
+2. A parent check where opencode has none: `refuseForeignFollowUp`, through a new `taskIdGuard` option on
+   `createProxyMcpServer`, asked for `task` / `task_batch` after the model checks and before interceptors, `admit` and
+   the broker. Unlike `admit` it fails closed: a guard that throws refuses. Registered by `ensureProxyServer` only when
+   the collect/cancel pair is (the background gate) and the host is not opencode 2. It refuses a `task_id` whose parent
+   is not the calling session (an unknown id too, which 1.x would otherwise turn into a fresh child), a batch whole, and
+   any follow-up on a turn with no opencode session id, with no lookup; a `task` without `task_id` is never looked up.
+   One NOTICE per refusal (`taskId`, `refused`).
+3. `admitBackgroundDispatch` leaves the call's own `task_id`s out of the others it counts, so the follow-up is counted
+   once among the requested: right for a running child (it adds no subagent) and for a finished one (it runs again).
+   Before, a follow-up to the only running child under `maxBackgroundSubagents: 1` was refused as "would start 1 more".
+
+**Not done, and why.** A default opencode 1.x install (no background flag) still sends a `task_id` to opencode
+unchecked, which is opencode's own resume behaviour there; checking it would change a default install's `task`, so it
+is in the backlog for the maintainer to decide. The `task` description with a long agent-list overlay plus a background
+note can run past the length Claude Code keeps for an MCP tool description; the system hint carries the same rule and
+is never cut, and measuring the cut is in the backlog too.
+
+Spend: about $0.046 at list prices on the default login (opencode 2.5.1 probe about $0.021, opencode 1.19.4 about
+$0.025, Haiku 5.5 throughout, each figure the CLI's own `total_cost_usd` taken as deltas).
+
+Tests: `test/background-follow-up.test.ts` (new, portable, 13 cases).

@@ -79,7 +79,10 @@ Subagent dispatch in this environment goes through exactly two tools: \`mcp__ope
  * while insisting the operator "let it run" (the notification is automatic, so
  * ending the turn is correct and needs no ceremony), and polling the status
  * tool in a loop, which spends a Claude turn per check and learns nothing a
- * healthy task would not have delivered on its own.
+ * healthy task would not have delivered on its own. Each of the three hints
+ * also says how to steer a running subagent with `task` and its id, because
+ * a model that does not know it cancels and starts over, losing the child's
+ * context, and the three hosts deliver it differently (h #g355).
  */
 export const BACKGROUND_SUBAGENT_HINT = `## Background subagents
 
@@ -88,6 +91,7 @@ This opencode host runs background subagents, so \`mcp__opencode_proxy__task\` t
 - A background dispatch returns at once with \`<task id="ses_..." state="running">\` instead of the subagent's answer. That is success, not a truncated result.
 - After starting one, keep working on something that does not overlap it, then end your turn normally. When the subagent finishes, opencode delivers its result into this conversation as a new message on its own. Do not sleep, poll, or ask the operator to wait.
 - The \`id\` in that envelope is the task_id. \`mcp__opencode_proxy__task_status\` reads a result back if the automatic delivery did not arrive (an interrupted or errored turn); \`mcp__opencode_proxy__task_cancel\` stops a background subagent you no longer want. Neither is a progress poll.
+- To give a background subagent more instructions, call \`mcp__opencode_proxy__task\` again with its task_id, the same subagent_type and the new prompt. On this host that message is queued: the subagent reads it only after finishing its current work, and its one completion message then carries only its last reply, so ask it to repeat anything from the first task you still need. To stop work that has gone wrong, cancel it with \`mcp__opencode_proxy__task_cancel\`, then call \`mcp__opencode_proxy__task\` with the same task_id and corrected instructions, which keeps its context.
 - A background dispatch's result may end with \`Background subagents running now: N\`. That number is for information, so you can avoid starting more than the work needs; it is never a reason to poll, sleep or wait.
 - Foreground is still the default and still the right choice when you need the answer before you can continue. Use background only for work that genuinely runs alongside yours.`
 
@@ -108,6 +112,7 @@ This opencode host runs background subagents, so \`mcp__opencode_proxy__task\` t
 - A background dispatch returns at once with \`The subagent is working in the background (sessionID: ses_...)\` instead of the subagent's answer. That is success, not a truncated result.
 - After starting one, keep working on something that does not overlap it, then end your turn normally. When the subagent finishes, opencode delivers its result into this conversation on its own, as a \`<subagent sessionID="..." state="completed">\` message. Do not sleep, poll, or ask the operator to wait.
 - That \`sessionID\` is the task_id. \`mcp__opencode_proxy__task_status\` reads a result back if the automatic delivery did not arrive (an interrupted or errored turn); \`mcp__opencode_proxy__task_cancel\` stops a background subagent you no longer want. Neither is a progress poll.
+- To redirect a background subagent that is still running rather than cancel it, call \`mcp__opencode_proxy__task\` again with \`background: true\`, its sessionID as task_id, the same subagent_type and the new instructions as the prompt. It reads them at its next step without stopping, and its result arrives as usual. Without \`background: true\` that call waits for the subagent to finish.
 - A background dispatch's result may end with \`Background subagents running now: N\`. That number is for information, so you can avoid starting more than the work needs; it is never a reason to poll, sleep or wait.
 - Foreground is still the default and still the right choice when you need the answer before you can continue. Use background only for work that genuinely runs alongside yours.`
 
@@ -128,7 +133,7 @@ On this opencode host every subagent runs in the background: \`mcp__opencode_pro
 - A dispatch answers \`The subagent is working in the background (sessionID: ses_...)\`. That is success, not a truncated result.
 - After starting one, keep working on something that does not overlap it, then end your turn normally. Each time the subagent goes idle, opencode delivers a \`<subagent sessionID="..." state="...">\` message into this conversation on its own; \`state="running"\` means it stopped with background work of its own still going and will report again. Do not sleep, poll, or ask the operator to wait.
 - When you need a subagent's answer before you can continue, dispatch it, end your turn, and carry on when its \`<subagent>\` message arrives.
-- That \`sessionID\` is the task_id. Pass it as \`task_id\` to send the same subagent a follow-up; \`mcp__opencode_proxy__task_status\` reads a result back if the automatic delivery did not arrive (an interrupted or errored turn); \`mcp__opencode_proxy__task_cancel\` stops a subagent you no longer want. Neither is a progress poll.
+- That \`sessionID\` is the task_id. Pass it as \`task_id\`, with the same subagent_type, to send the same subagent a follow-up: one that is still running reads it at its next step without stopping, so redirect a subagent that way rather than cancelling it and starting over. \`mcp__opencode_proxy__task_status\` reads a result back if the automatic delivery did not arrive (an interrupted or errored turn); \`mcp__opencode_proxy__task_cancel\` stops a subagent you no longer want. Neither is a progress poll.
 - A dispatch's result may end with \`Background subagents running now: N\`. That number is for information, so you can avoid starting more than the work needs; it is never a reason to poll, sleep or wait.`
 
 /**
