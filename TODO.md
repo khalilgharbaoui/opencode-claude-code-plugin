@@ -99,6 +99,13 @@
 
 ## Backlog
 
+- 2026-12-23: the sidebar's API credit figure stands still during a long turn. It is read again only after a turn's
+  `result` (`noteApiCreditResult`), so one turn of 46 calls plus two subagents left it 9 minutes and $10 behind
+  ($1.45 left shown, $8.96 over by the transcripts). Maintainer, verbatim: "why is sidebar API not showing right
+  remaining credits?". Read it again while a turn runs too (per API call, at most every 30 s or so; the read is
+  incremental), and show when the figure is from. Also: say in the line or the docs that the grant is assumed ($100
+  off the Max 5x login) until `consoleBalanceUsd` is set.
+
 - 2026-12-23, found at the release merge, low, not measured: `claudeSettingsFiles` (h #g354) de-duplicates by path
   string only, while every account's `settings.json` is a link to `~/.claude/settings.json`
   (`SHARED_CAPABILITY_ITEMS`), so with `accounts` set one hook matcher or `sandbox.enabled` is reported once per
@@ -387,57 +394,22 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-- 2026-12-23: review of contributor PRs [#223](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/223)
-  (fixes issue [#222](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/issues/222)),
-  [#224](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/224) and
-  [#226](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/226) by @army113 (one review lane, read
-  and measure only), then [#225](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/225) by
-  @puzzlemoondev, then reading Claude Code 2.1.347 to 2.1.354 and verifying opencode 2.6.4. Maintainer, verbatim:
-  "The ones adding new models go first then we do the rest", "Review after the others (Recommended)" for #225 and
-  "After the PRs (Recommended)" for the upstream reads. Then, 2026-12-23, verbatim: "ok do it and tend to the rest
-  as well but please no long sleeps or waitig times just get it all done". Claude Code updated 2.1.346 -> 2.1.356
-  the same night. Four lanes run at once: the PR review (#223, #224, #226, worktrees `occ-pr223/224/226`, history
-  h #g347 to h #g349), #225's review (`occ-pr225`, renumbered h #g350), Claude Code 2.1.347 to 2.1.356 plus opencode
-  2.6.4 (`occ-upstream`, branch `compat/claude-code-2-1-356`, h #g351) and the small fixes (`occ-smallfix`, branch
-  `fix/december-backlog`, h #g352: 5.6 dispatch presets, retiring `claude-opus-4-5`, the huge-message compaction
-  clip, the title stub's abort watch). The PR review reported: #223, #224 and #226 merge with its review commits
-  (`occ-pr223` 9551ce1, `occ-pr224` 8799819, `occ-pr226` 3c061fa, unpushed), in the wave's one release. Started
-  in its slot: the second session copy (`occ-dupcopy`, branch `fix/one-process-per-session`, h #g353). #225's
-  default decided, verbatim: "i agree having opencode-quota is the opt-in and we integrate if its there" (stays on).
-  #225's review reported: merge with its two fixes (`occ-pr225` 661d1c6, unpushed: never overwrite another
-  publisher's `claude-code.json`, publish off the turn path). Started in its slot: model aliases, the doctor's
-  silent-breakage warnings and the two #211 quirks (`occ-ergonomics`, branch `feat/aliases-and-doctor-warnings`,
-  h #g354). The small fixes reported: PR [#228](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/228)
-  (retired Opus 4.5 runs as `claude-opus-5-5`, Anthropic's second-named replacement, because a fixed mapping cannot
-  know the installed CLI and 5.6 errors without 30-day data retention). Started in its slot: `task_send`
-  (`occ-tasksend`, branch `feat/task-send`, h #g355; measure first whether a `task` call naming a running child
-  already reaches it). Still to start when the usage window allows: continuing a terminal session, the startup
-  stall. Release plan, maintainer, verbatim "yes do it please once the dust is settled": v0.85.0 as soon as the
-  running lanes are in (one CI run), the last two items as v0.86.0. Retired Opus 4.5 runs as `claude-opus-5-6`
-  (maintainer: "if 4.5 is retired yes retire it also default is 5.6 going forward"; #228's lane is switching it,
-  done in `8df24da`, and retired Sonnet 4.5 to `claude-sonnet-5-6` on the same reading). The upstream lane
-  reported: PR [#229](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/229) (Claude Code 2.1.347+
-  skips `~/.claude/CLAUDE.md` and `~/.claude/rules` under `CLAUDE_CONFIG_DIR`, so `rules` is linked into every
-  account dir now; a damaged `.claude.json` is quoted in the failure note; opencode 2.6.6 needs nothing). Usage at
-  65% at 03:03 with four lanes left, so the last two items wait for the 06:40 reset. Also reported: PR
-  [#230](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/230) (one `claude` turn per session
-  across opencode processes) and PR [#231](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/231)
-  (aliases, doctor warnings, #211 quirks). Building the release locally: `occ-release`, branch `release/next`, all
-  eight merged in history order by a lane; `feat/task-send` joins when it reports. Effort for 5.6 decided,
-  verbatim: "i always used xhigh to start and people are free to pick what they want if antropgic default is medium
-  maybe we should go along but for me personally i like to keep it xhigh": the plugin declares no default effort. Releases now
-  get one CI run, on the tagged commit (maintainer, verbatim: "will this consume a lot of CI? keep that to a
-  minumum without loosing quality?"). Still to start once a slot frees: the second session copy after a restart, the
-  Future Features (doctor warnings, model aliases, `task_send`, continuing a terminal session), the subagent
-  startup stall in large sessions, and the two #211 quirks. Closed by the branches merged in `release/next`: the
-  second session copy (PR [#230](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/230),
-  h #g353), and the doctor warnings for hook matchers and `sandbox.enabled`, model aliases and the two #211 quirks
-  (PR [#231](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/231), h #g354). Still open from
-  that list: `task_send` (running), continuing a terminal session, the oh-my-opencode doctor warning and the
-  startup stall.
+- 2026-12-23: the last two items of the December wave, each in its own lane, for v0.86.0 (maintainer, verbatim "yes
+  do it please once the dust is settled"): continuing a terminal `claude` session in opencode (`occ-terminal`, branch
+  `feat/terminal-sessions`, h #g356) and the subagent startup stall in large sessions (`occ-stall`, branch
+  `perf/subagent-startup-stall`, h #g357). Started and
+  paused within minutes the same night, nothing written yet: they ran on the `api` login, whose monthly credit was
+  used up by our own count. Resume `ses_d5f44b2b0ffeeZKZnJ1BfdSkJL` (terminal) and `ses_d5f44b2afffeyZ53Gm7auC9jnr`
+  (stall) on the login the maintainer names. The rest of the wave shipped in v0.85.0 (see Done). Still open from it: the
+  oh-my-opencode doctor warning, and opencode v2.6.7, tagged but not read.
 
 ## Done
 
+- 2026-12-23: **done** (v0.85.0, h #g347 to h #g355): the December wave in one release (a second CI run, because the first found a Windows path bug): [#223](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/223), [#224](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/224)
+  and [#226](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/226) by @army113, [#225](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/225) by @puzzlemoondev, and [#228](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/228) to [#232](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/232). Maintainer's
+  decisions: `publishToOpencodeQuota` stays on ("i agree having opencode-quota is the opt-in and we integrate if its
+  there"); the plugin declares no default effort for 5.6; #232's follow-up guard stays off on a default opencode 1.x
+  install ("do the most recommended").
 - 2026-12-23: **done** (branch `fix/december-backlog`, h #g352): every prologue exit that answers without a turn
   stream disposes the abort watch (`watchTurnAbort`): the title stub, the doctor, `/btw`, a step with nothing new,
   both dispatch-form turns, the account-failover stop and the exhausted `"auto"` chain. The main path keeps it.
