@@ -185,6 +185,9 @@ export const BUNDLE_DATA_ALLOWLIST: Readonly<Record<string, BundleValueKind>> = 
   sse: "flag",
   strictMcpConfig: "flag",
   supported: "flag",
+  // What oh-my-opencode's `task` ignores on this install (h #g361).
+  background: "flag",
+  dispatchForm: "flag",
   // Whether a usage threshold moved new turns to another account (h #g244).
   switched: "flag",
   turnStats: "flag",

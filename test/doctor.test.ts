@@ -1280,3 +1280,12 @@ test("the API credit section shows each configured account's figure, or why its 
   const kept = entry({ calibration }, { basis: "balance", leftUsd: 90, since: calibration.at })
   assert.match(formatDoctorReport(withholdFreeText({ ...report, apiCredits: kept })), /\| api \| \$90\.00 left \| since the Console balance \|/)
 })
+
+// h #g361.
+test("oh-my-opencode's task has a section only when the last turn found it", () => {
+  const heading = "**oh-my-opencode's `task` tool**"
+  assert.ok(!formatDoctorReport(report).includes(heading))
+  const text = formatDoctorReport({ ...report, ohMyOpencode: { background: true, dispatchForm: false } })
+  assert.ok(text.includes(heading))
+  assert.match(text, /"disabled_tools": \["task"\]/)
+})
