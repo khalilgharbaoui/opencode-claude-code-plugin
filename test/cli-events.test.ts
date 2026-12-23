@@ -38,6 +38,8 @@ import {
   formatResetsAt,
   formatResetsAtLocal,
   formatResultFailureNote,
+  resultStartupDetail,
+  resultStartupReason,
   isRateLimitRejected,
   isServedOnExtraUsage,
   parseCompactBoundary,
@@ -514,6 +516,43 @@ test("a failing result subtype is named, a successful one is not", () => {
   const unknown = describeResultFailure({ type: "result", subtype: "error_from_a_future_cli" })
   assert.equal(unknown, "Claude Code ended the turn with `error_from_a_future_cli`.")
   assert.ok(formatResultFailureNote(known!).startsWith(`\n${RESULT_ERROR_MARKER} `))
+})
+
+// Claude Code 2.1.356 with a damaged `.claude.json` in its config dir, before
+// any `init` (h #g351). Verbatim but for the paths.
+const configFileInvalid = {
+  type: "result",
+  subtype: "error_during_execution",
+  is_error: true,
+  result: "",
+  startup_failure_reason: "config_file_invalid",
+  errors: [
+    "Configuration error in /home/u/.claude/.claude.json: JSON Parse error: Unterminated string\n" +
+      "A backup file exists at: /home/u/.claude/backups/.claude.json.backup.1797990771195\n" +
+      'You can manually restore it by running: cp -f "/home/u/.claude/backups/.claude.json.backup.1797990771195" "/home/u/.claude/.claude.json"',
+  ],
+} as ClaudeStreamMessage
+
+test("a turn the CLI could not start carries its own startup error (h #g351)", () => {
+  const detail = resultStartupDetail(configFileInvalid)
+  assert.match(detail!, /^Configuration error in \/home\/u\/\.claude\/\.claude\.json: JSON Parse error/)
+  assert.match(detail!, /You can manually restore it by running: cp -f/)
+  assert.equal(resultStartupReason(configFileInvalid), "config_file_invalid")
+
+  // Only a result naming a startup failure: an ordinary failed turn's
+  // `errors` stays out of the note, as it always has.
+  const ordinary = { ...configFileInvalid, startup_failure_reason: undefined } as ClaudeStreamMessage
+  assert.equal(resultStartupDetail(ordinary), null)
+  assert.equal(resultStartupReason(ordinary), undefined)
+  assert.equal(resultStartupDetail({ ...configFileInvalid, errors: [] } as ClaudeStreamMessage), null)
+  assert.equal(resultStartupDetail({ ...configFileInvalid, errors: "no" } as ClaudeStreamMessage), null)
+  assert.equal(resultStartupDetail({ type: "assistant" } as ClaudeStreamMessage), null)
+  // A reason that is not a plain token never reaches a log line.
+  assert.equal(resultStartupReason({ ...configFileInvalid, startup_failure_reason: "Bad Reason!" } as ClaudeStreamMessage), undefined)
+
+  const long = resultStartupDetail({ ...configFileInvalid, errors: ["x".repeat(5000)] } as ClaudeStreamMessage)
+  assert.equal(long!.length, 1200)
+  assert.ok(long!.endsWith("..."))
 })
 
 // Verbatim from Claude Code 2.1.280 running `claude-sonnet-5-5` in the

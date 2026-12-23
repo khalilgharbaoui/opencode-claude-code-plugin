@@ -1086,6 +1086,47 @@ export function formatResultFailureNote(message: string): string {
   return `\n${RESULT_ERROR_MARKER} ${message}\n`
 }
 
+/** The most of the CLI's own startup error a note quotes. */
+const STARTUP_DETAIL_MAX = 1200
+
+/**
+ * What Claude Code said about a turn it could not even start, or null.
+ *
+ * Measured on 2.1.356 with a damaged `.claude.json` in the config dir: before
+ * any `init` the CLI writes one `result` with subtype `error_during_execution`,
+ * an empty `result`, `startup_failure_reason: "config_file_invalid"`, and the
+ * only useful text in `errors`: which file, why, and where its backup is with
+ * the exact `cp` that restores it (or that none was found). Then it exits 1,
+ * and every later turn fails the same way until the operator acts, so the
+ * sentence belongs in the conversation, not only the subtype (h #g351).
+ *
+ * Only a result that names a `startup_failure_reason` is read: that field says
+ * the CLI never started the turn, so nothing else on screen explains it. The
+ * text is the CLI's own and is the operator's own config path; it goes into
+ * the note and never into a log line.
+ */
+export function resultStartupDetail(msg: ClaudeStreamMessage): string | null {
+  if (msg.type !== "result") return null
+  const reason = (msg as { startup_failure_reason?: unknown }).startup_failure_reason
+  if (typeof reason !== "string" || reason.length === 0) return null
+  const errors = (msg as { errors?: unknown }).errors
+  if (!Array.isArray(errors)) return null
+  const text = errors
+    .filter((entry): entry is string => typeof entry === "string")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .join("\n")
+  if (!text) return null
+  return text.length > STARTUP_DETAIL_MAX ? `${text.slice(0, STARTUP_DETAIL_MAX - 3)}...` : text
+}
+
+/** The `startup_failure_reason` token, for the WARN's data, or undefined. */
+export function resultStartupReason(msg: ClaudeStreamMessage): string | undefined {
+  if (msg.type !== "result") return undefined
+  const reason = (msg as { startup_failure_reason?: unknown }).startup_failure_reason
+  return typeof reason === "string" && /^[a-z0-9_-]{1,64}$/.test(reason) ? reason : undefined
+}
+
 /**
  * What a failed compaction turn says, as the message of the `error` stream
  * part that ends it. Never written into the conversation: a compaction turn's
