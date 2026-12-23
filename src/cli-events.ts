@@ -1435,6 +1435,10 @@ const MODEL_CLI_FLOORS: Record<string, string> = {
   // 2.1.322's catalog too, but the CHANGELOG does not name it, so it has no
   // floor here.
   "claude-fable-5-2": "2.1.321",
+  // "Added Claude Opus 5.6 (`claude-opus-5-6`)" and "Added Claude Sonnet 5.6
+  // (`claude-sonnet-5-6`)" (CHANGELOG, 2.1.354).
+  "claude-opus-5-6": "2.1.354",
+  "claude-sonnet-5-6": "2.1.354",
 }
 
 /**
