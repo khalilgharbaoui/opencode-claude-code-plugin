@@ -16026,3 +16026,57 @@ headless on opencode 2: `opencode run "/quota"` sends the text to the model; a c
 POST /api/session/{id}/command?location[directory]=<dir>` (without the location the command list is empty), and its
 report waits in `GET /api/session/{id}/inbox`, not in the messages. A scratch background service needs its own port
 (`opencode service set port`), because the managed port belongs to the desktop app's service.
+
+**Review (2026-12-23), and the default.** Reviewed by a lane on the maintainer's instruction "Review after the others
+(Recommended)", which also asked whether the option should be off by default like `showExtraUsage` and `apiCredits`.
+The maintainer decided, verbatim: "i agree having opencode-quota is the opt-in and we integrate if its there". So
+`publishToOpencodeQuota` stays on by default, and the reason is the opt-in itself: installing opencode-quota 6.5 or
+later creates the sources folder, and without that folder nothing is written. The contributor's case above (on when
+Quota's folder exists, with a switch at the source) is the one taken; no second opt-in on the plugin side.
+
+Read against opencode-quota 6.5.0 as published (the npm tarball of `@slkiser/opencode-quota`, `dist/lib/
+external-sources.js`, `core/validate.js`, `core/persist.js`, `lib/opencode-runtime-paths.js`, and the format page
+`docs/readme/external-integration.md` at `v6.5.0`): the folder is `join(dirname(snapshotFilePath()), "sources")`
+with the state root `XDG_STATE_HOME?.trim() || ~/.local/state`, as here; Quota itself `mkdir`s it (`0700`) when its
+watcher starts unless `providers.off` holds `"external"`; `parseFile` takes exactly what `buildQuotaSource` writes
+(version 1, at most 32 accounts and 256 rows in total, account ids `EXTERNAL_SLUG`, row ids `^[a-z0-9_]{1,48}$`,
+labels up to 80 code points, `percentRemaining` up to 100, `five_hour` and `week` among its window kinds, ISO times
+checked to the day); and `externalPrefixes` marks the current model's rows by `row.opencodeProviderId ===
+model.providerID`, which `claude-code-<name>` and, on a single-account install, `claude-code` satisfy. The store's caps
+(32 accounts, 8 windows) land exactly on Quota's 32 and 256. Quota skips names not ending in `.json`, so the temp
+file is invisible to it. The retry risk above does not reach a usage limit: `resolveQuotaResetRetryDelayMs` acts only
+when opencode types the error `provider.rate-limit` or `provider.quota` or gives status 429, and a usage limit here
+ends on a finish, never an error part, so it never reaches a retry hook (h #g277). An error part opencode would class
+that way was not seen, and the order of this plugin's `{retry: false}` and Quota's `{retry: true}` on one event was
+not measured.
+
+Two changes the review made before merge, both reversing a line above:
+
+- **Never write over a `claude-code.json` the plugin did not write** (`mayReplace`). Quota's own format page shows,
+  as its first example, a hand-written `claude-code.json` whose accounts name `claude-work` and `claude-home`. The PR
+  kept such a file when the option turned off, but every publish renamed over it, and with the option on by default
+  that is every start: a user who followed Quota's docs would lose their file to an upgrade. A publish now replaces
+  only a missing file or a regular file of at most 128 KiB whose accounts all name `claude-code` or `claude-code-*`
+  (`isOwnSource`, now also refusing a document that is not an object); anything else stays (another provider's
+  account, an account with no provider, a file that does not parse, a symlink, a directory) and the publish returns
+  false until it is gone. This plugin's writes are atomic, so a broken file is never its own. The off switch's removal
+  uses the same test, so it no longer follows a symlink either. This replaces "another publisher picking the same id
+  would replace this file on each of its writes": the plugin now yields.
+- **A store write's publish leaves the turn path.** The store writes from the stream parser (`rate_limit_event`, a
+  limit reply, a login date at the `result`) and from `completeResult` (a noted mark), and the listener ran the
+  publish inside that write. Measured on this Mac (APFS, load about 8, 2,000 writes of a two-account, three-window
+  record): 0.30 ms per store write with publishing off, 0.57 ms with it on, 0.25 ms with Quota's folder absent (one
+  `lstat`). Cheap, but every other side feature here keeps its work off the turn (`apiCredits` reads `RESULT_SETTLE_MS`
+  after a result, the model probe never runs on one). The listener now keeps the newest record and arms one `unref`'d
+  timer, `QUOTA_PUBLISH_DELAY_MS` (250 ms), which publishes every write of that stretch in one file write; startup
+  still publishes at once, and turning the option off drops a waiting publish. A process that exits inside the
+  250 ms loses nothing: the next start publishes from the store. This replaces "Moving the write off the turn path:
+  it costs about what the store write before it costs" under Not built.
+
+Tests after the review: `test/quota-source.test.ts` 40 (was 32): a directory at the file's path and a read-only folder
+(POSIX) returning false with no temp file; another publisher's file, Quota's docs example, an account with no
+provider, `not json`, `null` and an empty file never written over; a symlink neither written over nor through nor
+removed; its own earlier file, an empty one included, replaced; a store write leaving the file untouched until the
+waiting publish runs, by itself after the delay or flushed; three writes landing in one publish with the newest
+readings; the off switch dropping a waiting publish; another publisher's file kept on and off. The live checks above
+were not repeated.

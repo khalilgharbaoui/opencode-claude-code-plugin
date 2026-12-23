@@ -85,7 +85,7 @@ which resets at 2026-10-17 18:00.
 
 **Where you see it.** The [sidebar](../guides/subagents-sidebar.md) shows one line per configured account from its first draw: what is left of the 5-hour window (`work · 5h 24% left · resets 18:00`, the reset time in its own colour), with the 7-day window under it whenever it has a current reading, the weekly window of the model the viewed session last ran when Claude Code reports one (`7d opus`, `7d sonnet`), and any other window that is refused or nearly spent; or the account's plan tier and `no reading yet` until its first turn reports (`home · Max 20x · no reading yet`). [`/claude-code-doctor`](../guides/doctor.md) lists every reading with the thresholds already announced. With [opencode-quota](https://github.com/slkiser/opencode-quota) installed, every account's windows also show up there, beside your other providers.
 
-**In opencode-quota.** opencode-quota shows a **Claude Code** group in its sidebar, status line, `/quota`, Desktop, CLI and export, with nothing to configure on either side. It needs opencode-quota 6.5.0 or later, the first version that reads external sources.
+**In opencode-quota.** opencode-quota shows a **Claude Code** group in its sidebar, status line, `/quota`, Desktop, CLI and export, with nothing to configure on either side. It needs opencode-quota 6.5.0 or later, the first version that reads external sources. Installing it is the opt-in: the plugin publishes only into the folder opencode-quota creates, so without opencode-quota nothing is written, which is why `publishToOpencodeQuota` is on by default.
 
 - Accounts are listed by name, `default` included: `Claude Code (Eng)`, without the plan tier.
 - Every window gets its own row of what is left: `5h`, `Weekly`, `Opus weekly`, `Sonnet weekly`, `Extra weekly`, `Extra`, and `Usage limit` for a limit reply from the interactive transport.
@@ -95,7 +95,9 @@ which resets at 2026-10-17 18:00.
 - Quota marks the account behind the session's model: Eng's rows while a `claude-code-eng` model runs, or Default's rows for any `claude-code` model when no `accounts` are configured.
 - The `default` account can show twice: here, and in Quota's own Anthropic group, which can read the same Claude Code login. That group is Quota's, and the plugin leaves it alone.
 
-The plugin writes the readings as `claude-code.json` into opencode-quota's sources folder, `opencode/opencode-quota/sources` under `$XDG_STATE_HOME` (or `~/.local/state`), at every opencode start and after every new reading. opencode-quota creates that folder when it runs. While the folder does not exist the plugin writes nothing, and it never creates the folder itself. The file holds account names, window labels, percentages and times, and nothing else.
+The plugin writes the readings as `claude-code.json` into opencode-quota's sources folder, `opencode/opencode-quota/sources` under `$XDG_STATE_HOME` (or `~/.local/state`), at every opencode start and a quarter of a second after every new reading. opencode-quota creates that folder when it runs. While the folder does not exist the plugin writes nothing, and it never creates the folder itself. The file holds account names, window labels, percentages and times, and nothing else.
+
+The plugin never writes over a `claude-code.json` it did not write. If you, a script or another plugin already publish one (opencode-quota's own docs use that name in their example), that file stays as it is and the plugin's group does not appear until you remove it.
 
 To stop the writes, set `publishToOpencodeQuota` to `false`. The file is removed at the next opencode start, and the group goes with it:
 
