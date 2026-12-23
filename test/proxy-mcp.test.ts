@@ -12,6 +12,7 @@ import "./isolate.js"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import * as http from "node:http"
+import type * as net from "node:net"
 import * as fs from "node:fs"
 import {
   createProxyMcpServer,
@@ -878,6 +879,67 @@ test("every reply closes its connection, so the client never reuses a socket", a
     assert.equal(res.headers["connection"], "close")
     await readAll(res)
   })
+})
+
+test("a held call keeps its keepalive and its socket until the result, then a pooling client gets a new socket", async () => {
+  // `Connection: close` must end the socket after the reply, never during it:
+  // a call held past Node's keep-alive timeout still streams its keepalive
+  // comments, and the envelope still arrives. A keep-alive client agent (what
+  // pools sockets, as Bun's fetch in the Claude CLI does) then opens a fresh
+  // socket for the next call instead of reusing the closed one.
+  const srv = await createProxyMcpServer(DEFAULT_PROXY_TOOLS, undefined, undefined, { keepaliveMs: 20 })
+  const agent = new http.Agent({ keepAlive: true, maxSockets: 1 })
+  const sockets: net.Socket[] = []
+  const call = (id: number, accept: string) =>
+    new Promise<{ headers: http.IncomingHttpHeaders; body: string; socket: net.Socket; closedBeforeEnd: boolean }>(
+      (resolve, reject) => {
+        const payload = JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "bash", arguments: {} } })
+        const req = http.request(
+          srv.url,
+          {
+            method: "POST",
+            agent,
+            headers: {
+              "Content-Type": "application/json",
+              "Content-Length": Buffer.byteLength(payload).toString(),
+              Accept: accept,
+              Authorization: `Bearer ${srv.authToken}`,
+            },
+          },
+          (res) => {
+            let body = ""
+            let closedBeforeEnd = false
+            res.socket.once("close", () => {
+              if (!res.complete) closedBeforeEnd = true
+            })
+            res.setEncoding("utf8")
+            res.on("data", (chunk: string) => (body += chunk))
+            res.on("end", () => resolve({ headers: res.headers, body, socket: res.socket, closedBeforeEnd }))
+          },
+        )
+        req.on("socket", (socket) => sockets.push(socket))
+        req.on("error", reject)
+        req.end(payload)
+      },
+    )
+  try {
+    srv.calls.on("call", (c: ProxyToolCall) => setTimeout(() => c.resolve({ kind: "text", text: "held" }), 150))
+    const sse = await call(1, "application/json, text/event-stream")
+    assert.equal(sse.headers["connection"], "close")
+    assert.equal(sse.closedBeforeEnd, false, "the socket outlived the held call")
+    assert.ok((sse.body.match(/^: keepalive$/gm) ?? []).length >= 2, sse.body)
+    assert.equal(lastSseMessage({ chunks: [{ at: 0, text: sse.body }] } as any).result.content[0].text, "held")
+
+    const json = await call(2, "application/json")
+    assert.equal(json.headers["connection"], "close")
+    assert.equal(json.headers["transfer-encoding"], "chunked")
+    assert.equal(JSON.parse(json.body).result.content[0].text, "held")
+    assert.notEqual(json.socket, sse.socket, "the pooling client did not reuse the closed socket")
+    assert.equal(new Set(sockets).size, 2)
+  } finally {
+    agent.destroy()
+    await srv.close()
+  }
 })
 
 test("an SSE client still gets the event-stream reply", async () => {
