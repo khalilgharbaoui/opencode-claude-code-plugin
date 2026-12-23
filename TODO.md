@@ -99,6 +99,13 @@
 
 ## Backlog
 
+- 2026-12-23: shrink `AGENTS.md`, agreed for right after v0.86.0 (every lane edits it). It is 515 KB (57 KB on 2026-09-01)
+  and every session loads all of it. Proposal: the tests list (84 KB) and the per-area detail (about 380 KB) move to
+  files under `docs/agents/`, read when that area is edited; the opencode and fork-sweep logs move too (the weekly
+  upkeep report reads `Sweep state, DATE` there, so repoint it); each rule stays as one or two sentences with a
+  pointer. Nothing deleted, target about 50 KB. Maintainer asked what would move ("what in agents do you want to move
+  out?"), then: "2 yes".
+
 - 2026-12-23, found at the release merge, low, not measured: `claudeSettingsFiles` (h #g354) de-duplicates by path
   string only, while every account's `settings.json` is a link to `~/.claude/settings.json`
   (`SHARED_CAPABILITY_ITEMS`), so with `accounts` set one hook matcher or `sandbox.enabled` is reported once per
@@ -331,13 +338,6 @@ them ran in this directory.
 Questions the maintainer still owes an answer on. Written here the turn they are
 raised, so they survive context compaction; removed when answered, done or dropped.
 
-- 2026-12-23: shrink `AGENTS.md`, proposed for after v0.86.0 (every lane edits it). It is 515 KB (57 KB on 2026-09-01)
-  and every session loads all of it. Proposal: the tests list (84 KB) and the per-area detail (about 380 KB) move to
-  files under `docs/agents/`, read when that area is edited; the opencode and fork-sweep logs move too (the weekly
-  upkeep report reads `Sweep state, DATE` there, so repoint it); each rule stays as one or two sentences with a
-  pointer. Nothing deleted, target about 50 KB. Maintainer asked what would move ("what in agents do you want to move
-  out?"); waiting for a go.
-
 - 2026-11-10: what to build next from Future Features (doctor warnings for setups that fail silently,
   model aliases such as `opus`, a `task_send` to steer a background subagent, continuing a terminal
   `claude` session in opencode): pick any, or hold.
@@ -363,6 +363,11 @@ raised, so they survive context compaction; removed when answered, done or dropp
 
 ## Owed checks
 
+- 2026-12-23: opencode-dcp issue [#705](https://github.com/Tarquinen/opencode-dynamic-context-pruning/issues/705) and PR
+  [#706](https://github.com/Tarquinen/opencode-dynamic-context-pruning/pull/706), the per-step recount past 1,000 tool
+  calls found by h #g357 (maintainer: "sure but not only report also PR"). Watch for review. Clone:
+  `~/code/Private/opencode-dcp-fork`, branch `fix/tool-cache-eviction`. When it ships, correct the troubleshooting page.
+
 Verification still owed, copied from the vault's `Future Features.md` "Next up" on 2026-10-24
 (maintainer: "do the most recommended for all in 1 go"), because they are checks, not features.
 
@@ -387,6 +392,9 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
   already in master (AGENTS.md, Fork sweeps).
 
 ## Parked
+
+- 2026-12-23: whether RTK should also rewrite commands run through opencode (its hook matcher is `Bash`, which a proxied
+  bash never matches). Maintainer: "not sure". Stays off; it would compress command output in every session.
 
 - 2026-10-08: optional, needs the maintainer: a second non-work Claude login, only to live-test a
   switch between two real logins and an expired-login switch. Every failure path falls back to the
