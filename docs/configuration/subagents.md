@@ -45,6 +45,17 @@ The rules, in order:
 
 On opencode 2, a model you name for one dispatch in the conversation beats every row: see [A model you name in the conversation](#a-model-you-name-in-the-conversation-opencode-2).
 
+**A family name works wherever a model id does here.** `forceModel`, `defaultSubagentModel` and `fallbackModels` (per agent and in the provider options) also take `opus`, `sonnet`, `haiku` and `fable`, and each means the newest model of that family the plugin registers that your installed Claude Code can run:
+
+| Alias | Claude Code 2.1.354 or newer | Older |
+| --- | --- | --- |
+| `opus` | `claude-opus-5-6` | `claude-opus-5-5` |
+| `sonnet` | `claude-sonnet-5-6` | `claude-sonnet-5-5` (2.1.284 or newer) |
+| `haiku` | `claude-haiku-5-5` | `claude-haiku-4-5` below 2.1.293 |
+| `fable` | `claude-fable-5-2` | `claude-fable-5-1` below 2.1.321 |
+
+The plugin reads which models your Claude Code knows from the [model catalog it already keeps](../models.md#learned-from-the-claude-cli) (or, without one, from the version the last turn read), so resolving an alias never starts a process. When neither has been read yet, the newest registered model is taken. The resolved id, not the alias, is what spawns and what the session key holds, so updating Claude Code moves an `opus` agent to the new model on its next turn and the conversation carries over the way any model change does. The account rule above is unchanged: an alias keeps the caller's account. The log says once per process what each alias resolved to (`model alias resolved`, INFO).
+
 **`defaultSubagentModel` is unset by default and nothing is overridden without it.** That is deliberate: this feature rewrites what the model picker said would run, so an existing setup that upgrades the plugin has to behave exactly as it did before. Built-ins are excluded for the same reason, since forcing Opus onto a cheap exploration agent would be an expensive surprise nobody asked for. An unknown model id is refused and the original kept, rather than spawning the CLI with a `--model` it will reject.
 
 Two things worth knowing. The overridden model is part of the Claude session key, so a subagent forced to Opus never shares a `claude` process with a Fable parent in the same directory. And opencode still prices the turn against the model *it* routed, so a cost readout attributes the work to the caller's model, not the one that actually ran.

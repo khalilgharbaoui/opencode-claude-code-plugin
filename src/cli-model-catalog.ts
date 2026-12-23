@@ -251,7 +251,8 @@ export function factFromProbe(
 }
 
 /** True when `version` is older than `floor`, both `major.minor.patch`. */
-function versionBelow(version: string, floor: string): boolean {
+/** Whether dotted `version` is below dotted `floor`. Exported for the model aliases. */
+export function versionBelow(version: string, floor: string): boolean {
   const a = version.split(".").map(Number)
   const b = floor.split(".").map(Number)
   for (let index = 0; index < 3; index++) {
@@ -776,6 +777,15 @@ export function activateCliModelCatalog(settings: Record<string, unknown> | unde
 /** The catalog to register: the hand-kept one with the CLI's answer laid over it. */
 export function effectiveModels(): Record<string, OpenCodeModel> {
   return active?.models ?? defaultModels
+}
+
+/**
+ * The stored probe of the binary this process registers with, or null with the
+ * option off or nothing probed yet. Read-only; the model aliases (h #g354)
+ * read it to pick a model the installed CLI knows, without a spawn.
+ */
+export function activeCliCatalogEntry(): CliCatalogEntry | null {
+  return active?.entry ?? null
 }
 
 /** True for a model the CLI added that the hand-kept catalog does not have. */

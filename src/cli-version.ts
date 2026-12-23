@@ -34,6 +34,18 @@ export interface CliVersion {
 
 const cache = new Map<string, Promise<CliVersion | null>>()
 
+/**
+ * The newest version a `claude --version` probe answered in this process, for
+ * readers that must not spawn or wait (the model aliases, h #g354). Every
+ * account runs the same binary behind its wrapper, so one value is enough.
+ */
+let lastDetected: string | undefined
+
+/** The last version `detectCliVersion` read, without spawning or waiting. */
+export function lastDetectedCliVersion(): string | undefined {
+  return lastDetected
+}
+
 /** How long a probe spawn may take before we stop waiting for it. */
 const PROBE_TIMEOUT_MS = 5000
 let probeTimeoutMs = PROBE_TIMEOUT_MS
@@ -234,6 +246,7 @@ export function detectCliVersion(cliPath: string): Promise<CliVersion | null> {
         patch: Number(match[3]),
         raw: stdout.trim(),
       }
+      lastDetected = `${v.major}.${v.minor}.${v.patch}`
       log.info("detected claude cli version", { cliPath, version: v.raw })
       if (!cliSupportsThinkingDisplay(v)) {
         log.notice(
@@ -548,6 +561,12 @@ export function _clearCache(): void {
   cache.clear()
   deadlineReprobes.clear()
   probeTimeoutMs = PROBE_TIMEOUT_MS
+  lastDetected = undefined
+}
+
+/** Test-only: what `lastDetectedCliVersion` answers, without a probe. */
+export function _setLastDetectedCliVersion(version: string | undefined): void {
+  lastDetected = version
 }
 
 /** Test-only: forget the consecutive-kill counts without dropping answers. */
