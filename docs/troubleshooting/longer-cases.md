@@ -66,3 +66,22 @@ A proxied call ends on an event rather than a clock ([how a proxied call ends](.
 - `proxy call past its deadline, but opencode is still serving it; waiting`, when the deadline passed while opencode reported the session busy: most often a permission prompt nobody has answered yet. It is rechecked every minute.
 
 `/claude-code-doctor` lists the same calls on demand, with ages and deadlines. Use it to tell a working subagent from a wedged one *before* changing any timeout, and read [per-tool proxy timeouts](../guides/tool-proxy.md#per-tool-proxy-timeouts) before setting one.
+
+## A long session where every step is slow
+
+opencode hands every plugin and provider the whole conversation on every step, on the one thread that also answers the interface, so work that grows with the conversation shows up as a freeze between tool calls. This plugin's share is about a millisecond on such a step, even at 58 MB of history.
+
+Measured on opencode 2.5.1 with a synthetic session, the freeze is [opencode-dcp](https://github.com/Opencode-DCP/opencode-dynamic-context-pruning)'s. Version 3.2.2 remembers the token counts of 1,000 tool calls, and past that number it counts the rest again on every step:
+
+| Session | Without opencode-dcp | With opencode-dcp 3.2.2 |
+|---|---|---|
+| 1,500 messages, 10 MB, 1,205 tool calls | about 0.17 s per tool call | about 0.3 s |
+| 5,000 messages, 34 MB, 4,017 tool calls | about 0.25 s per tool call | about 2 s |
+
+On opencode 1.x it also starts counting from nothing on the parent's first step after a subagent dispatch.
+
+Any one of these ends it:
+
+- Run `/compact`. In the 5,000-message session opencode-dcp's work per step fell from about 2 s to 8 ms.
+- Continue in a new session.
+- Take `@tarquinen/opencode-dcp` out of the `plugin` list and relaunch opencode. This also tells you whether it was the cause.

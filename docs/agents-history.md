@@ -16679,3 +16679,102 @@ Spend: about $0.046 at list prices on the default login (opencode 2.5.1 probe ab
 $0.025, Haiku 5.5 throughout, each figure the CLI's own `total_cost_usd` taken as deltas).
 
 Tests: `test/background-follow-up.test.ts` (new, portable, 13 cases).
+
+## The freeze in large sessions is opencode-dcp's token count, not this plugin (2026-12-23)
+
+h #g357. The backlog item of 2026-10-08 behind h #g235: opencode's server stopped answering for 30 to 35 s when a
+large parent session took its next step after a subagent dispatch. Open since then: opencode, opencode-dcp or this
+plugin. The maintainer's go: "ok do it and tend to the rest as well but please no long sleeps or waitig times just get
+it all done".
+
+**Answer.** opencode-dcp. On opencode 2.5.1 a freeze still happens on every step of a large session, but it is 0.3 to
+2.5 s, not 30 s. opencode with this plugin alone never froze for more than 0.33 s, at 34 MB. This plugin's own work on
+a step that answers a proxied call is 0.4 to 1.1 ms. The 30 s of October was not reproduced and is not explained.
+
+**How it was measured.** A private `serve` under scratch XDG directories, a scripted fake `claude` (no model spend),
+and synthetic sessions written into the scratch database in opencode's own row shape: 1,500 stored messages (10.3 MB,
+1,205 tool calls, 2,602 prompt messages) and 5,000 (33.8 MB, 4,017 tool calls, 8,713 prompt messages), text cut from
+this repository's own files. One turn per run: two shell calls, one subagent dispatch, one shell call. The fake CLI
+pinged the plugin's in-process proxy every 50 ms (the October probe) and a second client pinged opencode's HTTP. The
+same on opencode 1.19.4 with sessions brought in through `opencode import`. Round trip of the four proxied calls, ms:
+
+| Session | 2.5.1, plugin alone | 2.5.1 with dcp 3.2.2 | 1.19.4, plugin alone | 1.19.4 with dcp 3.2.2 |
+|---|---|---|---|---|
+| small | 305, 144, 135, 416 | 285, 161, 140, 424 | 176, 160, 278, 146 | 206, 194, 376, 154 |
+| 1,500 messages | 173, 176, 168, 474 | 311, 319, 339, 1,308 | 230, 298, 367, 217 | 521, 632, 1,601, 538 |
+| 5,000 messages | 244, 252, 233, 524 | 2,056, 2,033, 2,039, 2,114 | 378, 361, 489, 412 | 2,788, 3,491, 4,444, 1,976 |
+| longest freeze, 1,500 | 78 | 638 | 107 | 1,117 |
+| longest freeze, 5,000 | 324 | 2,529 | 291 | 3,651 |
+
+With dcp at 5,000 messages the server was unreachable for 8.4 to 9.6 s of a 10 to 12 s turn, and a subagent's `claude`
+waited 1.6 to 1.7 s for its MCP servers against 18 ms.
+
+**Where in dcp.** A scratch copy of dcp 3.2.2 with a timer around each call of its `context` hook: at 5,000 messages a
+step cost 1,894 to 2,327 ms, of which `syncToolCache` 1,688 to 2,146 ms and reading the session back
+(`session.context`) 129 to 185 ms; everything else together was about 30 ms. `syncToolCache` counts the tokens of
+every tool call it has no count for, and keeps at most `MAX_TOOL_CACHE_SIZE` = 1,000 counts, dropping the oldest
+inserted. It walks the calls oldest first, so past 1,000 calls every step finds the oldest `N - 1000` missing, counts
+them again, and drops the newer ones to make room, which are missing on the next step. The counters say exactly that:
+3,018 outputs (22 MB) counted on every step of the 4,017-call session, 206 (1.5 MB) on every step of the 1,205-call
+one. The same copy with that one constant raised: 139 to 147 ms a step at 5,000 messages, two texts counted.
+
+On opencode 1.x there is a second cause, and it matches October's timing. dcp keeps ONE state object per process there
+(per session on 2.x), and `checkSession` resets it when the session changes. A dispatched subagent is another session,
+so the parent's next step starts with an empty cache and counts everything: with the constant raised, the shell calls
+fell to 378 to 392 ms at 5,000 messages and the step after the dispatch still took 2,600 ms.
+
+`@anthropic-ai/tokenizer`, which dcp counts with, is also quadratic on a long run of one character: 50,000 box-drawing
+characters took 8.6 s, 50,000 spaces 0.84 s, dashes 0.74 s, digits 0.58 s, against 9 ms for source code and 7 ms for
+base64. None of the real sessions below held such a text.
+
+**October itself.** Read-only over this machine's own database, printing only counts and timings: the parent session
+of that evening held 1,613 messages, 7.4 MB and 1,656 tool calls, and counting every one of its outputs takes 262 ms,
+the slowest 6 ms. So dcp's count explains WHEN the freeze came, not 30 s of it. What is left is what cannot be re-run
+here: opencode 1.18 itself, what else was loaded that day, the machine's load. `MCP_TIMEOUT=120000` (h #g235) stays.
+
+**What helps an operator**, both measured at 5,000 messages: `/compact` (dcp's step fell from about 2 s to 8 ms,
+because opencode then hands it a short history), or taking dcp out of the `plugin` list. A new session does the same.
+
+**This plugin's own full-prompt passes** (`scripts/bench-prompt-passes.ts`, new), ms, at 10, 34 and 58 MB:
+
+| When | Pass | 1,500 | 5,000 | 8,400 |
+|---|---|---|---|---|
+| a step answering a proxied call | all six passes together | 0.4 | 0.6 | 1.1 |
+| a new user message | `classifyConversationChange` (one digest chain) | 28 | 82 | 144 |
+| a fresh `claude` | the bounded text replay | 1.6 | 2.2 | 3.3 |
+| end of a turn | `recordResumePoint`, before | 57 | 202 | 295 |
+| end of a turn | `recordResumePoint`, now | 27 | 93 | 204 |
+| end of a turn | `recordServedConversation` (one digest chain) | 33 | 116 | 150 |
+
+**Changed**: `recordResumePoint` hashed the prompt twice, once for the strict chain and once for the shape chain. The
+shape is now derived from the strict one (`shapeOfChain`, as `recordServedConversation` does since h #g305): the same
+record, one pass less. Nothing else, because nothing here is on a step.
+
+**Found, not fixed** (backlog): the resume store is rewritten whole after every finished turn, and on this machine it
+is 11.3 MB (256 records, 96,545 digests, each stored in two chains): 6 ms to read, 40 to parse, 19 to serialize.
+
+**For opencode-dcp, drafted and not sent.** The constant is the same in dcp 3.2.0, 3.2.2 (npm `latest`) and on its
+`master` and `dev` branches on 2026-12-23.
+
+> **Token counts are recomputed on every step once a session has more than 1,000 tool calls**
+>
+> `syncToolCache` keeps at most `MAX_TOOL_CACHE_SIZE` (1,000) entries in `state.toolParameters` and trims the oldest
+> inserted. Every step walks the messages oldest first, so in a session with N > 1,000 tool calls the oldest N - 1,000
+> are always missing: they are tokenized again and push the newer ones out, which are missing on the next step.
+>
+> Measured with 3.2.2 on opencode 2.5.1 (macOS, Apple silicon), a synthetic session of 5,000 messages, 34 MB and 4,017
+> tool calls: 3,018 outputs (22 MB) tokenized per step, 1.7 to 2.1 s of blocked event loop per step. With 1,205 tool
+> calls: 206 outputs, 0.15 to 0.24 s. With the constant raised and nothing else changed: 0 to 1 ms. The whole opencode
+> server stops answering meanwhile, including MCP servers hosted in its process.
+>
+> Suggestion: trim only entries whose call is no longer in the messages, or keep token counts in a map of their own.
+>
+> On opencode 1.x the same cost also returns whenever the session changes, because the plugin holds one state object
+> and `checkSession` resets it: a parent's first step after a subagent dispatch tokenizes everything again (2.6 s at
+> 5,000 messages even with the constant raised). State per session, as the 2.x entry has, fixes that.
+>
+> Separately, `@anthropic-ai/tokenizer` is quadratic on long runs of one character: 50,000 `─` take 8.6 s, 50,000
+> spaces 0.8 s. A length cap or a chunked count would bound it.
+
+Spend: no model call by the probes (a scripted `claude` throughout). Tests: `test/session-resume.test.ts` (a record's
+shape chain is the one hashing the prompt would give).
