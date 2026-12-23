@@ -395,6 +395,13 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
+## In progress
+
+- 2026-12-23: three small fixes in one lane (`occ-small`, branch `fix/small-december-fixes`, h #g361,
+  `ses_d5edd1d28ffehHMuLaTissC6xN`): opencode's system prompt out of the `/compact` transcript, one settings file
+  reported once, the oh-my-opencode doctor warning. Maintainer: "ok". Runs on the `api` login (about $8 left); resume
+  that session if it stops. Then one small release.
+
 ## Done
 - 2026-12-23: **done** (h #g360): opencode 2.6.7 read and verified live, nothing to fix. The two stray opencode 1 test
   sessions of the terminal lane (h #g356) are deleted. Maintainer, verbatim: "do the m ost recommended".
