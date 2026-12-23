@@ -3648,6 +3648,8 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
           this.getReasoningEffort(options.providerOptions),
         ),
       }),
+      // Read above with the MCP status, so the form's presets cost no spawn.
+      cliVersion,
     }
 
     log.info("doStream starting", {

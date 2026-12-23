@@ -105,7 +105,7 @@ To change a model's limits, or add a custom one:
   "provider": {
     "claude-code": {
       "models": {
-        "claude-sonnet-5-5": {
+        "claude-sonnet-5-6": {
           "limit": { "context": 200000, "output": 32768 }
         },
         "my-custom-model": {
@@ -123,6 +123,6 @@ You don't need to redeclare every model; only the ones you name change.
 
 The rest of such an entry is not taken by the plugin: names and prices stay the plugin's, so the `(N×)` labels and the cost opencode shows keep matching the bill. On opencode 1 that is what you see. opencode 2 applies the config's own fields itself, after the plugin has registered its models, so there a `name` or `cost` you set for one of these models does change what opencode shows (measured on opencode 2.5.1).
 
-**With [`accounts`](configuration/accounts.md)**, an entry under `provider.claude-code.models` applies to every account's provider (`claude-code-<account>`, model `claude-sonnet-5-5@<account>`), unless that account has a `models` block of its own (`provider.claude-code-<account>.models`), which then replaces it for that account.
+**With [`accounts`](configuration/accounts.md)**, an entry under `provider.claude-code.models` applies to every account's provider (`claude-code-<account>`, model `claude-sonnet-5-6@<account>`), unless that account has a `models` block of its own (`provider.claude-code-<account>.models`), which then replaces it for that account.
 
 **A model id the plugin does not register** is added as you wrote it, with what you left out filled in from a template (zero price, which means unknown, and a 200k window) rather than refused.

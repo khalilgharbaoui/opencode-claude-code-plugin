@@ -99,9 +99,6 @@
 
 ## Backlog
 
-- 2026-12-23, from h #g346: the subagent dispatch form's preset combos (`src/subagent-dispatch.ts`) and several doc
-  examples still name `claude-opus-5-5` and `claude-sonnet-5-5`, while Claude Code 2.1.354 made the 5.6 models the
-  default Opus and Sonnet. Moving them is a maintainer decision, not yet asked.
 - 2026-12-23: the maintainer's own Claude Code is 2.1.346, so Opus 5.6 and Sonnet 5.6 need an update to 2.1.354+
   before they run here; read 2.1.347 to 2.1.354 for plugin impact first (In progress above).
 - 2026-12-12, from h #g343: `apiCredits` counts only calls a transcript holds. Not counted: a `/btw` side question
@@ -407,6 +404,9 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## Done
 
+- 2026-12-23: **done** (branch `fix/december-backlog`, h #g352): the subagent dispatch form's Opus and Sonnet presets
+  name `claude-opus-5-6` and `claude-sonnet-5-6`, and the 5.5 ids on a Claude Code below 2.1.354 or of unknown
+  version; doc examples moved to 5.6.
 - 2026-12-23: **done** (v0.84.0, PR [#227](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/227)
   by @army113 with a maintainer follow-up, h #g346): Claude Opus 5.6 and Sonnet 5.6 registered at their published
   prices, Claude Code 2.1.354 as their floor, no fast twin for Opus 5.6.

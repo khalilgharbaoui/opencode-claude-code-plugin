@@ -21,6 +21,7 @@ import {
   firstUserText,
   forgetDispatchChoicesForSession,
   rememberDispatchChoice,
+  resolveDispatchCombos,
   hasCandidateClaim,
   isSubagentDispatchActive,
   lookupSessionChoice,
@@ -41,6 +42,9 @@ import { deleteActiveProcessesForSession } from "../src/session-manager.js"
 
 const SK = "/work::claude-opus-5::tools::ses_parent::context=[\"claude-code\",\"build\"]"
 
+const CLI_2_1_356 = { major: 2, minor: 1, patch: 356, raw: "2.1.356 (Claude Code)" }
+const CLI_2_1_353 = { major: 2, minor: 1, patch: 353, raw: "2.1.353 (Claude Code)" }
+
 function context(overrides: Partial<DispatchContext> = {}): DispatchContext {
   return {
     parentSessionId: "ses_parent",
@@ -49,6 +53,7 @@ function context(overrides: Partial<DispatchContext> = {}): DispatchContext {
     groups: null,
     crossGroup: false,
     describeDefault: () => ({ model: "claude-opus-5", effort: "high" }),
+    cliVersion: CLI_2_1_356,
     ...overrides,
   }
 }
@@ -209,7 +214,7 @@ test("the first form is always exactly one question", () => {
   const labels = call.input.questions[0].options.map((option) => option.label)
   assert.equal(labels[0], DEFAULT_ANSWER)
   assert.ok(labels.includes(CUSTOMISE_ANSWER))
-  assert.ok(labels.includes("claude-sonnet-5-5 / medium"))
+  assert.ok(labels.includes("claude-sonnet-5-6 / medium"))
   // The counts an operator needs to recognise their own dispatch.
   assert.match(call.input.questions[0].question, /3 subagents/)
   assert.match(call.input.questions[0].question, /2 implementor/)
@@ -242,16 +247,57 @@ test("the summary offers Opus at xhigh between high and max, and it applies", ()
   _resetSubagentDispatchForTests()
   const call = createSubagentDispatchQuestion(SK, ["call-1"], [task()], context())
   const labels = call.input.questions[0].options.map((option) => option.label)
-  const opus = labels.filter((label) => label.startsWith("claude-opus-5-5 / "))
+  const opus = labels.filter((label) => label.startsWith("claude-opus-5-6 / "))
   assert.deepEqual(opus, [
-    "claude-opus-5-5 / high",
-    "claude-opus-5-5 / xhigh",
-    "claude-opus-5-5 / max",
+    "claude-opus-5-6 / high",
+    "claude-opus-5-6 / xhigh",
+    "claude-opus-5-6 / max",
   ])
-  const step = answerForm(call, ["claude-opus-5-5 / xhigh"])
+  const step = answerForm(call, ["claude-opus-5-6 / xhigh"])
   assert.equal(step?.kind, "release")
   if (step?.kind !== "release") return
-  assert.deepEqual(step.choices.get(0), { model: "claude-opus-5-5", effort: "xhigh" })
+  assert.deepEqual(step.choices.get(0), { model: "claude-opus-5-6", effort: "xhigh" })
+})
+
+test("a CLI below 2.1.354, or one whose version is unknown, is offered the 5.5 presets", () => {
+  for (const cliVersion of [CLI_2_1_353, null]) {
+    _resetSubagentDispatchForTests()
+    const call = createSubagentDispatchQuestion(SK, ["call-1"], [task()], context({ cliVersion }))
+    const labels = call.input.questions[0].options.map((option) => option.label)
+    assert.deepEqual(
+      labels.filter((label) => label.includes(" / ")),
+      [
+        "claude-haiku-5-5 / low",
+        "claude-sonnet-5-5 / medium",
+        "claude-opus-5-5 / high",
+        "claude-opus-5-5 / xhigh",
+        "claude-opus-5-5 / max",
+      ],
+      `cli ${cliVersion?.raw ?? "unknown"}`,
+    )
+    assert.ok(!labels.some((label) => label.includes("5-6")), "no preset the CLI cannot run")
+    // The answer turn reads the label back against the same version.
+    const step = answerForm(call, ["claude-opus-5-5 / max"])
+    assert.equal(step?.kind, "release")
+    if (step?.kind !== "release") return
+    assert.deepEqual(step.choices.get(0), { model: "claude-opus-5-5", effort: "max" })
+  }
+})
+
+test("resolveDispatchCombos keeps Haiku 5.5 and moves only the rungs that have a 5.5 fallback", () => {
+  assert.deepEqual(
+    resolveDispatchCombos(CLI_2_1_356).map((combo) => combo.model),
+    ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6", "claude-opus-5-6", "claude-opus-5-6"],
+  )
+  assert.deepEqual(
+    resolveDispatchCombos({ major: 2, minor: 1, patch: 354, raw: "2.1.354" }).map((combo) => combo.model)[1],
+    "claude-sonnet-5-6",
+    "the floor itself is new enough",
+  )
+  assert.deepEqual(
+    resolveDispatchCombos(CLI_2_1_353).map((combo) => combo.model),
+    ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-opus-5-5", "claude-opus-5-5"],
+  )
 })
 
 test("Customise opens one row per agent type, and a multi-task row offers per task", () => {
@@ -287,11 +333,11 @@ test("a per-type answer lands on every task of that type and nothing else", () =
   const second = answerForm(first, [CUSTOMISE_ANSWER])
   assert.equal(second?.kind, "form")
   if (second?.kind !== "form") return
-  const step = answerForm(second.call, ["claude-opus-5-5 / max", DEFAULT_ANSWER])
+  const step = answerForm(second.call, ["claude-opus-5-6 / max", DEFAULT_ANSWER])
   assert.equal(step?.kind, "release")
   if (step?.kind !== "release") return
-  assert.deepEqual(step.choices.get(0), { model: "claude-opus-5-5", effort: "max" })
-  assert.deepEqual(step.choices.get(1), { model: "claude-opus-5-5", effort: "max" })
+  assert.deepEqual(step.choices.get(0), { model: "claude-opus-5-6", effort: "max" })
+  assert.deepEqual(step.choices.get(1), { model: "claude-opus-5-6", effort: "max" })
   assert.equal(step.choices.get(2), undefined)
 })
 
@@ -311,13 +357,13 @@ test("one task in a group can be given its own setting, and the rest keep the ty
   if (third?.kind !== "form") return
   assert.equal(third.call.input.questions.length, 3)
   const step = answerForm(third.call, [
-    "claude-opus-5-5 / max",
+    "claude-opus-5-6 / max",
     DEFAULT_ANSWER,
     DEFAULT_ANSWER,
   ])
   assert.equal(step?.kind, "release")
   if (step?.kind !== "release") return
-  assert.deepEqual(step.choices.get(0), { model: "claude-opus-5-5", effort: "max" })
+  assert.deepEqual(step.choices.get(0), { model: "claude-opus-5-6", effort: "max" })
   assert.equal(step.choices.get(1), undefined)
   assert.equal(step.choices.get(2), undefined)
 })
@@ -331,12 +377,12 @@ test("a per-task row can keep what the type picked", () => {
   const first = createSubagentDispatchQuestion(SK, ["call-1"], tasks, context())
   const second = answerForm(first, [CUSTOMISE_ANSWER])
   if (second?.kind !== "form") throw new Error("expected the type form")
-  const third = answerForm(second.call, ["claude-sonnet-5-5 / medium"])
+  const third = answerForm(second.call, ["claude-sonnet-5-6 / medium"])
   // The type row asked for a combo, not per task, so this already released.
   assert.equal(third?.kind, "release")
   if (third?.kind !== "release") return
-  assert.deepEqual(third.choices.get(0), { model: "claude-sonnet-5-5", effort: "medium" })
-  assert.deepEqual(third.choices.get(1), { model: "claude-sonnet-5-5", effort: "medium" })
+  assert.deepEqual(third.choices.get(0), { model: "claude-sonnet-5-6", effort: "medium" })
+  assert.deepEqual(third.choices.get(1), { model: "claude-sonnet-5-6", effort: "medium" })
 })
 
 test("the account row is offered only when there is more than one candidate", () => {
@@ -488,6 +534,10 @@ test("a model typed the way the picker names it is read as that model (h #g312)"
   assert.deepEqual(parseCustomChoice("opus 5.5 / max"), { model: "claude-opus-5-5", effort: "max" })
   assert.deepEqual(parseCustomChoice("Claude Opus 5.5"), { model: "claude-opus-5-5" })
   assert.deepEqual(parseCustomChoice("opus-5-5 high"), { model: "claude-opus-5-5", effort: "high" })
+  // The 5.6 spellings the doc comment now shows (h #g352).
+  assert.deepEqual(parseCustomChoice("opus 5.6 / max"), { model: "claude-opus-5-6", effort: "max" })
+  assert.deepEqual(parseCustomChoice("claude-opus-5-6, max"), { model: "claude-opus-5-6", effort: "max" })
+  assert.deepEqual(parseCustomChoice("opus-5-6"), { model: "claude-opus-5-6" })
   assert.deepEqual(parseCustomChoice("fable-5.2"), { model: "claude-fable-5-2" })
   assert.deepEqual(parseCustomChoice("max Sonnet 4.6"), { model: "claude-sonnet-4-6", effort: "max" })
   // Longest first, so `fast` belongs to the model rather than being refused.

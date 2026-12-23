@@ -73,6 +73,8 @@ import { join } from "node:path"
 import { DEFAULT_ACCOUNT, ensureAccountRuntime, normalizeAccountName } from "./accounts.js"
 import { accountsShareGroup, type AccountGroups } from "./account-groups.js"
 import { REASONING_EFFORTS } from "./agent-models.js"
+import { modelCliFloor } from "./cli-events.js"
+import { cliVersionAtLeast, type CliVersion } from "./cli-version.js"
 import {
   _setDispatchChoiceStorePath,
   forgetDispatchChoices,
@@ -119,9 +121,18 @@ export const PER_TYPE_ANSWER = "Per type…"
  * An entry whose model is not in the catalog is dropped rather than offered,
  * for the reason `qualifyModelName` refuses one: the alternative is spawning
  * the CLI with a `--model` it rejects, on a turn someone is waiting for.
+ *
+ * The Opus and Sonnet rungs name the 5.6 models, which Claude Code 2.1.354
+ * made its default Opus and Sonnet (h #g346), and each carries `olderCli`, the
+ * 5.5 model it is offered as instead when the installed CLI is older than the
+ * 5.6 model's CHANGELOG floor or its version could not be read
+ * (`resolveDispatchCombos`, h #g352). The version is the one the prologue
+ * already read through `detectCliVersion`, so the form never spawns anything.
  */
 export const DISPATCH_COMBOS: ReadonlyArray<{
   model: string
+  /** The model offered instead on a CLI below `model`'s floor. */
+  olderCli?: string
   effort: string
   description: string
 }> = [
@@ -131,26 +142,58 @@ export const DISPATCH_COMBOS: ReadonlyArray<{
     description: "Cheapest and fastest. Mechanical work with a clear spec.",
   },
   {
-    model: "claude-sonnet-5-5",
+    model: "claude-sonnet-5-6",
+    olderCli: "claude-sonnet-5-5",
     effort: "medium",
     description: "Balanced. The usual choice for ordinary implementation work.",
   },
   {
-    model: "claude-opus-5-5",
+    model: "claude-opus-5-6",
+    olderCli: "claude-opus-5-5",
     effort: "high",
     description: "Most capable. Design work, tricky debugging, wide blast radius.",
   },
   {
-    model: "claude-opus-5-5",
+    model: "claude-opus-5-6",
+    olderCli: "claude-opus-5-5",
     effort: "xhigh",
     description: "Most capable, thinks longer. For hard problems where high falls short.",
   },
   {
-    model: "claude-opus-5-5",
+    model: "claude-opus-5-6",
+    olderCli: "claude-opus-5-5",
     effort: "max",
     description: "Most capable, deepest thinking. Slowest and most expensive.",
   },
 ]
+
+/**
+ * The combos as this CLI can run them: a preset whose model the installed
+ * Claude Code is too old for (its `MODEL_CLI_FLOORS` entry) becomes its
+ * `olderCli` model, an unknown version counts as too old, the way every other
+ * version gate in the plugin reads one, and a combo whose model this install
+ * does not register is dropped. The same version yields the same labels, which
+ * is what lets an answer turn read back the label the form offered.
+ */
+export function resolveDispatchCombos(
+  cliVersion: CliVersion | null,
+): Array<{ model: string; effort: string; description: string }> {
+  const out: Array<{ model: string; effort: string; description: string }> = []
+  for (const combo of DISPATCH_COMBOS) {
+    const model =
+      combo.olderCli && !cliRunsModel(cliVersion, combo.model) ? combo.olderCli : combo.model
+    if (!Object.hasOwn(defaultModels, model)) continue
+    out.push({ model, effort: combo.effort, description: combo.description })
+  }
+  return out
+}
+
+/** Whether a CLI of this version knows `model`, by the CHANGELOG floor. */
+function cliRunsModel(cliVersion: CliVersion | null, model: string): boolean {
+  const floor = modelCliFloor(model)
+  if (!floor) return true
+  return cliVersionAtLeast(cliVersion, floor)
+}
 
 /** What a subagent should actually run as. Every field is optional. */
 export interface SubagentChoice {
@@ -234,6 +277,12 @@ export interface DispatchContext {
   crossGroup: boolean
   /** What this agent type would run as today, with no form at all. */
   describeDefault: (agent: string) => { model: string; effort?: string }
+  /**
+   * The installed CLI's version as the prologue read it (`detectCliVersion`),
+   * or null when it could not be read. Decides which preset models the form
+   * offers (`resolveDispatchCombos`); the form itself never spawns.
+   */
+  cliVersion: CliVersion | null
 }
 
 const pending = new Map<string, PendingDispatch>()
@@ -714,9 +763,9 @@ function droppedAccountPhrase(account: string): string {
   return ` The account "${account}" you picked last time is no longer available to this conversation, so this stays on the account you are on.`
 }
 
-/** The combos whose model this install actually knows. */
-function availableCombos(): typeof DISPATCH_COMBOS {
-  return DISPATCH_COMBOS.filter((combo) => Object.hasOwn(defaultModels, combo.model))
+/** The combos whose model this install knows, as this CLI can run them. */
+function availableCombos(context: DispatchContext): ReturnType<typeof resolveDispatchCombos> {
+  return resolveDispatchCombos(context.cliVersion)
 }
 
 /**
@@ -824,7 +873,7 @@ function summaryQuestion(
       })
       .join(". "),
   })
-  for (const combo of availableCombos()) {
+  for (const combo of availableCombos(context)) {
     options.push({
       label: comboLabel(combo.model, combo.effort),
       description: `Every subagent in this dispatch. ${combo.description}`,
@@ -866,7 +915,7 @@ function typeQuestion(
     label: DEFAULT_ANSWER,
     description: `${comboLabel(fallback.model, fallback.effort)}, from the agent definition and the provider options.`,
   })
-  for (const combo of availableCombos()) {
+  for (const combo of availableCombos(context)) {
     options.push({
       label: comboLabel(combo.model, combo.effort),
       description: combo.description,
@@ -898,7 +947,7 @@ function taskQuestion(
     label: DEFAULT_ANSWER,
     description: `${comboLabel(fallback.model, fallback.effort)}, from the agent definition and the provider options.`,
   })
-  for (const combo of availableCombos()) {
+  for (const combo of availableCombos(context)) {
     options.push({ label: comboLabel(combo.model, combo.effort), description: combo.description })
   }
   return {
@@ -1000,8 +1049,8 @@ export function createSubagentDispatchQuestion(
 /**
  * A model, an effort and an account typed by hand.
  *
- * Forgiving about the separator because an operator writes `opus 5.5 / max`,
- * `claude-opus-5-5 max` and `claude-opus-5-5, max` interchangeably, and strict
+ * Forgiving about the separator because an operator writes `opus 5.6 / max`,
+ * `claude-opus-5-6 max` and `claude-opus-5-6, max` interchangeably, and strict
  * about the values: an unknown model or effort level is refused here rather
  * than forwarded to a spawn that would reject it. Any one of the three alone is
  * a valid answer, so `max` changes only the effort and `@worker` only the
@@ -1063,7 +1112,7 @@ const MAX_MODEL_WORDS = 4
  * that took, or null. Longest first, so `opus 5.5 fast` is the fast twin and
  * not Opus followed by an unknown word. A run of words is joined with `-`, its
  * dots become `-` (`5.2` is `5-2` in an id), and `claude-` is put in front when
- * it is missing: `fable 5.2`, `fable-5.2`, `opus-5-5` and `Claude Opus 5.5 fast` all
+ * it is missing: `fable 5.2`, `fable-5.2`, `opus-5-6` and `Claude Opus 5.5 fast` all
  * land on an id the catalog has, and anything else is refused by that lookup.
  */
 function typedModelAt(words: readonly string[], at: number): { id: string; words: number } | null {
@@ -1080,9 +1129,9 @@ function typedModelAt(words: readonly string[], at: number): { id: string; words
   return null
 }
 
-/** A combo label (`claude-opus-5-5 / max`) back to a choice, or null. */
-function parseComboLabel(answer: string): SubagentChoice | null {
-  for (const combo of availableCombos()) {
+/** A combo label (`claude-opus-5-6 / max`) back to a choice, or null. */
+function parseComboLabel(answer: string, context: DispatchContext): SubagentChoice | null {
+  for (const combo of availableCombos(context)) {
     if (comboLabel(combo.model, combo.effort) === answer) {
       return { model: combo.model, effort: combo.effort }
     }
@@ -1099,7 +1148,11 @@ type AnswerKind =
   | { kind: "choice"; choice: SubagentChoice }
   | { kind: "unknown"; answer: string }
 
-function classifyAnswer(answer: string, candidates: readonly string[] = []): AnswerKind {
+function classifyAnswer(
+  answer: string,
+  context: DispatchContext,
+  candidates: readonly string[] = [],
+): AnswerKind {
   const trimmed = answer.trim()
   if (!trimmed) return { kind: "default" }
   if (trimmed === DEFAULT_ANSWER) return { kind: "default" }
@@ -1107,7 +1160,7 @@ function classifyAnswer(answer: string, candidates: readonly string[] = []): Ans
   if (trimmed === CUSTOMISE_ANSWER) return { kind: "customise" }
   if (trimmed === PER_TASK_ANSWER) return { kind: "perTask" }
   if (trimmed.startsWith("Same as the rest")) return { kind: "sameAsRest" }
-  const combo = parseComboLabel(trimmed)
+  const combo = parseComboLabel(trimmed, context)
   if (combo) return { kind: "choice", choice: combo }
   const custom = parseCustomChoice(trimmed, candidates)
   if (custom) return { kind: "choice", choice: custom }
@@ -1204,7 +1257,7 @@ function advanceSummary(
   answers: Map<string, string>,
 ): SubagentDispatchStep {
   const candidates = dispatchAccountCandidates(entry.context)
-  const answer = classifyAnswer(answers.get(entry.questions[0]) ?? "", candidates)
+  const answer = classifyAnswer(answers.get(entry.questions[0]) ?? "", entry.context, candidates)
 
   if (answer.kind === "customise") return typesForm(entry)
 
@@ -1302,7 +1355,7 @@ function advanceTypes(
 
   for (const [position, field] of entry.fields.entries()) {
     const raw = answers.get(entry.questions[position]) ?? ""
-    const answer = classifyAnswer(raw, candidates)
+    const answer = classifyAnswer(raw, entry.context, candidates)
 
     if (field.kind === "account") {
       if (raw.trim() === PER_TYPE_ANSWER) perTypeAccounts = true
@@ -1434,7 +1487,7 @@ function advanceDetail(
       continue
     }
     if (field.kind !== "task") continue
-    const answer = classifyAnswer(raw, candidates)
+    const answer = classifyAnswer(raw, entry.context, candidates)
 
     if (answer.kind === "choice") {
       entry.choices.set(field.taskIndex, answer.choice)
