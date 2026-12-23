@@ -192,7 +192,7 @@ An npm package that gives opencode a provider by wrapping the Claude Code CLI (`
 
 ### opencode and Claude Code versions
 
-- Verified: opencode 2.6.6 and 1.19.5, Claude Code 2.1.356 (2.6.7 is not read yet). The interactive transport's full live list was last run on Claude Code 2.1.314 (`INTERACTIVE_MEASURED_CLI`); bump it only after a live run.
+- Verified: opencode 2.6.7 and 1.19.5, Claude Code 2.1.356. The interactive transport's full live list was last run on Claude Code 2.1.314 (`INTERACTIVE_MEASURED_CLI`); bump it only after a live run.
 - Read a new version by tarball (`curl`, not `npm pack`), by source at the tag, or by `rg -a` over the binary, and diff the `.js` beside an inferred type.
 - The working directory of a spawn is resolved per call, never fixed at registration.
 - A plugin cannot fire another plugin's tool hooks, and opencode never asks for structured output: do not re-cost either.

@@ -16988,3 +16988,53 @@ or two sentences: 42 KB. Fork sweeps keep only their newest dates there, because
 
 `test/agents-file.test.ts` fails above 60 KB and when the table and `docs/agents/` disagree, because nothing had ever
 pushed back on the growth. The docs site leaves `docs/agents/` out, like this file.
+
+## opencode 2.6.7, read and run (2026-12-23)
+
+h #g360. The one version left unread by h #g351. The maintainer, asked what should be next with 2.6.7 as the
+recommendation: "do the m ost recommended". Nothing needed a fix.
+
+**How it was read.** v2.6.7 was released on GitHub on 2026-12-22 and was not on npm a day later (`latest` 2.6.6), so
+there were no tarballs: `v2.6.6` and `v2.6.7` from a blob-less depth-1 fetch, 2,247 files changed, most of them the
+desktop app. The darwin-arm64 binary came from the release (checked against `SHA256SUMS`) and is
+`~/opencode-v2-sandbox/bin/opencode-2.6.7`; the installed opencode (2.5.1) was not touched.
+
+**What changed near the plugin.**
+- `packages/plugin`: the version number. `packages/schema`: `env_secrets` and its events removed, `Identifier.create`
+  no longer spills its counter into the timestamp, and the flags `codemode_wait`, `idle_compaction`,
+  `identity_status` and `env_secrets` gone (`litellm_gateways` new).
+- With the `wait` tool removed, the dispatch answer, the subagent description and the shell's background text have
+  one form again, word for word the one 2.6.6 used with that flag off. `<background-result` is counted 26 times in the
+  binary against 32: the six were `wait.ts` and the texts that named it; the report writers are identical.
+- `aisdk.ts` drops the raw usage of a finish. Its one reader was the idle compaction's cache lifetime.
+- `client/src/solid/data.ts` (what `context.data` is in the TUI): a page read now merges with the events that arrived
+  while it ran, by tool call ID and by ordinal, and a missed durable event triggers one more read. `session.list`,
+  `session.message.list`, `session.status`, `shell.listBySession` and `job.list` keep their shapes. No file under
+  `tui/src/routes` or `feature-plugins` changed.
+- Integrations: `list` is batched and a new sign-in replaces one a refused refresh left unusable. The `/connect` entry
+  (h #g277) uses neither.
+- `variant: "persistent"` now reads as `disabled` effort for every provider. The plugin registers no such variant.
+
+**Live.** plugin 0.86.0 (the local master build), Claude Code 2.1.356, Haiku 5.5, a private `serve` with `accounts:
+["api"]`, because the default login was at 98% of its five-hour window. All passed: a text turn; `wc -c` through the
+proxied `shell` and a CLI-native `read` in one turn; a `general` subagent whose report arrived and was answered (gate
+`mode: "always"`, `hostVersion: "2.6.7"`); a live switch to Haiku 4.5 that kept the conversation; `/claude-code-doctor`
+(both proxies `401, good`); `/claude-code-terminal`; `/btw` asked during `sleep 14`, its receipt and its answer inside
+the running turn; an interrupt during `sleep 40` (`interrupt sent for aborted turn`) and the next message answered; a
+manual `/compact` (`released claude sessions after a manual compaction`) and the codeword still known after it. In a
+scratch TUI: the progress line, a background subagent with its `sleep 45` nested under it, both ending, the `Accounts`
+lines, and a click on the row opening the subagent. The doctor, `/btw` and `/compact` had not been run on any 2.6.
+Not run: the interactive transport and the forms.
+
+**Found on the way, not 2.6.7's doing** (backlog):
+- The compaction transcript was 79,571 characters for a chat of a few thousand: opencode 2 sends the conversation's own
+  system prompt with the compaction request, and `buildCompactionHistory` renders it under `system:` (76,691
+  characters). It is the oldest entry, so it only ever takes the room the conversation left.
+- One hook in `~/.claude/settings.json` was reported twice, once per account path that links to it.
+
+A probe trap: `POST /api/session/{id}/command` takes `{"name", "text"}`, not `{"command", "arguments"}`. And zsh does
+not split an unquoted variable, so coordinates read into one reached the click as one word and were typed into the
+prompt.
+
+Spend: $0.16 on the `api` login, $0.12 of it the two Haiku 4.5 calls (the switch's cold cache and the compaction). The
+upkeep mark is `--mark-read opencode2 2.6.7`.

@@ -99,13 +99,19 @@
 
 ## Backlog
 
-- 2026-12-23, left over from the December wave: an oh-my-opencode doctor warning, and reading opencode v2.6.7.
+- 2026-12-23, left over from the December wave: an oh-my-opencode doctor warning.
+- 2026-12-23, found in h #g360, low: on opencode 2 a `/compact` transcript starts with opencode's whole system prompt
+  (`buildCompactionHistory` labels any other role `system:`; 76,691 of 79,571 characters in the probe). opencode 2
+  sends it for its own cache and its instruction says to leave setup out. No conversation is lost, because the
+  transcript is filled newest first, but the room left over is paid for (up to about 45,000 tokens, $0.05 on Haiku
+  4.5) and is noise for the summary. Fix: skip `system` messages there on opencode 2. Check opencode 1 first, where
+  the system message is the compaction agent's own prompt. The maintainer's last compaction was 2026-11-14.
 
 - 2026-12-23, found in h #g357, low: the resume store (`claude-sessions.json`) is read, merged and rewritten whole
   after every finished turn, and grows to 11.3 MB on a busy machine (256 records, one digest per message, in two
   chains): about 65 ms of opencode's thread per turn. `shape` differs from `chain` only in the assistant entries, so
   it need not be stored, but an older plugin sharing the file reads a record without it as no candidate.
-- 2026-12-23, found at the release merge, low, not measured: `claudeSettingsFiles` (h #g354) de-duplicates by path
+- 2026-12-23, found at the release merge, low, seen live in h #g360 (two WARN lines for one file): `claudeSettingsFiles` (h #g354) de-duplicates by path
   string only, while every account's `settings.json` is a link to `~/.claude/settings.json`
   (`SHARED_CAPABILITY_ITEMS`), so with `accounts` set one hook matcher or `sandbox.enabled` is reported once per
   account path (one WARN line each, still one toast) and listed that many times in the doctor. Fix: skip a file
@@ -124,10 +130,8 @@
   which 2.1.347 stopped reading from `~/.claude`).
 - 2026-12-23, from h #g351 (opencode 2.6, all behind flags that are off by default, so nothing to do until one turns
   on): `subagent_join` gives `shell` a `persistent` field the proxied `bash` def does not offer (h #g308 adds only
-  `background`) and shortens the dispatch answer; `codemode_wait` adds a `wait` tool to Code Mode, to read against
-  the plugin's do-not-poll notes; `idle_compaction` is opencode's own idle compaction, to read against
-  `cacheKeepalive` (h #g330) and the manual-compaction release (h #g334: which `reason` does it end with?). Measure
-  each before it becomes a default.
+  `background`) and shortens the dispatch answer. Measure it before it becomes a default. `codemode_wait` and
+  `idle_compaction`, listed here before, were removed in 2.6.7 (h #g360).
 - 2026-12-23, from h #g351: opencode 2.6 adds `Model.experimental.defaultVariant`, and Claude Code 2.1.354 starts
   Opus 5.6 and Sonnet 5.6 at `medium` when no effort is set. Declaring `defaultVariant: "medium"` on those two would
   make opencode's picker show the effort that really runs. Maintainer decision, not yet asked.
@@ -392,6 +396,8 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 ## In progress
 
 ## Done
+- 2026-12-23: **done** (h #g360): opencode 2.6.7 read and verified live, nothing to fix. The two stray opencode 1 test
+  sessions of the terminal lane (h #g356) are deleted. Maintainer, verbatim: "do the m ost recommended".
 
 - 2026-12-23: **done** (h #g359): `AGENTS.md` split into short rules (42 KB, was 526 KB) and `docs/agents/<area>.md`,
   word for word. Maintainer, verbatim: "do the shrinking you mentioned now". A test keeps it under 60 KB.
