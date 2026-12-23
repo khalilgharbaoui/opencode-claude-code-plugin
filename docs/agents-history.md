@@ -15913,6 +15913,18 @@ itself. The picker row is never added back (`addableId` reads `RETIRED_MODELS`).
 model table, the picker list in SKILL.md and the "4.5 models" sentences changed; the WARN text is the existing
 template, so `src/log-messages.ts` needed no regeneration. TODO.md's 2026-11-30 Backlog entry is closed.
 
+**Sonnet 4.5 follows to 5.6.** The maintainer's "default is 5.6 going forward" covers Sonnet too, so retired
+`claude-sonnet-4-5` and `claude-sonnet-4-5-20250929` now run as `claude-sonnet-5-6`, not the `claude-sonnet-5-5`
+h #g302 shipped. The same page, read 2026-12-23, names one replacement for Sonnet 4.5 now: `claude-sonnet-5-6` ("To
+migrate, see the Claude Sonnet 5.6 migration guide"); it named `claude-sonnet-5-5` when h #g302 was written. Same
+$2/$10 as 5.5, 1M window, reasoning variants. The first catch holds unchanged (a Claude Code below 2.1.354 is still
+handed the 5.6 id, and its own `unrecognized_model` warning names 2.1.354); the second does not apply: Claude Code
+2.1.354's CHANGELOG says only "Changed the default Opus to one that requires data retention", and Sonnet 5.6's
+migration guide and what's-new page never mention retention. The same CHANGELOG says that on Enterprise plans Opus
+5.6 and Sonnet 5.6 start off until an admin turns them on, which the docs now say too. `RETIRED_MODELS`, the comment
+above it, both retired-model test files (the "rest of the Sonnet line" check now covers Sonnet 5.5 as well),
+docs/models.md, SKILL.md and the AGENTS.md rule moved; the WARN is the same template.
+
 **3. A compaction keeps a message larger than its budget.** `buildCompactionHistory` walked newest first and broke on
 the first message that did not fit `MAX_HISTORY_CHARS` (180,000), so a compaction whose history was one message over
 it (which `pendingPromptSummary` deliberately sends to the model, h #g345) returned null and the model got only the

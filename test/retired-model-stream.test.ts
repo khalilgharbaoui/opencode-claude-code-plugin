@@ -1,6 +1,6 @@
 /**
  * A retired model through a real `doStream` (h #g302): a turn on
- * `claude-sonnet-4-5` hands a fake `claude` `--model claude-sonnet-5-5`, warns
+ * `claude-sonnet-4-5` hands a fake `claude` `--model claude-sonnet-5-6`, warns
  * once and records the replacement as what the session really runs (the
  * sidebar's model line); a `compactionModel` naming it spawns the replacement
  * too, and `claude-opus-4-5` spawns `claude-opus-5-6` the same way (h #g352).
@@ -30,7 +30,7 @@ import {
 import { _setSpawnRecordStorePathForTests, createSpawnRecordReader } from "../src/spawn-record-store.js"
 
 const RETIRED = "claude-sonnet-4-5"
-const INSTEAD = "claude-sonnet-5-5"
+const INSTEAD = "claude-sonnet-5-6"
 
 /** Everything the logger writes while `fn` runs, debug included. */
 async function captureLogs(fn: () => unknown): Promise<string[]> {
@@ -190,7 +190,7 @@ test("a retired model spawns its replacement with one WARN, and the spawn record
   assert.equal(argvValue(second, "--model"), INSTEAD)
   const warned = warnings(lines)
   assert.equal(warned.length, 1, "one WARN per id per process")
-  assert.match(warned[0]!, /runs as claude-sonnet-5-5/)
+  assert.match(warned[0]!, /runs as claude-sonnet-5-6/)
 
   const recorded = createSpawnRecordReader(() => spawnRecords).read().get("ses_retired_one")
   assert.equal(recorded?.model, INSTEAD, "the sidebar names the model that really runs")

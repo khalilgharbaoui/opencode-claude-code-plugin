@@ -1,11 +1,12 @@
 /**
  * A retired model (h #g302): `claude-sonnet-4-5`, which Anthropic retires on
  * the Claude API on 2026-11-30 (the model-deprecations page, replacement
- * `claude-sonnet-5-5`). After that a request to it fails, and Claude Code
- * does not remap it (its legacy remap covers Opus 4.0 and 4.1 only).
+ * `claude-sonnet-5-6` since h #g352, `claude-sonnet-5-5` before). After that a
+ * request to it fails, and Claude Code does not remap it (its legacy remap
+ * covers Opus 4.0 and 4.1 only).
  *
  * It is no longer registered, and every place the plugin resolves a model
- * itself still takes it and runs `claude-sonnet-5-5` with one WARN naming the
+ * itself still takes it and runs `claude-sonnet-5-6` with one WARN naming the
  * replacement and both prices: `parseModelId`, `qualifyModelName` (so
  * `forceModel`, `defaultSubagentModel` and `fallbackModels`), and the model
  * catalog never adds it back. The argv a real `doStream` hands `claude` is in
@@ -39,7 +40,7 @@ import {
 } from "../src/models.js"
 
 const RETIRED = "claude-sonnet-4-5"
-const INSTEAD = "claude-sonnet-5-5"
+const INSTEAD = "claude-sonnet-5-6"
 
 /** Everything the logger writes while `fn` runs, debug included. */
 async function captureLogs(fn: () => unknown): Promise<string[]> {
@@ -72,7 +73,7 @@ test("the retired model is no longer registered, and its replacement is", () => 
   assert.equal(RETIRED_MODELS["claude-sonnet-4-5-20250929"]?.instead, INSTEAD)
   assert.ok(Object.hasOwn(defaultModels, INSTEAD))
   // The rest of the Sonnet line is untouched.
-  for (const live of ["claude-sonnet-4-6", "claude-sonnet-5", INSTEAD]) {
+  for (const live of ["claude-sonnet-4-6", "claude-sonnet-5", "claude-sonnet-5-5", INSTEAD]) {
     assert.equal(retiredModel(live), null, live)
   }
 })
@@ -111,7 +112,7 @@ test("reportRetiredModel warns once per id per process, naming the replacement a
   const warned = warnings(lines)
   assert.equal(warned.length, 1)
   assert.match(warned[0]!, /claude-sonnet-4-5 is retired on the Claude API on 2026-11-30/)
-  assert.match(warned[0]!, /runs as claude-sonnet-5-5 \(\$2\/\$10, against \$3\/\$15 per million/)
+  assert.match(warned[0]!, /runs as claude-sonnet-5-6 \(\$2\/\$10, against \$3\/\$15 per million/)
   assert.match(warned[0]!, /"insteadInputUsd":2/)
   assert.match(warned[0]!, /"outputUsd":15/)
 })

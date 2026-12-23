@@ -400,7 +400,7 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
   retired like Sonnet 4.5 (h #g302), running as `claude-opus-5-6` with one WARN naming both prices. The page now
   names "`claude-opus-5-6` or `claude-opus-5-5`"; maintainer, verbatim: "if 4.5 is retired yes retire it also
   default is 5.6 going forward". Claude Code 2.1.356 does not remap it (free probe); its legacy Opus 4.1 remap now
-  lands on 5.6.
+  lands on 5.6. Retired `claude-sonnet-4-5` follows: it runs as `claude-sonnet-5-6` now (the page names 5.6 alone).
 - 2026-12-23: **done** (branch `fix/december-backlog`, h #g352): the subagent dispatch form's Opus and Sonnet presets
   name `claude-opus-5-6` and `claude-sonnet-5-6`, and the 5.5 ids on a Claude Code below 2.1.354 or of unknown
   version; doc examples moved to 5.6.

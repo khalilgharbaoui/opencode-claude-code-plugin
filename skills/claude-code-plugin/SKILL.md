@@ -1478,9 +1478,12 @@ this list lacks is registered too, named from the CLI, at an unknown (zero) pric
   request to it fails, and Claude Code's own remap of retired ids covers Opus 4 and 4.1
   only. Named in `forceModel`, `defaultSubagentModel`, `fallbackModels`,
   `compactionModel`, `titleModel` or a user-registered model entry, it runs
-  `claude-sonnet-5-5` with one WARN (`claude-sonnet-4-5 is retired on the Claude API`)
-  naming the replacement and both prices ($2/$10 against $3/$15). opencode refuses it in
-  an agent's `model:` or the top-level `model`: change those to `claude-sonnet-5-5`.
+  `claude-sonnet-5-6` (the plugin's default Sonnet going forward) with one WARN
+  (`claude-sonnet-4-5 is retired on the Claude API`) naming the replacement and both
+  prices ($2/$10 against $3/$15). Sonnet 5.6 needs Claude Code 2.1.354+: an older CLI is
+  still handed the 5.6 id and its own unrecognized-model warning names 2.1.354, so tell the
+  user to update (it has no data-retention requirement, unlike Opus 5.6). opencode refuses
+  it in an agent's `model:` or the top-level `model`: change those to `claude-sonnet-5-6`.
 - `claude-opus-4-5` (and its dated `claude-opus-4-5-20251101`) is retired the same way
   and no longer registered: Anthropic retires Opus 4.5 on the Claude API on 2027-01-22,
   and Claude Code 2.1.356 does not remap it. Named where the plugin resolves models
@@ -1821,7 +1824,7 @@ Prefer the doctor: it needs no logging change and no restart.
 | `Subagent failed (task_id …): Tool execution aborted` while the child finished fine | Bug fixed in 0.15.1 | Upgrade |
 | A `subtask: true` command's subagent output is "lost" | Bug fixed in 0.15.4 | Upgrade |
 | Two subagents run one after another | The CLI serialises MCP calls | Plugin 0.17.0+; the model must use `mcp__opencode_proxy__task_batch` |
-| On opencode 2, a subagent the user asked for on a particular model ran on another | Claude passed no `model` (the subagent's tool row shows none), most often because the model was named in words and the dispatching model did not turn it into a reference; or the plugin is older than 0.60.0, whose `task` tool had no `model` | Have the user name the model by id (`claude-sonnet-5-5`, completed to this conversation's own account) or by full reference for another account; see "One subagent on a model the user names". If the tool row does carry a `model` and the sidebar row shows another model, that is a bug: ask for `/claude-code-doctor bundle` |
+| On opencode 2, a subagent the user asked for on a particular model ran on another | Claude passed no `model` (the subagent's tool row shows none), most often because the model was named in words and the dispatching model did not turn it into a reference; or the plugin is older than 0.60.0, whose `task` tool had no `model` | Have the user name the model by id (`claude-sonnet-5-6`, completed to this conversation's own account) or by full reference for another account; see "One subagent on a model the user names". If the tool row does carry a `model` and the sidebar row shows another model, that is a bug: ask for `/claude-code-doctor bundle` |
 | `Invalid model "…"` or `Model "…" is not available` on a subagent row, on opencode 2 | Claude passed a reference opencode does not have, usually a guess at a model named in words | Nothing ran: opencode refused it before starting anything, and Claude normally tries again. A bare id the plugin registers is completed instead of refused, so on a current plugin this is a misspelt id, another account's marker without its provider, or a guessed provider; an older plugin refused every bare id. Naming the model by id or full reference avoids the guessing |
 | A dispatch refused with `… which is outside this conversation's account group, so no tasks were started` | The `model` sits on a plugin account in another `accountGroups` group | Working as designed. Name a model on an account in this conversation's group, or set `subagentDispatchCrossGroup: true` only if the user wants groups crossed |
 | On opencode 1, Claude says its task tool cannot take a model, or a dispatch fails with "This opencode's task tool takes no per-call `model`" | opencode 1's `task` has no `model` field | Not available on 1.x. Use an agent's `forceModel`, `defaultSubagentModel`, or `subagentDispatch: "ask"` |
@@ -1832,7 +1835,7 @@ Prefer the doctor: it needs no logging change and no restart.
 | 400 `Third-party apps now draw from your extra usage…` | Subscription/account usage gate, including disabled extra usage or an exhausted window | Explain waiting, account choice and billing options; do not enable paid usage, switch auth or change transport without approval |
 | Warning that a fast turn ran at standard speed | Fast mode ineligible (usage credits off, cooldown, not first-party) | Prefer non-fast id; paid usage changes require approval |
 | WARN `this fast-mode model id is retired` | `claude-opus-4-8-fast` named in config; Opus 4.8's fast mode is removed on 2026-11-30 | Nothing breaks (it runs Opus 4.8 at standard speed); replace it with `claude-opus-5-5-fast` to keep fast mode |
-| WARN `claude-sonnet-4-5 is retired on the Claude API` | `claude-sonnet-4-5` named in config; Sonnet 4.5 retires on 2026-11-30 | Nothing breaks (it runs `claude-sonnet-5-5`, $2/$10 instead of $3/$15); replace it with `claude-sonnet-5-5` |
+| WARN `claude-sonnet-4-5 is retired on the Claude API` | `claude-sonnet-4-5` named in config; Sonnet 4.5 retires on 2026-11-30 | Nothing breaks (it runs `claude-sonnet-5-6`, $2/$10 instead of $3/$15; Claude Code 2.1.354+); replace it with `claude-sonnet-5-6` |
 | WARN `claude-opus-4-5 is retired on the Claude API` | `claude-opus-4-5` named in config; Opus 4.5 retires on 2027-01-22 | It runs `claude-opus-5-6`, $4/$20 instead of $5/$25, which needs Claude Code 2.1.354+ (update an older CLI) and 30-day data retention (otherwise name `claude-opus-5-5`); replace the id with `claude-opus-5-6` |
 | `claude --model claude-mythos-*` errors | Limited-availability model | Use the matching `claude-fable-*` (`claude-fable-5`, `claude-fable-5-1` or `claude-fable-5-2`) |
 | Startup warning about `ANTHROPIC_API_KEY` | CLI may prefer env credentials | Confirm billing intent; strip only with approval, without displaying the key |
