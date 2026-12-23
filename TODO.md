@@ -99,7 +99,7 @@
 
 ## Backlog
 
-**Proposed order, 2026-12-23** (asked for by the maintainer: "list the prioritized backlog?"; not agreed yet). Details in the
+**Proposed order, 2026-12-23** (asked for by the maintainer: "list the prioritized backlog?"; 1 to 6 agreed the same day). Details in the
 entries below and in the vault's `Future Features.md`.
 
 1. The summary sent twice after a `/compact` on opencode 2 (h #g361).
@@ -344,6 +344,13 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
   replay, so normal use answers it too. MCP elicitation as a form is parked in Future Features.
 
 ## In progress
+
+- 2026-12-23, maintainer, verbatim: "yes all fixes above seem nice and good and the regular sweep we do of all other haresses
+  agents etc to see if we can learn something nefty worth taking along". Three lanes, started 11:45:
+  - `occ-fixes-a`, branch `fix/december-four`, h #g362: items 1, 3, 4 and 5 of the proposed order.
+  - `occ-fixes-b`, branch `fix/images-and-resume-store`, h #g363: items 2 and 6.
+  - Research pass 4 (read-only), notes in the vault's `Research pass 4/`: what other agents shipped since 2026-11-10.
+  Then one release for the two PRs, and the research ranked for the maintainer to pick from.
 
 ## Done
 
