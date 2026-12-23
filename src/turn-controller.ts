@@ -531,7 +531,10 @@ function withCompactionWindow(state: TurnState, delayMs: number): number {
  * because the request goes out only now: it is still the one awaiting an
  * answer, counted from here. A failed compaction closes the same way, since
  * the CLI then sends the request as it is. A compaction typed as `/compact`
- * writes no `compacting` frame and changes nothing.
+ * writes the same `compacting` and closing frames (measured on 2.1.346, with
+ * no `requesting` before them), so it is held the same way; with no request
+ * waiting, nothing is re-timed. The plugin sends none: its messages are
+ * stamped `client_composed` (h #g276).
  */
 export function noteCompactionStatus(state: TurnState, msg: ClaudeStreamMessage): void {
   if (msg.type !== "system") return
