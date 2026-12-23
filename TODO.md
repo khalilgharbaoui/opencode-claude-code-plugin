@@ -163,18 +163,6 @@
   store refused, a rewind, a sibling carry that failed). No plugin log is kept for those days; the next case needs
   `OPENCODE_CLAUDE_CODE_LOG_FILE=1` and the `replaying the conversation as text` NOTICE's `reason`.
 
-- 2026-12-08, seen 2026-11-26 from Compass's control session: a second copy of a running session after "The
-  server restarted while you were working". An `opencode serve --service` process started at 21:50:51 and ran
-  again every session that was mid-turn ("Continuing after restart"), while the original Claude Code process of
-  at least one of them still lived under its pane's own `opencode serve --stdio`. Two copies of one subagent then
-  built the same feature in one repository for seven minutes; both edited the same module, which stopped loading.
-  16 sessions got a restart turn that evening. The restarted copy has no conversation history (it rebuilds the
-  task from the database), so it cannot know about the first. Find out whose it is: opencode's service resuming a
-  session whose process still runs, or the plugin starting a second `claude` for a session that already has one.
-  A likely fix on the plugin's side: one live process per session id (a lock taken before spawning, and a resume
-  that first looks for the old process). Until then agents follow the operator memory
-  `opencode-restart-duplicate-session`: check ListAgents and git before editing; the copy started first goes on.
-
 - 2026-12-11, from h #g336: on opencode 2 with `accounts`, opencode's own config plugin re-creates a bare
   `claude-code` provider from the seed's `provider.claude-code.models` block after the plugin expanded the seed
   away, holding stubs of those models (no price; output 32,000 where none was given). Measured on 2.5.1 before
@@ -453,6 +441,18 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 - 2026-12-23: **done** (v0.84.0, PR [#227](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/227)
   by @army113 with a maintainer follow-up, h #g346): Claude Opus 5.6 and Sonnet 5.6 registered at their published
   prices, Claude Code 2.1.354 as their floor, no fast twin for Opus 5.6.
+- 2026-12-23: **done, in review** (branch `fix/one-process-per-session`, h #g353): the second copy of a running
+  session after "The server restarted while you were working" (the 2026-12-08 backlog item, seen 2026-11-26).
+  Maintainer, verbatim: "ok do it and tend to the rest as well but please no long sleeps or waitig times just get
+  it all done". Whose: opencode's. 2.5.1's `serve --service` resumes every session marked mid-turn
+  (`time_suspended`, a bare timestamp with no owner) that is not active in its own process, so a second server
+  resumes sessions another live process still runs; each process's plugin then started its own `claude`. Fixed on
+  the plugin's side: a per-session claim under `$XDG_STATE_HOME/opencode-claude-code-plugin/session-claims/` (pid
+  plus start time), held only while a process writes to the session, so the second copy spawns nothing and ends on
+  one `▌ **running elsewhere:**` note; between turns a session still moves and resumes from the other process's
+  record. Live on 2.5.1 with a fake CLI. Not ours to fix: opencode still sends the restart turn (an owner on its
+  claim would stop it; not filed). The operator memory `opencode-restart-duplicate-session` can retire once this
+  ships.
 - 2026-12-13: **done** (v0.83.1, PR [#221](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/221), h #g344): extra usage reads no longer trip the
 - 2026-12-15: **done** (v0.83.3, PR [#218](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/218)
   by @army113 with a maintainer follow-up, h #g345): a first turn reports a seeded context reading instead of zeros,

@@ -16432,3 +16432,70 @@ Gate in the worktree: `npm run typecheck`, the full `npm test` with its exit cod
 PR carries `[skip-ci]` because the maintainer runs CI once on the release commit that merges this wave. Not done: a
 live opencode run of the form on a 2.1.353 CLI (the fake CLI's 2.1.293 covers the fallback through a real
 `doStream`), and a live Opus 4.5 turn (the free probe and the fake CLI's argv cover the mapping).
+
+## One Claude Code turn per opencode session across opencode processes (2026-12-23)
+
+h #g353. The TODO.md backlog entry of 2026-12-08: after opencode 2 wrote "The server restarted while you were
+working" into a session, two copies of that session worked at once.
+
+**Whose it is.** opencode's, and the plugin made it cost twice. Read out of the opencode 2.5.1 binary
+(`rg -a`): `SessionStore.claim` sets `session_v2.time_suspended` to a bare `Date.now()` when a turn starts and
+`release` sets it back to null; nothing records which process claimed it and nothing refreshes it.
+`ServerProcess.start` runs `SessionRestart.resumeSuspendedSessions` only for a server started as a service (`serve
+--service`), and that lists every session with `time_suspended` set, skips the ones active in ITS OWN process
+(`e.active`), and prompts each of the rest with a synthetic user message, "The server restarted while you were
+working. Continue from where you left off without repeating completed work." (description "Continuing after
+restart", metadata `notice: "restart"`, at most 10 resumes per session). A second server on the same database
+therefore resumes every session another live process is running. Read-only in `opencode.db`: 16 such messages at
+2026-11-26 21:50:51 local time, when a `serve --service` started beside the TUI's own server. Most of the 16 had
+seen no activity for twenty minutes or more (stale marks); `ses_de676c177ffeSk4YOhUZgLZwh4`, a `general` subagent on
+`claude-fable-5-2@appical` at `xhigh`, had a turn streaming since 21:47:35 (cost $0.0629 so far, 314,633 cache
+read), and the restart copy started its own turn at 21:50:54 and ran beside it until about 21:58, the two
+interleaving steps. The plugin logs of that day were not retained (`plugin.log.1` starts 2026-12-23). Each opencode
+process loads its own copy of the plugin, which knew only its own processes, so the second one spawned a second
+`claude` and resumed the same work.
+
+**What was built.** `src/session-claim.ts`, a claim per opencode session under
+`$XDG_STATE_HOME/opencode-claude-code-plugin/session-claims/`: `<session>.lock` (`{pid, start, at}`, written to a
+temporary file and linked into place, so creation is atomic) and `<session>.owner` (the last process that took the
+lock, renamed into place). The prologue claims after the budget stop and before the live model switch, the carry
+and any spawn. A lock held by another LIVE process refuses the turn: nothing is spawned or written to a CLI, one
+`▌ **running elsewhere:**` note names the pid and since when (an `error` part instead on compaction and
+`doGenerate`, for h #g214's reason), the finish is `{unified: "error", raw: "session_running_elsewhere"}`, and the
+log line is a NOTICE (16 sessions at once would have been 16 toasts at WARN). The marker is in
+`PLUGIN_NOTE_MARKERS`.
+
+**Held only while writing.** The lock is taken in the prologue with a 60 s pending hold, held for as long as a
+stream is attached (released in `cleanupTurn`), and kept past that only while a registered busy check says so:
+the session manager's `claudeSessionIsWriting` over the session's keys, which covers a proxied call parked across
+steps and a turn the CLI runs with nothing attached. It is settled where those end (`detachActiveProcess`, the
+child's exit, the interactive shim's exit) and by a 15 s unref'd sweeper. Holding it between turns would have
+pinned a session to whichever process touched it last, which breaks the TUI and a `serve` sharing sessions on
+purpose. So a turn the claim lets through may still find the `.owner` marker naming another process: the session
+was served elsewhere since this process last ran it, its idle child is now behind, and the prologue reloads the
+resume store (`reloadResumeStore`, the cache is per process) and stops that child (`releaseIdleForHandover`), so
+the turn `--resume`s from the record the other process wrote.
+
+**An abandoned claim frees itself.** A holder counts as alive only when `process.kill(pid, 0)` succeeds and its
+start time matches the recorded one within 2 s (`/proc/<pid>/stat` on Linux, `ps -o lstart=` with `LC_ALL=C`
+elsewhere; an unknown start trusts the pid). A crash or SIGKILL frees the session on the next turn, a reused pid
+reads as another process, and a slept process is still the holder of a turn that is still its own. A stale lock is
+renamed aside and checked before it is deleted, so two processes cleaning the same lock never delete a fresh one.
+An unreadable lock younger than 60 s refuses (a writer mid-create), older is removed. On exit a process removes its
+own locks only, and `session.deleted` removes the lock and the marker. Every IO failure fails open and the
+`default` affinity is never claimed. No option: the refusal only ever stops a second copy of a turn already
+running, and the fail-open paths keep it from stopping anything else.
+
+**Measured live** on opencode 2.5.1 with a fake `claude` whose turns stay open 60 s, everything under a scratch
+root with its own XDG dirs: server A (`serve`) ran a turn, its lock named A's pid and start time; server B (`serve
+--service`) started on the same database and at once wrote "Continuing after restart" into the session; B's plugin
+logged `this session's claude turn is running in another opencode process; not starting a second one` (pid A,
+`ageMs` 15,391), stored the note as the reply and finished `session_running_elsewhere`; there was still exactly one
+fake spawn, A's turn finished at 60 s, A's lock was gone and opencode cleared `time_suspended`. The idle handover
+was not run live (it needs two more full turns); `test/session-claim-stream.test.ts` covers it with a real second
+process. No model was called anywhere in this change.
+
+**Not covered.** opencode still sends the restart turn, so a refused session shows the synthetic message and the
+note; the fix that removes both is opencode's (an owner on the claim), and it was not filed. A peer process still
+running a plugin older than this one holds no claim, so the first restart after an upgrade can still double one
+turn. A second opencode on another machine sharing the database is out of reach of a local pid.

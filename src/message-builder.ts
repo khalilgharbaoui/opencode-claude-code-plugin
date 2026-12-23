@@ -36,6 +36,7 @@ import { expandShortCommand, ownCommandIn, type OwnCommandContext } from "./user
 import { MODEL_FALLBACK_MARKER } from "./model-fallback.js"
 import { parseSideQuestionContent } from "./side-question.js"
 import { STALE_BUILD_MARKER } from "./stale-build.js"
+import { SESSION_ELSEWHERE_MARKER } from "./session-claim.js"
 import { TURN_STATS_MARKER } from "./turn-stats.js"
 
 type Prompt = Parameters<LanguageModelV3["doGenerate"]>[0]["prompt"]
@@ -76,6 +77,7 @@ const PLUGIN_NOTE_MARKERS = [
   PROMPT_BLOCKED_MARKER,
   REQUEST_RESENT_MARKER,
   EXTRA_USAGE_MARKER,
+  SESSION_ELSEWHERE_MARKER,
 ]
 
 function isPluginNote(part: any): boolean {

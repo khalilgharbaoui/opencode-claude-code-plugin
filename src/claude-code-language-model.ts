@@ -180,7 +180,15 @@ import {
   transferClaudeSession,
   describeSessionKey,
   plannedResume,
+  releaseIdleForHandover,
 } from "./session-manager.js"
+import {
+  abandonSessionClaim,
+  attachSessionClaim,
+  claimSession,
+  formatSessionElsewhereNote,
+  type ClaimRecord,
+} from "./session-claim.js"
 import { interactiveSpawnEnv, spawnInteractiveProcess } from "./claude-session-wrapper.js"
 import { cancelKeepalivesForSession, noteGenerateKeepalive } from "./cache-keepalive.js"
 import { scheduleCacheKeepaliveAfterTurn } from "./cache-keepalive-wiring.js"
@@ -233,6 +241,7 @@ import {
   findResumePoint,
   findSiblingResumePoint,
   recordResumePoint,
+  reloadResumeStore,
 } from "./session-resume-store.js"
 import { recordSessionSpawn } from "./spawn-record-store.js"
 import {
@@ -789,6 +798,55 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
           usage: toUsage({ input_tokens: 0, output_tokens: 0 }),
           providerMetadata: {
             "claude-code": { path: "budget-stop", synthetic: true, usageUnavailable: true },
+          },
+        })
+        controller.close()
+      },
+    })
+    return { stream, request: { body: { text: "" } } }
+  }
+
+  /**
+   * A turn refused because another opencode process on this machine is still
+   * running this session's Claude Code turn (src/session-claim.ts, h #g353):
+   * nothing spawned, nothing sent. One `▌ **running elsewhere:**` note and an
+   * error finish, the shape a turn that served nothing has had since h #g214.
+   * The note is kept for a subagent too, because its parent reads it as the
+   * answer and it is exactly what the parent needs: the work is already being
+   * done, so do not start it again. A compaction writes no text (what it says
+   * is stored as the summary, h #g214) and a `doGenerate` turn's text is a
+   * return value, so both get an `error` part instead.
+   */
+  private sessionElsewhereStream(opts: {
+    sessionID: string
+    holder: ClaimRecord
+    textAllowed: boolean
+    warnings: SharedV3Warning[]
+  }): Awaited<ReturnType<LanguageModelV3["doStream"]>> {
+    log.notice("this session's claude turn is running in another opencode process; not starting a second one", {
+      sessionID: opts.sessionID,
+      pid: opts.holder.pid,
+      ageMs: Math.max(0, Date.now() - opts.holder.at),
+    })
+    const toUsage = this.toUsage.bind(this)
+    const text = formatSessionElsewhereNote(opts.holder)
+    const stream = new ReadableStream<LanguageModelV3StreamPart>({
+      start(controller) {
+        controller.enqueue({ type: "stream-start", warnings: opts.warnings })
+        if (opts.textAllowed) {
+          const id = generateId()
+          controller.enqueue({ type: "text-start", id } as any)
+          controller.enqueue({ type: "text-delta", id, delta: text })
+          controller.enqueue({ type: "text-end", id })
+        } else {
+          controller.enqueue({ type: "error", error: new Error(text) })
+        }
+        controller.enqueue({
+          type: "finish",
+          finishReason: { unified: "error" as const, raw: "session_running_elsewhere" },
+          usage: toUsage({ input_tokens: 0, output_tokens: 0 }),
+          providerMetadata: {
+            "claude-code": { path: "session-running-elsewhere", synthetic: true, usageUnavailable: true },
           },
         })
         controller.close()
@@ -1446,6 +1504,10 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
     // When this step began, before the prologue's own waits, so a fresh turn's
     // duration (h #g247) counts them as the operator's clock does.
     const turnStartedAt = Date.now()
+    // The opencode session whose cross-process claim this turn took, once it
+    // has (src/session-claim.ts, h #g353). Declared ahead of the abort helper
+    // below, which lets the claim go when the turn stops before its stream.
+    let claimedSession: string | null = null
     // How an abort observed before the CLI was ever asked for work ends the
     // turn: nothing spawned, nothing written, no `interrupt` for a turn this
     // doStream did not start, and proxy calls an earlier step left pending
@@ -1460,6 +1522,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
         reason: describeAbortReason(turnAbort.reason),
       })
       turnAbort.dispose()
+      if (claimedSession) abandonSessionClaim(claimedSession)
       const aborted = new ReadableStream<LanguageModelV3StreamPart>({
         start(controller) {
           controller.enqueue({ type: "stream-start", warnings })
@@ -2105,6 +2168,48 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
           child: isChildSession(budget.session),
           warnings,
         })
+      }
+    }
+
+    // One Claude Code turn per opencode session across every opencode process
+    // on this machine (src/session-claim.ts, h #g353). opencode 2's service
+    // resumes, when it starts, every session its database says was running,
+    // with no way to tell that another opencode server is still running it
+    // (measured 2026-11-26: two copies of one subagent built the same feature
+    // for eight minutes). Checked here, past every branch that answers without
+    // the CLI and before anything below moves this session's state (a live
+    // switch, a variant's child, a resume record, a transcript), so a refused
+    // turn changes nothing. Every failure to read the claim directory lets the
+    // turn through.
+    if (affinity !== "default") {
+      const claim = await claimSession(affinity)
+      if (!claim.ok) {
+        turnAbort.dispose()
+        return this.sessionElsewhereStream({
+          sessionID: affinity,
+          holder: claim.holder,
+          textAllowed: !compactionMode && mode !== "generate",
+          warnings,
+        })
+      }
+      claimedSession = affinity
+      if (turnAbort.aborted) return abortedBeforeWork("claiming the session")
+      // Another process served this session since this one last did, so a
+      // `claude` this process still has for it is missing whatever was added
+      // there: stop it and continue from the record that process wrote, the
+      // handover a rebuild makes between copies of the plugin (h #g269), across
+      // processes. Nothing here is writing (that process held the claim while
+      // it worked), and a fresh process has nothing to release at all.
+      if (claim.servedElsewhere) {
+        reloadResumeStore()
+        const released = await releaseIdleForHandover(affinity)
+        if (released.length > 0) {
+          log.notice("another opencode process served this session since; continuing from its record", {
+            sessionID: affinity,
+            released: released.length,
+          })
+        }
+        if (turnAbort.aborted) return abortedBeforeWork("handing the session over")
       }
     }
 
@@ -3715,6 +3820,13 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
             sessionKey: sk,
           })
         }
+
+        // The session's cross-process claim is this stream's from here until
+        // its teardown, which lets it go as soon as nothing in this process
+        // still runs the session's Claude turn (h #g353).
+        const releaseSessionClaimHold = claimedSession
+          ? attachSessionClaim(claimedSession)
+          : () => {}
 
         // One object holds the whole of this turn's mutable state
         // (src/turn-state.ts). Everything below reads and writes it instead of
@@ -5539,6 +5651,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
           // exists for one answer: end it and take its copy back off disk.
           // Its id was only ever this compaction key's (h #g284).
           if (compactionFork) void retireCompactionFork(sk, compactionFork, compactionForkDir)
+          releaseSessionClaimHold()
         }
 
         const procErrorHandler = (err: Error) => {
