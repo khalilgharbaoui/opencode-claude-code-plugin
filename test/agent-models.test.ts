@@ -1,8 +1,8 @@
 import "./isolate.js"
 import assert from "node:assert/strict"
-import { mkdirSync, mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { test } from "node:test"
 import {
   type AgentRecord,
@@ -10,6 +10,7 @@ import {
   _resetAgentRegistryForTests,
   agentDirectories,
   declaredAgentName,
+  fingerprintAgentDirectories,
   getAgentRegistry,
   installAgentRegistry,
   mergeAgentRecords,
@@ -30,6 +31,7 @@ import {
 import { buildAgentRegistry } from "../src/index.js"
 import { configureLogger, _resetLoggerForTests } from "../src/logger.js"
 import { setOpencodeProjectDirectory } from "../src/runtime-status.js"
+import { removeScratchTree } from "../src/tmp.js"
 
 const records: Record<string, AgentRecord> = {
   implementor: { mode: "subagent" },
@@ -266,6 +268,96 @@ test("another file's declared name never displaces a file's own name", async () 
   }
 })
 
+// --- agent files in folders, and primary agents (h #g362) ---------------------
+//
+// opencode reads `{agent,agents}/**/*.md` and `{mode,modes}/*.md` on both
+// majors and names an agent after its path below the directory, with `/`
+// whatever the system's separator is.
+
+const agentText = (model: string, mode = "subagent") => `---\nmode: ${mode}\nforceModel: ${model}\n---\nBody.\n`
+
+function scratchTree(files: Record<string, string>): { root: string; cleanup: () => void } {
+  const root = mkdtempSync(join(tmpdir(), "agent-tree-"))
+  for (const [file, text] of Object.entries(files)) {
+    const full = join(root, ...file.split("/"))
+    mkdirSync(dirname(full), { recursive: true })
+    writeFileSync(full, text)
+  }
+  // Links first: a recursive remove can go through a junction on Windows.
+  return { root, cleanup: () => removeScratchTree(root) }
+}
+
+test("an agent file in a folder is named after its path, as opencode names it", async () => {
+  const { root, cleanup } = scratchTree({
+    "project/agents/team/reviewer.md": agentText("claude-haiku-4-5"),
+    "project/agents/.hidden/deep/er.md": agentText("claude-haiku-4-5"),
+    "project/agents/team/alias.md": "---\nname: team-alias\nforceModel: claude-haiku-4-5\n---\n",
+    "project/agents/node_modules/pkg/README.md": "not an agent",
+    "global/agents/team/reviewer.md": agentText("claude-opus-5-5"),
+    "global/agents/reviewer.md": agentText("claude-opus-5-5"),
+    "global/agents/team/notes.txt": "ignored",
+  })
+  try {
+    const found = await readAgentMarkdownRecords([join(root, "project", "agents"), join(root, "global", "agents")])
+    assert.deepEqual(Object.keys(found).sort(), [
+      ".hidden/deep/er",
+      "reviewer",
+      "team-alias",
+      "team/alias",
+      "team/reviewer",
+    ])
+    assert.equal(found["team/reviewer"].forceModel, "claude-haiku-4-5", "the project's file wins, by its whole name")
+    assert.equal(found["team/reviewer"].prompt, "Body.")
+    assert.equal(found.reviewer.forceModel, "claude-opus-5-5", "a file of the same base name is another agent")
+    assert.deepEqual(found["team-alias"], found["team/alias"])
+    assert.equal(resolveAgentModel("team/reviewer", "claude-opus-5-5@work", { records: found }), "claude-haiku-4-5@work")
+  } finally {
+    cleanup()
+  }
+})
+
+test("a mode folder holds primary agents, right in it only, and wins over an agent file", async () => {
+  const { root, cleanup } = scratchTree({
+    "modes/plan.md": agentText("claude-haiku-4-5", "subagent"),
+    "modes/sub/ignored.md": agentText("claude-haiku-4-5"),
+    "mode/ship.md": "Just a prompt.\n",
+    "agents/plan.md": agentText("claude-opus-5-5"),
+  })
+  try {
+    const found = await readAgentMarkdownRecords(["modes", "mode", "agents", "agent"].map((name) => join(root, name)))
+    assert.deepEqual(Object.keys(found).sort(), ["plan", "ship"])
+    assert.deepEqual(found.plan, { mode: "primary", forceModel: "claude-haiku-4-5", prompt: "Body." })
+    assert.deepEqual(found.ship, { mode: "primary", prompt: "Just a prompt." })
+    // Primary, so the default for subagents is not its model.
+    const defaults = { records: found, defaultSubagentModel: "claude-haiku-4-5" }
+    assert.equal(resolveAgentModel("ship", "claude-opus-5-5", defaults), "claude-opus-5-5")
+  } finally {
+    cleanup()
+  }
+})
+
+test("a linked folder is followed and a link that leads back ends", async () => {
+  const { root, cleanup } = scratchTree({
+    "agents/own.md": agentText("claude-haiku-4-5"),
+    "elsewhere/shared.md": agentText("claude-haiku-4-5"),
+    "other/more.md": agentText("claude-haiku-4-5"),
+  })
+  try {
+    // "junction" is what Windows allows without a privilege; ignored elsewhere.
+    const link = (target: string, at: string) => symlinkSync(join(root, target), join(root, ...at.split("/")), "junction")
+    link("elsewhere", "agents/team")
+    link("agents", "agents/self")
+    // Two folders outside the tree that link to each other.
+    link("other", "elsewhere/other")
+    link("elsewhere", "other/back")
+    link("nowhere", "agents/broken")
+    const found = await readAgentMarkdownRecords([join(root, "agents")])
+    assert.deepEqual(Object.keys(found).sort(), ["own", "team/other/more", "team/shared"])
+    assert.equal(typeof (await fingerprintAgentDirectories([join(root, "agents")])), "string")
+  } finally {
+    cleanup()
+  }
+})
 test("readAgentMarkdownRecords skips directories that do not exist", async () => {
   assert.deepEqual(
     await readAgentMarkdownRecords([join(tmpdir(), "no-such-agent-dir")]),
@@ -405,10 +497,14 @@ test("parseAgentFrontmatter reads cacheTtl", () => {
   )
 })
 
-test("agentDirectories covers both names, project before global", () => {
+test("agentDirectories covers all four names, project before global", () => {
   assert.deepEqual(agentDirectories("/home/k", "/work/app"), [
+    join("/work/app", ".opencode", "modes"),
+    join("/work/app", ".opencode", "mode"),
     join("/work/app", ".opencode", "agents"),
     join("/work/app", ".opencode", "agent"),
+    join("/home/k", ".config", "opencode", "modes"),
+    join("/home/k", ".config", "opencode", "mode"),
     join("/home/k", ".config", "opencode", "agents"),
     join("/home/k", ".config", "opencode", "agent"),
   ])
@@ -566,6 +662,31 @@ test("an edited agent file that declares its own name applies under that name to
   }
 })
 
+test("an edit, a new folder and a folder taken away all apply on the next look", async () => {
+  _resetAgentRegistryForTests()
+  const { dir, cleanup } = scratchAgents()
+  try {
+    mkdirSync(join(dir, "team"))
+    writeAgent(join(dir, "team", "reviewer.md"), agentFile(["mode: subagent", "forceModel: claude-haiku-4-5"]))
+    const start = Date.now()
+    await installAgentRegistry({ directories: [dir], overlay: {}, now: start })
+    assert.equal(resolveAgentModel("team/reviewer", "claude-opus-5-5"), "claude-haiku-4-5")
+
+    writeAgent(join(dir, "team", "reviewer.md"), agentFile(["mode: subagent", "forceModel: claude-fable-5-2"]))
+    mkdirSync(join(dir, "ops", "night"), { recursive: true })
+    writeAgent(join(dir, "ops", "night", "watch.md"), agentFile(["mode: subagent", "forceModel: claude-haiku-4-5"]))
+    assert.equal(await refreshAgentRegistry(start + AGENT_REGISTRY_RECHECK_MS), true)
+    assert.equal(resolveAgentModel("team/reviewer", "claude-opus-5-5"), "claude-fable-5-2")
+    assert.equal(resolveAgentModel("ops/night/watch", "claude-opus-5-5"), "claude-haiku-4-5")
+
+    rmSync(join(dir, "team"), { recursive: true })
+    assert.equal(await refreshAgentRegistry(start + 2 * AGENT_REGISTRY_RECHECK_MS), true)
+    assert.equal(resolveAgentModel("team/reviewer", "claude-opus-5-5"), "claude-opus-5-5")
+  } finally {
+    cleanup()
+    _resetAgentRegistryForTests()
+  }
+})
 test("a value opencode 1 only copied out of the file follows the file", async () => {
   // opencode 1 spreads every agent file's frontmatter into `config.agent`, so
   // the config overlay echoes the file as it was when the plugin was set up.

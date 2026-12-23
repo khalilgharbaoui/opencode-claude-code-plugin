@@ -100,20 +100,17 @@
 ## Backlog
 
 **Proposed order, 2026-12-23** (asked for by the maintainer: "list the prioritized backlog?"; 1 to 6 agreed the same day). Details in the
-entries below and in the vault's `Future Features.md`.
+entries below and in the vault's `Future Features.md`. 1 to 6 are done (h #g362, h #g363); the number is kept.
 
-1. The summary sent twice after a `/compact` on opencode 2 (h #g361).
-3. A read deny with a comma in its pattern is split by Claude Code and does not hold (h #g331).
-4. The effort Claude really uses shown for Opus 5.6 and Sonnet 5.6 when none is set, `defaultVariant` (h #g351).
-5. Agent files in subfolders get none of the plugin's keys (h #g332).
 7. Features: a per-agent `autoCompactWindow`, smart approval through Claude's classifier, a second-opinion agent.
 
 Everything else is small, a check, or waits on something outside this repository.
 
-- 2026-12-23, found in the live check of h #g361, low: the first message after a `/compact` on opencode 2 carries the
-  `<conversation-checkpoint>` twice, once inside `<conversation_history>` and once as part of the current message,
-  because opencode puts the checkpoint in a user message of its own right before the new one. A long summary is paid
-  for twice on that one turn. Not new in v0.86.1.
+- 2026-12-23, found in h #g362, a protection that does not hold: an opencode read deny holding `[...]` or starting with
+  `!` is literal to opencode and pattern syntax to Claude Code. Measured on 2.1.356: a deny of `r[1].txt` refuses
+  `r1.txt` and leaves `r[1].txt` readable, one of `!bang.txt` refuses nothing, and the doctor lists both as denied. A
+  Next.js `app/[id]/*` is the likely case. Fix: escape them in `translateReadPattern` (`\[`, `\]`, `\!` held on the
+  flag and in the settings), then drop the caveat in `docs/configuration/permissions.md` and the skill.
 
 - 2026-12-23, found in h #g361, low: on opencode 2 with the interactive transport, `/compact` still types opencode's
   whole system prompt into the TUI, as the summary's "instructions" (`compactionInstructions` in
@@ -137,9 +134,6 @@ Everything else is small, a check, or waits on something outside this repository
   on): `subagent_join` gives `shell` a `persistent` field the proxied `bash` def does not offer (h #g308 adds only
   `background`) and shortens the dispatch answer. Measure it before it becomes a default. `codemode_wait` and
   `idle_compaction`, listed here before, were removed in 2.6.7 (h #g360).
-- 2026-12-23, from h #g351: opencode 2.6 adds `Model.experimental.defaultVariant`, and Claude Code 2.1.354 starts
-  Opus 5.6 and Sonnet 5.6 at `medium` when no effort is set. Declaring `defaultVariant: "medium"` on those two would
-  make opencode's picker show the effort that really runs. Maintainer decision, not yet asked.
 - 2026-12-23, from h #g351: opencode 2.6's `experimental.step` hook (one call per session step) is unused here; a
   candidate for the progress line or the turn history, nothing planned.
 - 2026-12-23, from h #g351, watch: Claude Code 2.1.348 says `claude -p` stops before a Claude plan's chat continues
@@ -185,9 +179,6 @@ Everything else is small, a check, or waits on something outside this repository
   aren't fetched (every plugin spawn), from Opus 4.8 on, and asks hosts to mark relayed text `isSynthetic: true`.
   Measure how a message forwarded beside a proxied tool result (h #g204) is framed with and without the mark, and
   whether the plugin can tell opencode's own notices (background shell, mail watch) from the operator's messages.
-- 2026-11-30, from h #g331, low: `mapReadRules` passes an opencode read deny whose pattern holds a comma as one
-  `Read(...)` argument, and Claude Code splits it there (since 2.1.326 with a startup warning). Refuse such a
-  pattern with a kebab reason, or carry it in `--settings`' `permissions.deny`. A default install maps nothing.
 - 2026-11-30, from h #g331, low: Claude Code 2.1.332's `system`/`task_list_statuses` frame (`@internal`) sets task
   statuses Claude Code changes itself, with no `TaskUpdate` call; the todo ledger (h #g85) ignores it. Measure
   when it is sent (with `enableTodoTools`) before reading it.
@@ -213,11 +204,11 @@ Everything else is small, a check, or waits on something outside this repository
   told to leave out, without its own system prompt, and with no way to make the forced tool call. Off unless the
   flag is on; measure with it on, then route a history-less or tool-forcing generate elsewhere (`leanGenerate`'s
   lean `claude -p`, or a refusal) or serve it.
-- 2026-11-30, from h #g332, low: opencode reads agent files recursively (`{agent,agents}/**/*.md`, an agent in a
-  subfolder is `team/reviewer`) and primary agents from `{mode,modes}/*.md`; the plugin reads only the top level
-  of `agents/` and `agent/`, so such an agent gets none of its plugin keys (`forceModel` and the rest).
-  Pre-existing on both majors.
 
+- 2026-12-23, found in h #g362, docs only, low: opencode 1.19.5's source keys an agent file by its frontmatter `name:`
+  (`{ name, ...md.data }`), while `docs/configuration/subagents.md`, `docs/opencode-2.md`, the skill and h #g332 say
+  opencode 1 names it after the file. The registry holds both names, so nothing breaks. Check with a live opencode 1,
+  then correct the four texts.
 - 2026-11-14, found while fixing h #g312, not fixed (not in that PR's scope): dcp's `compact`
   message reference (`\n@1044@`) is not stripped in two places that strip its XML form.
   `src/claude-session-wrapper.ts` (the interactive transport types it into the TUI with the

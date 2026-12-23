@@ -589,17 +589,18 @@ function isConversationMessage(msg: { role: string }): boolean {
  * `messages` renders an explicit run of messages instead of the prompt's own
  * history: the stretch a reused Claude session missed while the conversation
  * ran under another session key (issue #114). The whole run is rendered, on the
- * same budget; the default renders everything before the prompt's last message.
+ * same budget. The default ends at the last assistant message, because
+ * `getClaudeUserMessage` sends everything after it, whole, as the current
+ * message (h #g362).
  */
 export function compactConversationHistory(
   prompt: Prompt,
   opts: { mode?: "fresh-session" | "compaction"; messages?: Prompt; omitSystem?: boolean } = {},
 ): string | null {
   const mode = opts.mode ?? "fresh-session"
-  prompt = filterSideQuestionHistory(prompt)
 
   if (mode === "compaction") {
-    return buildCompactionHistory(prompt, opts.omitSystem === true)
+    return buildCompactionHistory(filterSideQuestionHistory(prompt), opts.omitSystem === true)
   }
 
   if (opts.messages) {
@@ -612,13 +613,28 @@ export function compactConversationHistory(
   // subagent's whole answer vanished: the assistant message kept a
   // `[Called 1 tool(s): task]` placeholder and the result it referred to was
   // never rendered at all.
-  const conversationMessages = prompt.filter(isConversationMessage)
+  //
+  // It ends where the current message begins. Everything but the prompt's last
+  // message used to go in, so whatever else followed the last reply went out
+  // twice, the copy in here clipped: opencode 2's compaction checkpoint, a
+  // message whose turn failed before it was answered, an instruction update.
+  // The boundary is found before the asides are filtered out, on the same
+  // prompt `getClaudeUserMessage` looks at.
+  const history = filterSideQuestionHistory(
+    prompt.slice(0, currentMessageStart(prompt)),
+  ).filter(isConversationMessage)
+  return history.length === 0 ? null : renderReplay(history)
+}
 
-  if (conversationMessages.length <= 1) {
-    return null
-  }
-
-  return renderReplay(conversationMessages.slice(0, -1))
+/**
+ * Where the current message begins: right after the last assistant message.
+ * What precedes it is history, what follows it is sent whole, so a message is
+ * on exactly one side (h #g362).
+ */
+function currentMessageStart(prompt: Prompt): number {
+  let start = prompt.length
+  while (start > 0 && prompt[start - 1].role !== "assistant") start--
+  return start
 }
 
 /**
@@ -937,11 +953,16 @@ export function getClaudeUserMessage(
    * a caller does not supply it we keep the old unconditional block, so a
    * forgotten call site degrades to today's behaviour rather than breaking
    * the proxy round-trip.
+   *
+   * A replay starts a session that issued no call at all, and the result is
+   * nowhere else in the envelope, so there it is always text (h #g362).
    */
+  const issuedByThisSession = (id: string): boolean =>
+    (compactionMode || !includeHistoryContext) && (!cliToolCallIds || cliToolCallIds.has(id))
   const pushToolResult = (part: any): void => {
     const id = part.toolCallId
     const text = getToolResultText(part)
-    if (!cliToolCallIds || cliToolCallIds.has(id)) {
+    if (issuedByThisSession(id)) {
       content.push({ type: "tool_result", tool_use_id: id, content: text })
       return
     }
@@ -1022,14 +1043,8 @@ Now continuing with the current message:
     }
   }
 
-  // Find messages since last assistant message
-  const messages: typeof prompt = []
-  for (let i = prompt.length - 1; i >= 0; i--) {
-    if (prompt[i].role === "assistant") break
-    messages.unshift(prompt[i])
-  }
-
-  for (const msg of messages) {
+  // Every message since the last assistant message, which a replay leaves out.
+  for (const msg of prompt.slice(currentMessageStart(prompt))) {
     if (msg.role === "user") {
       if (parseSideQuestionContent(msg.content) !== null) continue
       if (typeof msg.content === "string") {

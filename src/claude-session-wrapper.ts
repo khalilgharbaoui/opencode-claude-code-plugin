@@ -44,6 +44,9 @@ export interface InteractiveSpawnOptions {
   proxyServer?: ProxyMcpServer | null
   /** permissions.allow rules (e.g. mcp__server__*, Bash, Edit). */
   permissionsAllow?: string[]
+  /** permissions.deny rules `--disallowedTools` would cut apart
+   *  (`splitReadDenies`). */
+  permissionsDeny?: string[]
   /** `--restricted`, for the read-only preset (`interactivePermissionPosture`). */
   restricted?: boolean
   /**
@@ -295,9 +298,10 @@ export function interactiveExtraArgs(opts: InteractiveSpawnOptions): string[] {
   // flag once, so pushing a second occurrence would silently drop the first
   // rather than merge it.
   const flagSettings: Record<string, unknown> = {}
-  if (opts.permissionsAllow && opts.permissionsAllow.length > 0) {
-    flagSettings.permissions = { allow: opts.permissionsAllow }
-  }
+  const permissions: { allow?: string[]; deny?: string[] } = {}
+  if (opts.permissionsAllow && opts.permissionsAllow.length > 0) permissions.allow = opts.permissionsAllow
+  if (opts.permissionsDeny && opts.permissionsDeny.length > 0) permissions.deny = opts.permissionsDeny
+  if (permissions.allow || permissions.deny) flagSettings.permissions = permissions
   if (opts.fastMode) {
     flagSettings.fastMode = true
   }

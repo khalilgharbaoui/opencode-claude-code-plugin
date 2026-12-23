@@ -31,10 +31,11 @@
  *
  * ## What Claude Code accepts (measured on 2.1.293, headless `--print`)
  *
- * `--disallowedTools 'Read(<pattern>)'` is enough: a parenthesised path rule
- * is accepted on the flag the plugin already passes, so no `--settings`
- * `permissions.deny` layer is needed. Measured behaviour of the forms this
- * module emits:
+ * `--disallowedTools 'Read(<pattern>)'` takes a parenthesised path rule, on
+ * the flag the plugin already passes. It is a LIST, though, so a pattern that
+ * holds the list's own punctuation can be cut into pieces that match nothing;
+ * those go into the `--settings` object instead (`splitReadDenies`, h #g362).
+ * Measured behaviour of the forms this module emits:
  *
  *   - `Read(**)` refuses every read.
  *   - `Read(*.env)`, the exact slash-free form this module emits for
@@ -372,7 +373,10 @@ export function translateReadPattern(
 
 /** What the spawn, the doctor and the startup block each read. */
 export interface MappedReadRules {
-  /** `Read(<pattern>)` entries for `--disallowedTools`, in opencode's order. */
+  /**
+   * Every enforced `Read(<pattern>)` rule, in opencode's order.
+   * `splitReadDenies` says which way each one reaches the CLI.
+   */
   deny: string[]
   /**
    * opencode patterns whose effect is `ask`, including its own `*.env`
@@ -464,6 +468,41 @@ export function mapReadRules(
   return { deny, ask, unmapped, shadowedAllows }
 }
 
+/** The two ways a deny rule reaches one `claude` spawn. */
+export interface ReadDenyCarriers {
+  /** For `--disallowedTools`. */
+  flag: string[]
+  /** For `permissions.deny` in the spawn's one `--settings` object. */
+  settings: string[]
+}
+
+/** What `--disallowedTools` reads as its own syntax inside `Read(...)`. */
+const FLAG_LIST_PUNCTUATION = /[,\s()]/
+
+/**
+ * Which way each `Read(<pattern>)` rule goes (h #g362).
+ *
+ * The CLI cuts a `--disallowedTools` value at a comma or a space outside
+ * parentheses. A comma alone is safe, because `Read(` is still open there, but
+ * a `)` in the pattern closes it early: `Read(w),z.txt)` became two rules that
+ * match nothing and the file stayed readable, with exit 0 and nothing on
+ * stderr (2.1.322, 2.1.332, 2.1.346 and 2.1.356). `permissions.deny` in
+ * `--settings` is a JSON array, so nothing is cut, and it held for every form
+ * tried on the same four versions, under `--dangerously-skip-permissions` too.
+ *
+ * Anything holding that punctuation goes there, not only the shapes measured
+ * to fail, so this does not depend on how the CLI's splitter counts. Every
+ * other pattern stays on the flag, which leaves those spawns as they were.
+ */
+export function splitReadDenies(deny: readonly string[]): ReadDenyCarriers {
+  const flag: string[] = []
+  const settings: string[] = []
+  for (const rule of deny) {
+    const pattern = rule.slice("Read(".length, -1)
+    ;(FLAG_LIST_PUNCTUATION.test(pattern) ? settings : flag).push(rule)
+  }
+  return { flag, settings }
+}
 export interface ReadRuleMappingInput {
   /** Config layers, lowest precedence first (`opencodeConfigLayers`). */
   layers: readonly Record<string, unknown>[]

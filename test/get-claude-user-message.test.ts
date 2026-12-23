@@ -672,7 +672,14 @@ test("a compaction turn sends no tool_result blocks at all", () => {
 })
 
 test("the fresh-session history keeps tool inputs and result bodies", () => {
-  const history = compactConversationHistory(subtaskPrompt())
+  // Answered since, so the call and its result are history (h #g362).
+  const history = compactConversationHistory(
+    p([
+      ...subtaskPrompt(),
+      { role: "assistant", content: [{ type: "text", text: "Summarized." }] },
+      { role: "user", content: [{ type: "text", text: "thanks, next" }] },
+    ]),
+  )
   assert.ok(history, "there is prior conversation to render")
   assert.match(history!, /We decided X because of Y\./, "the result body survives, not just a count")
   assert.match(history!, /\[tool_use:task\(/, "and the call that produced it is named with its input")

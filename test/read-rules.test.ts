@@ -21,11 +21,14 @@ import {
   mapReadRules,
   resolveReadRuleMapping,
   resolveReadRules,
+  splitReadDenies,
   translateReadPattern,
   wildcardMatch,
   type ReadRule,
 } from "../src/read-rules.js"
+import { interactiveExtraArgs } from "../src/claude-session-wrapper.js"
 import { resolveDisallowedTools } from "../src/proxy-mcp.js"
+import { buildCliArgs } from "../src/session-manager.js"
 
 const HOME = "/home/tester"
 
@@ -273,6 +276,49 @@ test("read rules are appended to --disallowedTools after the proxy names", () =>
   assert.deepEqual(resolveDisallowedTools({ extraDisallowedTools: ["Write"] }), ["Write"])
 })
 
+// h #g362. `--disallowedTools` is a list the CLI parses, so `Read(w),z.txt)`
+// became `Read(w)` and `z.txt)` there and the file stayed readable, silently.
+// The same rule in `--settings` `permissions.deny` held.
+test("a deny holding the flag's own punctuation is carried in the settings, never on the flag", () => {
+  const cut = ["w),z.txt", "w) y.txt", "a,b.txt", "*.{pem,key}", "p(1).txt", "with space.txt", "tab\there"]
+  const plain = ["*.env", "secrets/*", "x.pem", "/etc/ssl/*", "r[1].txt"]
+  const deny = denies([{ permission: { read: Object.fromEntries([...plain, ...cut].map((p) => [p, "deny"])) } }])
+  assert.equal(deny.length, plain.length + cut.length, "every one of them is still reported as enforced")
+  assert.deepEqual(splitReadDenies(deny), {
+    flag: ["Read(*.env)", "Read(secrets/**)", "Read(x.pem)", "Read(//etc/ssl/**)", "Read(r[1].txt)"],
+    settings: cut.map((pattern) => `Read(${pattern})`),
+  })
+  assert.deepEqual(splitReadDenies([]), { flag: [], settings: [] })
+})
+
+test("the one --settings object holds the denies beside its other keys", () => {
+  const settingsOf = (args: string[]) => {
+    assert.equal(args.filter((arg) => arg === "--settings").length, 1, "the CLI takes --settings once")
+    return JSON.parse(args[args.indexOf("--settings") + 1]!)
+  }
+  const base = { sessionKey: "read-denies", skipPermissions: true }
+  const cliVersion = { major: 2, minor: 1, patch: 356, raw: "2.1.356" }
+  assert.deepEqual(
+    settingsOf(
+      buildCliArgs({ ...base, cliVersion, claudeMdExcludes: ["/w/AGENTS.md"], permissionsDeny: ["Read(a,b)"] }),
+    ),
+    { claudeMdExcludes: ["/w/AGENTS.md"], permissions: { deny: ["Read(a,b)"] } },
+  )
+  // Not gated: an unknown version must not lose a protection in silence.
+  assert.deepEqual(settingsOf(buildCliArgs({ ...base, permissionsDeny: ["Read(a,b)"] })), {
+    permissions: { deny: ["Read(a,b)"] },
+  })
+  assert.ok(!buildCliArgs({ ...base, permissionsDeny: [] }).includes("--settings"))
+
+  assert.deepEqual(
+    settingsOf(interactiveExtraArgs({ cwd: "/w", permissionsAllow: ["Bash"], permissionsDeny: ["Read(a,b)"] })),
+    { permissions: { allow: ["Bash"], deny: ["Read(a,b)"] } },
+  )
+  assert.deepEqual(settingsOf(interactiveExtraArgs({ cwd: "/w", permissionsDeny: ["Read(a,b)"] })), {
+    permissions: { deny: ["Read(a,b)"] },
+  })
+  assert.ok(!interactiveExtraArgs({ cwd: "/w", permissionsDeny: [] }).includes("--settings"))
+})
 // ---------------------------------------------------------------------------
 // The argv a real doStream produces
 // ---------------------------------------------------------------------------
@@ -377,17 +423,26 @@ test(
   "a real spawn carries the operator's read denies, and `mapReadRules: false` removes them",
   { skip: process.platform === "win32", timeout: 30_000 },
   async () => {
-    const config = { permission: { read: { "*.env": "deny", "secrets/*": "deny" } } }
+    const config = { permission: { read: { "*.env": "deny", "secrets/*": "deny", "w),z.txt": "deny" } } }
+    const settingsIn = (argv: string[]) =>
+      argv.includes("--settings") ? JSON.parse(argv[argv.indexOf("--settings") + 1]!) : {}
 
-    const on = disallowedIn(await argvForSpawn({ id: "on", config }))
+    const onArgv = await argvForSpawn({ id: "on", config })
+    const on = disallowedIn(onArgv)
     assert.ok(on.includes("Read(*.env)"), `expected Read(*.env) in ${JSON.stringify(on)}`)
     assert.ok(on.includes("Read(secrets/**)"), `expected the subtree rule in ${JSON.stringify(on)}`)
+    assert.ok(!on.some((entry) => entry.includes("z.txt")), `the flag would cut it: ${JSON.stringify(on)}`)
+    assert.deepEqual(settingsIn(onArgv).permissions, { deny: ["Read(w),z.txt)"] })
 
-    const off = disallowedIn(await argvForSpawn({ id: "off", config, mapReadRules: false }))
+    const offArgv = await argvForSpawn({ id: "off", config, mapReadRules: false })
+    const off = disallowedIn(offArgv)
     assert.ok(!off.some((entry) => entry.startsWith("Read(")), JSON.stringify(off))
+    assert.equal(settingsIn(offArgv).permissions, undefined)
 
     // opencode's defaults alone are asks, so a default install sends nothing.
-    const bare = disallowedIn(await argvForSpawn({ id: "bare", config: {} }))
+    const bareArgv = await argvForSpawn({ id: "bare", config: {} })
+    const bare = disallowedIn(bareArgv)
     assert.ok(!bare.some((entry) => entry.startsWith("Read(")), JSON.stringify(bare))
+    assert.equal(settingsIn(bareArgv).permissions, undefined)
   },
 )

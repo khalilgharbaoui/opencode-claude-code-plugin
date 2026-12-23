@@ -679,7 +679,8 @@ export interface ClaudeCodeProviderSettings {
    * What is mapped, and what is not:
    *   - a `deny` becomes `--disallowedTools "Read(<pattern>)"`, which covers
    *     every file-reading tool the CLI has (its own rule validator says
-   *     Read rules are the only file rules matched);
+   *     Read rules are the only file rules matched), or `permissions.deny` in
+   *     `--settings` when the flag could cut the pattern in two;
    *   - an `ask` is NOT turned into a deny. A headless spawn runs with the
    *     skip flag and has nobody to ask, and opencode's own `*.env` default
    *     is an `ask`, so denying it would refuse reads the operator expects to

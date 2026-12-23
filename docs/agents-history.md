@@ -17096,6 +17096,109 @@ was the model. The settings file with a finding was reported once with two accou
 **Not run.** oh-my-opencode beside the plugin in a live opencode 1 (`opencode1` ignores scratch XDG directories, and
 its code was not to be run), a live compaction on opencode 1, and the hard link on Windows outside the CI job.
 
+## Four small backlog items: a summary sent twice, read denies the flag splits, agent files in subfolders, `defaultVariant` (2026-12-23)
+
+h #g362. The maintainer approved the list ("yes all fixes above seem nice and good"), one lane, one PR. Claude Code
+2.1.322, 2.1.332, 2.1.346 and 2.1.356 were run against a fake API with a made-up key and a scratch config dir, so no
+model was called for the probes; opencode 2.6.7, 2.5.1 and 1.19.5 were read at their tags.
+
+**1. Every message of a replayed turn goes out once.** h #g361 saw the `<conversation-checkpoint>` twice in the first
+envelope after a `/compact` on opencode 2.6.7. The cause was not the checkpoint. `compactConversationHistory` rendered
+everything but the prompt's LAST message, while `getClaudeUserMessage` sends everything after the last ASSISTANT
+message as the current one, so any other message in that tail was in both, on both majors: a message whose turn
+failed before it was answered, a `<system-update>`, an opencode-side tool result, and the failover continuation (the
+unanswered message plus the plugin's own note).
+- The replay now ends at the last assistant message. The tail stays in the current message because that copy is whole:
+  the replay clips a message at 12,000 characters, 2,000 when older.
+- After a compaction nothing is left for the replay, so there is no `<conversation_history>` block.
+- A trailing tool result had a second copy in the replay to fall back on. It has none now, so on a replay it is always
+  text: a fresh session issued no call that a `tool_result` block could answer.
+- The boundary is found on the unfiltered prompt. Filtering the `/btw` exchange out first would put an unanswered
+  message before it on neither side.
+- The catch-up (`findMissedMessages`) already ended at the last reply, and the compaction transcript is a branch of its
+  own. A rewind that replays loses nothing: what left the replay is in the current message. An account-group fresh
+  start still replays nothing.
+
+**2. A read deny the flag cuts in two is carried in `--settings`.** h #g331 read out of the binary that Claude Code
+splits `--disallowedTools` at a comma, and concluded that a deny whose pattern holds one does not hold. Measured now
+with the CLI's own Read, `--dangerously-skip-permissions` and a fake API that asks for each file, the same on 2.1.322,
+2.1.332, 2.1.346 and 2.1.356:
+
+| pattern | on the flag | in `permissions.deny` |
+|---|---|---|
+| `a,b.txt`, `*,*`, `secrets,old/**`, `u(,v.txt` | refused | refused |
+| `w),z.txt` | **read** | refused |
+| `p(1).txt`, `with space.txt` (2.1.356 only) | refused | refused |
+| `w) y.txt` (2.1.356 only) | **read** | refused |
+
+- The splitter counts parentheses, so a comma inside `Read(...)` is safe until a `)` in the pattern closes it. The hole
+  is narrower than the backlog said, and silent: exit 0, nothing on stderr, and the doctor listed the rule as denied.
+- `permissions.deny` in the one `--settings` object held for all of them, alone and beside `--disallowedTools`. An
+  operator's own deny in the project's `.claude/settings.json` stayed in force next to it, and a live
+  `apply_flag_settings {effortLevel}` did not drop it (2.1.322 and 2.1.356), so a live effort switch is safe.
+- The real TUI on 2.1.356, in a private tmux against the same fake API: `w),z.txt` and `w) y.txt` readable with the flag,
+  refused through the settings, `permissions.allow` beside them.
+- Every pattern with a comma, whitespace or a parenthesis takes that way, not only the two shapes that failed, so
+  nothing here depends on how the CLI counts. All others stay on the flag, and those spawns are byte-identical.
+- Braces: Claude's `*.{pem,key}` refused only a file literally named `x.{pem,key}`, and opencode's `Wildcard.match`
+  escapes braces, so the two agree and the pattern protects neither `x.pem` nor `x.key`. The docs say so now.
+
+**Found on the way, left alone** (backlog): `[...]` and a leading `!` are literal in opencode and pattern syntax in
+Claude. `Read(r[1].txt)` refused `r1.txt` and left `r[1].txt` readable, `Read(!bang.txt)` refused nothing, and the
+doctor lists both as denied. `\[`, `\]` and `\!` held, on the flag and in the settings.
+
+**3. The agent files opencode reads.** Read at 1.19.5 (`packages/opencode/src/config/agent.ts`, `config/entry-name.ts`),
+2.5.1 and 2.6.7 (`packages/core/src/config/plugin/agent.ts`, identical in the two): `{agent,agents}/**/*.md`, then
+`{mode,modes}/*.md` with `mode: "primary"` set over whatever the file says, both globs with `dot` and `follow`. The name
+is the path relative to the config directory with `\` turned into `/`, the first folder and `.md` taken off. Later
+documents win: global before project, agents before modes, and on opencode 2 the paths sorted, so `agents` over `agent`.
+opencode 1 leaves that last pair to the glob's own order.
+- The plugin read only the files right in `agents/` and `agent/`, so `agents/team/reviewer.md` ran without its
+  `forceModel`, `reasoningEffort`, `cacheTtl`, caps and `fallbackModels`, and outside `defaultSubagentModel`, on both
+  majors. On opencode 1 the frontmatter is also copied into `config.agent`, which covered part of it.
+- Links are followed, as the glob does. A link back to a folder it was reached through ends there: `glob` with `follow`
+  repeats such a folder, and a name like `self/self/own` is no agent anyone wrote.
+- opencode 2's scan leaves out `node_modules`, `.git`, `.venv`, `venv` and `__pycache__`; opencode 1's does not. The
+  plugin skips them on both, because nothing in them sets a plugin key.
+- Cost of one look (at most every 2 s), median of 300 on this Mac: 40 files in one folder 0.15 ms before and after, 40
+  files in 10 folders 0.45 ms, the maintainer's own directories 0.10 ms before and 0.18 ms after.
+- A consequence on upgrade: `defaultSubagentModel`, `defaultSubagentCacheTtl` and the default caps now reach a
+  `mode: subagent` file in a folder. That is what those options say they do.
+- **Read on the way:** opencode 1.19.5 spreads the frontmatter over the file's name (`{ name, ...md.data }`) and keys the
+  agent by the result, so a `name:` names the agent there as well, unlike h #g332's reading of 1.19.6. The registry holds
+  both names, so nothing depends on it.
+
+**4. `defaultVariant` is not declared.** The idea (h #g351) was that opencode's picker would show the effort that really
+runs. Read at 2.6.7, every reader of the field:
+- The server writes it for its own providers (`models-dev.ts`, `claude-agent/provider.ts`) and never reads it back: the
+  runner uses a variant only when a message, an agent or a dispatch names one. The TUI does not read it either and shows
+  "Default". So declaring it would send the plugin nothing new there, and show nothing.
+- The desktop app does (`opencode-kit/src/model/catalog.rs`, `starting_effort`): `defaultVariant`, or else `medium` when
+  the model lists a `medium` variant, which every model of ours with variants does. It already shows `medium`, and its
+  favourites composer already sends it as a chosen variant. Declaring `medium` changes nothing; any other value would
+  become an explicit effort the plugin has to pass.
+- 2.5.1's schema has `experimental: {speed, promotion}` without the field. 1.19.5's config schema types a model's
+  `experimental` as a boolean, so an object there is a wrong type.
+
+Measured on 2.1.356, the `output_config.effort` of the request: with nothing set, `medium` for Opus 5.6, Sonnet 5.6, Opus
+5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2 and `high` for Opus 4.8 and Sonnet 4.6; with `effortLevel: "high"` in the
+settings, `high` for all eight. So h #g351's "those two models" was too narrow, and a fixed label would be wrong for
+everyone who set `effortLevel`. What was missing is in the docs instead (`docs/guides/compaction-and-thinking.md`).
+Left alone: the desktop's fallback sends `medium` to Opus 4.8 and Sonnet 4.6, which Claude Code itself starts at `high`.
+
+**Live, no spend.** The built plugin in a private `serve` of opencode 2.6.7 (`oc2-serve-probe.sh`) with a fake `claude`
+that records its argv and stdin:
+- Two messages, `/compact`, a third message: a fresh `claude` got two text blocks, the `<conversation-checkpoint>` (once)
+  and the message, and no `<conversation_history>`. The message after it went out alone.
+- `.opencode/agents/team/reviewer.md` with `forceModel` and `maxTurns: 7` spawned with that model and `--max-turns 7`
+  when the session switched to `team/reviewer`; `.opencode/modes/ship.md` spawned on its `forceModel` too.
+- `permission.read` denies for `own.txt` and `w),z.txt`: the first on `--disallowedTools`, the second in `--settings`.
+- A trap for the next probe: opencode 2.6.7 refuses a summary without its template's section headings and asks once more,
+  so a fake has to echo them, or the session is never compacted.
+
+**Not run.** opencode 1 live (`opencode1` ignores scratch XDG directories; its half of fix 1 and 3 is fake-CLI tests, its
+agent loader was read), the settings denies on Windows, and a deny on Claude's Glob or Grep.
+
 ## Many images in one chat, and the resume store (2026-12-23)
 
 h #g363. Two backlog items the maintainer approved the same day ("yes all fixes above seem nice and good"): the image
