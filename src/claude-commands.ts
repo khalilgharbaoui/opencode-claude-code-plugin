@@ -253,9 +253,10 @@ export const OPENCODE_RESERVED_COMMAND_NAMES: ReadonlySet<string> = new Set([
   "init",
   "review",
   "goal",
-  // The plugin's own two.
+  // The plugin's own.
   "btw",
   "claude-code-doctor",
+  "claude-code-terminal",
   // Both TUIs.
   "agents",
   "compact",

@@ -38,6 +38,7 @@ import { parseSideQuestionContent } from "./side-question.js"
 import { STALE_BUILD_MARKER } from "./stale-build.js"
 import { SESSION_ELSEWHERE_MARKER } from "./session-claim.js"
 import { TURN_STATS_MARKER } from "./turn-stats.js"
+import { TERMINAL_MARKER, boundConversationId, parseTerminalCommandContent } from "./terminal-sessions.js"
 
 type Prompt = Parameters<LanguageModelV3["doGenerate"]>[0]["prompt"]
 
@@ -78,6 +79,7 @@ const PLUGIN_NOTE_MARKERS = [
   REQUEST_RESENT_MARKER,
   EXTRA_USAGE_MARKER,
   SESSION_ELSEWHERE_MARKER,
+  TERMINAL_MARKER,
 ]
 
 function isPluginNote(part: any): boolean {
@@ -110,7 +112,8 @@ export function filterSideQuestionHistory(prompt: Prompt): Prompt {
     if (message.role === "user") {
       pluginCommand =
         parseSideQuestionContent(message.content) !== null ||
-        parseDoctorCommandContent(message.content) !== null
+        parseDoctorCommandContent(message.content) !== null ||
+        parseTerminalCommandContent(message.content) !== null
       return !pluginCommand
     }
     return message.role !== "assistant" || !pluginCommand
@@ -120,6 +123,44 @@ export function filterSideQuestionHistory(prompt: Prompt): Prompt {
   )
 }
 
+/**
+ * The terminal conversation this opencode session was bound to with
+ * `/claude-code-terminal <id>` (h #g356), read back from the exchange itself:
+ * the operator's command, and the plugin's note right after it naming the id
+ * that command asked for. Both halves are required, and only ahead of the first
+ * real message, so nothing a model writes later can bind a session. The last
+ * one wins, for an operator who picked again.
+ */
+export function boundTerminalConversation(
+  prompt: Prompt,
+): { claudeSessionId: string; hasConversation: boolean } | null {
+  let asked: string | null = null
+  let claudeSessionId: string | null = null
+  for (const message of prompt) {
+    if (message.role === "user") {
+      const command = parseTerminalCommandContent(message.content)
+      asked = command?.argument || null
+      const skip =
+        command !== null ||
+        parseSideQuestionContent(message.content) !== null ||
+        parseDoctorCommandContent(message.content) !== null ||
+        instructionUpdateText(message) !== null
+      if (!skip) break
+    } else if (message.role === "assistant" && asked) {
+      const id = boundConversationId(message.content)
+      if (id?.startsWith(asked)) claudeSessionId = id
+    }
+  }
+  if (!claudeSessionId) return null
+  return { claudeSessionId, hasConversation: hasEarlierConversation(prompt) }
+}
+
+/** Whether anything besides plugin exchanges came before the newest message. */
+export function hasEarlierConversation(prompt: Prompt): boolean {
+  return filterSideQuestionHistory(prompt.slice(0, -1)).some(
+    (message) => message.role === "user" || message.role === "assistant",
+  )
+}
 /**
  * The last text of the reply a prompt's history ends on: the last assistant
  * message's last text part, plugin notes left out. A fork into a new opencode

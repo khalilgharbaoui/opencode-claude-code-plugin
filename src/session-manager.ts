@@ -37,6 +37,7 @@ import {
   cliSupportsThinking,
   cliSupportsThinkingDisplay,
   type CliVersion,
+  PROMPT_SNAPSHOT_FLAG,
   spawnMcpTimeoutEnv,
 } from "./cli-version.js"
 import { isReadOnlyPermissionMode } from "./permission-presets.js"
@@ -1040,6 +1041,10 @@ export function listClaudeSessionKeys(): IterableIterator<string> {
   return claudeSessions.keys()
 }
 
+/** Every session key with the Claude session it is mapped to. */
+export function listClaudeSessions(): [string, string][] {
+  return [...claudeSessions]
+}
 /**
  * A Claude session id outlives its process on purpose, so nothing in the
  * ordinary lifecycle ever removes one: under a long-lived `opencode serve`
@@ -1253,6 +1258,21 @@ export async function releaseIdleForHandover(sessionID?: string): Promise<string
   return released
 }
 
+/**
+ * Stop one opencode session's idle `claude` children and keep everything known
+ * about their conversations, so the next turn `--resume`s what is on disk by
+ * then: the operator is about to continue the conversation in a terminal
+ * (h #g356), and a child left running would answer from the context it had
+ * before that. False, with nothing stopped, while any of them has work.
+ */
+export async function stopIdleProcessesForSession(sessionID: string): Promise<boolean> {
+  const keys = [...activeProcesses]
+    .filter(([key, ap]) => keyBelongsToSession(key, sessionID, ap))
+    .map(([key]) => key)
+  if (keys.some(keyHeldHere)) return false
+  await Promise.all(keys.map((key) => deleteActiveProcessAndWait(key)))
+  return true
+}
 /**
  * Hand one session key's Claude conversation to another, and leave the source
  * holding nothing.
@@ -1946,6 +1966,13 @@ export function buildCliArgs(opts: {
    * a copy, which Claude Code lets the current sign-in continue without it.
    */
   allowAccountSwitch?: boolean
+  /**
+   * `--system-prompt-snapshot off` beside a `--resume`, a fork included, so
+   * the conversation goes on under the prompt this spawn appends instead of
+   * the one recorded on its first request (h #g356). Already gated by the
+   * caller: a session bound to a terminal conversation, the flag in `--help`.
+   */
+  promptSnapshotOff?: boolean
   model?: string
   permissionMode?: string
   mcpConfig?: string | string[]
@@ -1988,6 +2015,7 @@ export function buildCliArgs(opts: {
     forkFromClaudeSessionId,
     forkAtMessageUuid,
     allowAccountSwitch,
+    promptSnapshotOff,
     model,
     permissionMode,
     mcpConfig,
@@ -2080,6 +2108,7 @@ export function buildCliArgs(opts: {
       // A rewound thread: the fork ends at the last turn the thread still has.
       if (forkAtMessageUuid) args.push("--resume-session-at", forkAtMessageUuid)
     }
+    if (resume && promptSnapshotOff) args.push(PROMPT_SNAPSHOT_FLAG, "off")
   }
 
   if (mcpConfig) {

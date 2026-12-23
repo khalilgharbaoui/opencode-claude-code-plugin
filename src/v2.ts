@@ -27,6 +27,7 @@ import {
   type BtwWaitOptions,
 } from "./btw-command.js"
 import { DOCTOR_COMMAND, DOCTOR_COMMAND_DESCRIPTION } from "./doctor.js"
+import { TERMINAL_COMMAND, TERMINAL_COMMAND_DESCRIPTION } from "./terminal-sessions.js"
 import { claudeMenuFor, logClaudeMenu, refreshClaudeCommands } from "./claude-command-probe.js"
 import { opencodeCommandNames } from "./claude-commands.js"
 import type {
@@ -1061,6 +1062,7 @@ export function createV2Setup(deps: V2SetupDeps): (ctx: V2Context) => Promise<V2
         (typeof settings.cwd === "string" && settings.cwd) || directory || process.cwd()
       const opencodeNames = await opencodeCommandNamesV2(command)
       opencodeNames.add(DOCTOR_COMMAND)
+      opencodeNames.add(TERMINAL_COMMAND)
       opencodeNames.add("btw")
       registrations.push(
         await ctx.command.transform((editor) => {
@@ -1068,6 +1070,11 @@ export function createV2Setup(deps: V2SetupDeps): (ctx: V2Context) => Promise<V2
             name: DOCTOR_COMMAND,
             description: DOCTOR_COMMAND_DESCRIPTION,
             execute: (input) => send(input, DOCTOR_COMMAND, input.delivery),
+          })
+          editor.add({
+            name: TERMINAL_COMMAND,
+            description: TERMINAL_COMMAND_DESCRIPTION,
+            execute: (input) => send(input, TERMINAL_COMMAND, input.delivery),
           })
           // Asked early, as V1's `command.execute.before` asks it: `execute`
           // runs the moment the command is issued, busy or not (h #g253), so
