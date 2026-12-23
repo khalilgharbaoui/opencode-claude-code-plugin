@@ -102,9 +102,6 @@
 - 2026-12-23: the maintainer's own Claude Code is 2.1.346, so Opus 5.6 and Sonnet 5.6 need an update to 2.1.354+
   before they run here; read 2.1.347 to 2.1.354 for plugin impact first (In progress above).
 - 2026-12-12, from h #g343: `apiCredits` counts only calls a transcript holds. Not counted: a `/btw` side question
-- 2026-12-15, from the PR #218 review (h #g345), pre-existing: `buildCompactionHistory` drops a single message
-  larger than its 180,000-character limit instead of clipping it, so a compaction of one huge message hands the
-  model only the instruction. Maintainer, verbatim: "Backlog (Recommended)".
 - 2026-12-15, from the same review, pre-existing: the title-stub branch of `doStream` never disposes its abort
   watch (`watchTurnAbort`). Maintainer, verbatim: "Backlog (Recommended)".
   (headless `side_question`), `leanGenerate` and `titleModel` (`--no-session-persistence`), and the calls of the
@@ -395,6 +392,9 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## Done
 
+- 2026-12-23: **done** (branch `fix/december-backlog`, h #g352): `buildCompactionHistory` clips the first message
+  that does not fit its 180,000 characters in the middle into the room left (at least 2,000), as the replay clips,
+  so a compaction of one huge message keeps its head and tail instead of handing the model only the instruction.
 - 2026-12-23: **done** (branch `fix/december-backlog`, h #g352): `claude-opus-4-5` and `claude-opus-4-5-20251101`
   retired like Sonnet 4.5 (h #g302), running as `claude-opus-5-5` with one WARN naming both prices. The page now
   names "`claude-opus-5-6` or `claude-opus-5-5`"; 5.5 is served because 5.6 needs Claude Code 2.1.354 and 30-day
