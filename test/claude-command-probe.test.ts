@@ -361,6 +361,7 @@ test("opencode 2: setup lists the stored commands, skips opencode's names, and a
     assert.deepEqual(fake.added().map((definition) => definition.name).sort(), [
       "btw",
       "claude-code-doctor",
+      "claude-code-terminal",
       "hello-probe",
       "release",
       "test-cards",

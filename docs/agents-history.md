@@ -16693,7 +16693,8 @@ go: "ok do it and tend to the rest as well but please no long sleeps or waitig t
   `promptSource: "typed"`, `origin: {kind: "human"}`), `claude -p` writes `sdk-cli` (`promptSource: "sdk"`), and so does
   every headless spawn of this plugin: 688 of 688 transcripts of this Mac's three logins were `sdk-cli`, none `cli`, so
   the `cli` shape was recorded from the real TUI against a fake API with a scratch config dir. The first user row ended
-  at 13 to 15 KB at the median and up to 256 KB in, because a replay puts the whole thread in a queue row before it.
+  13 to 15 KB in at the median on two of the logins and up to 256 KB in, because a replay is written to a queue row
+  before it.
 - **Which prompt a fork answers under** (Haiku 5.5, a source under codename ALPHA, forked with an appended QUAIL and
   another tool list): plain `--fork-session` answered ALPHA; with `--system-prompt-snapshot off` QUAIL; a plain
   `--resume` of that fork ALPHA again ("not QUAIL as I said last time"); with the flag again QUAIL. The TUI honours the
@@ -16707,9 +16708,11 @@ go: "ok do it and tend to the rest as well but please no long sleeps or waitig t
 
 ### Built, and why this shape
 
-Neither major lets a plugin put earlier messages into a session as a conversation: a plugin's session calls add user or
-synthetic text only, and rebuilding a transcript as one of those is the replay this is meant to avoid. So the operator
-opens an ordinary new session and one command binds it, answered by the plugin like the doctor.
+Showing the earlier messages is not possible (read off the published declarations): both majors let a plugin create a
+session, but the text it can add is a user message (`session.prompt` with `noReply` in `@opencode-ai/sdk` 1.19.4) or a
+synthetic one (`synthetic` in the `SessionDomain` `Pick` of `@opencode/plugin` 2.5.1), never an assistant's, and a
+transcript rebuilt as either would be sent to the model as the replay this is meant to avoid. So the operator opens an
+ordinary new session and one command binds it, answered by the plugin like the doctor.
 
 The backlog said "seed the resume store". That store is keyed by session key (model, agent and effort in it) with the
 digest chain of what was answered, and there is neither yet. The binding instead lives where opencode already keeps it
