@@ -28,7 +28,7 @@ import {
   snapshotHookFailures,
 } from "../src/cli-events.js"
 import { createClaudeCode } from "../src/index.js"
-import { deleteActiveProcess, sessionKey } from "../src/session-manager.js"
+import { deleteActiveProcess, killAllActiveProcesses, sessionKey } from "../src/session-manager.js"
 
 /**
  * A fake `claude` that replays a fixed line sequence on the first stdin write,
@@ -85,6 +85,7 @@ async function streamParts(
   settings: Record<string, unknown> = {},
   stderrText = "",
   lineDelayMs = 0,
+  agent?: string,
 ): Promise<any[]> {
   _resetRateLimitReports()
   _resetSystemInitReports()
@@ -118,6 +119,7 @@ async function streamParts(
           inputSchema: { type: "object", properties: {} },
         },
       ],
+      ...(agent ? { providerOptions: { "claude-code": { opencodeAgent: agent } } } : {}),
     } as any)
 
     const parts: any[] = []
@@ -125,6 +127,8 @@ async function streamParts(
     return parts
   } finally {
     deleteActiveProcess(sk)
+    // A compaction runs under its own key.
+    if (agent) killAllActiveProcesses()
     rmSync(fake.cwd, { recursive: true, force: true })
   }
 }
@@ -347,6 +351,101 @@ test("a failing result subtype ends the turn as an error, naming the subtype", a
     .join("")
   assert.match(body, /error_max_turns/)
   assert.match(body, /`--max-turns` cap/)
+})
+
+/**
+ * The API's `stop_reason` for a reply that does not match its JSON schema, new
+ * with the models after Claude 5.5. Built from the API's documentation: no
+ * Claude Code frame of it has been measured (h #g364).
+ */
+const schemaStop = {
+  type: "stream_event",
+  session_id: "fake-session",
+  event: { type: "message_delta", delta: { stop_reason: "schema_enforcement_failed" } },
+}
+
+const bodyOf = (parts: any[]) =>
+  parts
+    .filter((part) => part.type === "text-delta")
+    .map((part) => part.delta)
+    .join("")
+
+test("a reply that did not match its schema ends the turn as an error under a note", async () => {
+  // Auto-continue at its default: a nudge would never be answered by this
+  // fake. turnStats on: a failed turn prints no bill. Its own session id,
+  // because turnStats moves that session's cost baseline for later tests.
+  const captured = await captureStderr(() =>
+    streamParts(
+      [init, text('{"city": "Ut'), schemaStop, { ...successResult, session_id: "fake-schema-session" }],
+      { turnStats: true },
+    ),
+  )
+  const parts = captured.value
+
+  const finish = parts.find((part) => part.type === "finish")
+  assert.equal(finish.finishReason.unified, "error")
+  assert.equal(finish.finishReason.raw, "schema_enforcement_failed")
+  assert.equal(finish.providerMetadata["claude-code"].resultSubtype, "schema_enforcement_failed")
+
+  const deltas = parts.filter((part) => part.type === "text-delta")
+  assert.equal(deltas.length, 2, bodyOf(parts))
+  assert.equal(deltas[0].delta, '{"city": "Ut')
+  assert.match(deltas[1].delta, /^\n▌ \*\*claude code error:\*\* .*`schema_enforcement_failed`/)
+  // Its own text part, which is what strips it from a rebuilt transcript.
+  assert.notEqual(deltas[0].id, deltas[1].id)
+
+  const warned = captured.lines.join("")
+  assert.match(warned, /did not match its JSON schema/)
+  assert.equal(warned.includes("city"), false, "the reply stays out of the log")
+})
+
+test("the schema stop reason is read from an assistant frame too", async () => {
+  const parts = await streamParts([
+    init,
+    {
+      type: "assistant",
+      session_id: "fake-session",
+      message: {
+        role: "assistant",
+        stop_reason: "schema_enforcement_failed",
+        content: [{ type: "text", text: "{" }],
+      },
+    },
+    successResult,
+  ])
+  const finish = parts.find((part) => part.type === "finish")
+  assert.equal(finish.finishReason.raw, "schema_enforcement_failed")
+  assert.equal(bodyOf(parts).split("▌").length - 1, 1, bodyOf(parts))
+})
+
+test("only the turn's last reply decides, and max_tokens keeps its own path", async () => {
+  // A call that failed its schema and was followed by one that finished.
+  const recovered = await streamParts([init, text("{"), schemaStop, text("done"), endTurn, successResult])
+  assert.equal(recovered.find((part) => part.type === "finish").finishReason.unified, "stop")
+  assert.equal(bodyOf(recovered), "{done")
+
+  const truncated = await streamParts(
+    [
+      init,
+      text("half an ans"),
+      { ...schemaStop, event: { type: "message_delta", delta: { stop_reason: "max_tokens" } } },
+      successResult,
+    ],
+    { autoContinueIncompleteTurns: false },
+  )
+  assert.equal(truncated.find((part) => part.type === "finish").finishReason.unified, "stop")
+  assert.equal(bodyOf(truncated), "half an ans")
+})
+
+test("a summary that did not match its schema is not stored", async () => {
+  const captured = await captureStderr(() =>
+    streamParts([init, text("## Goal"), schemaStop, successResult], {}, "", 0, "compaction"),
+  )
+  const parts = captured.value
+  assert.equal(bodyOf(parts).includes("▌"), false, bodyOf(parts))
+  const error = parts.find((part) => part.type === "error")
+  assert.match(String(error?.error?.message), /could not compact this conversation \(schema_enforcement_failed\)/)
+  assert.equal(parts.find((part) => part.type === "finish").finishReason.unified, "error")
 })
 
 /**

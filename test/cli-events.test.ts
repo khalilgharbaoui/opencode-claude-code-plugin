@@ -30,6 +30,7 @@ import {
   describeRateLimit,
   describeRateLimitWindow,
   describeResultFailure,
+  describeSchemaFailure,
   formatCompactBoundaryNote,
   formatRefusalFallbackNote,
   parseRefusalFallback,
@@ -502,6 +503,17 @@ test("a compaction the CLI did on its own is announced in the transcript", () =>
     /on a manual request\. Earlier detail/,
   )
   _resetLoggerForTests()
+})
+
+test("a schema mismatch is named only on a result that did not already fail", () => {
+  const served = { type: "result", subtype: "success", is_error: false }
+  assert.match(describeSchemaFailure(served, "schema_enforcement_failed")!, /`schema_enforcement_failed`/)
+  for (const other of ["end_turn", "max_tokens", "refusal", "a_future_reason", null]) {
+    assert.equal(describeSchemaFailure(served, other), null)
+  }
+  // The failure's own note names it; two notes about one turn is one too many.
+  assert.equal(describeSchemaFailure({ ...served, is_error: true }, "schema_enforcement_failed"), null)
+  assert.equal(describeSchemaFailure({ type: "assistant" }, "schema_enforcement_failed"), null)
 })
 
 test("a failing result subtype is named, a successful one is not", () => {

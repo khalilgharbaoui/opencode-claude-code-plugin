@@ -79,6 +79,7 @@ export const PLUGIN_LOG_MESSAGES: ReadonlySet<string> = new Set([
   "claude process stdin error",
   "claude process still silent after respawn; ending turn",
   "claude session ID error, clearing session",
+  "claude's reply did not match its JSON schema; the turn ends as an error",
   "claude-code doctor failed to build its report",
   "claude-code plugin ready",
   "cleanup-stale: cache package.json update failed",

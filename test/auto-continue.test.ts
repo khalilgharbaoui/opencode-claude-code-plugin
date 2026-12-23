@@ -576,6 +576,13 @@ test("truncation still respects the elapsed cap", () => {
   assert.deepEqual(result, { continue: false, reason: "max-elapsed" })
 })
 
+test("a reply that did not match its schema is never nudged", () => {
+  assert.deepEqual(
+    shouldAutoContinueIncompleteTurn(state(), snap({ stopReason: "schema_enforcement_failed" })),
+    { continue: false, reason: "schema-enforcement-failed" },
+  )
+})
+
 test("truncation does not override an abort or an error", () => {
   assert.deepEqual(
     shouldAutoContinueIncompleteTurn(

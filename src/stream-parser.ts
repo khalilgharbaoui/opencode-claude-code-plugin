@@ -15,11 +15,13 @@ import { forgetConversationCheckpoints } from "./conversation-gap.js"
 import { reportFastModeState } from "./fast-mode.js"
 import {
   describeResultFailure,
+  describeSchemaFailure,
   formatPromptBlockedNote,
   formatRefusalFallbackNote,
   formatResultFailureNote,
   resultStartupDetail,
   resultStartupReason,
+  SCHEMA_FAILURE_STOP_REASON,
   isRateLimitRejected,
   isServedOnExtraUsage,
   parseCredentialExpiresAt,
@@ -1674,6 +1676,28 @@ export function createLineHandler(
           log.warn(failure, { sessionKey: state.sessionKey, subtype: msg.subtype, ...(startupReason ? { reason: startupReason } : {}) })
         }
 
+        // The API ended the reply because it did not match its JSON schema.
+        // The result is still a `success`, so without this a cut-off reply
+        // finished as an ordinary `stop` (h #g364). No nudge and no resend:
+        // tools may already have run in this turn.
+        const schemaFailure = failure ? null : describeSchemaFailure(msg, state.lastStopReason)
+        if (schemaFailure) {
+          state.resultFailure ??= SCHEMA_FAILURE_STOP_REASON
+          if (ctx.compactionMode) {
+            state.compactionFailureText ??= schemaFailure
+          } else {
+            state.controller.enqueue({
+              type: "text-delta",
+              id: state.startTextBlock(),
+              delta: formatResultFailureNote(schemaFailure),
+            })
+          }
+          log.warn("claude's reply did not match its JSON schema; the turn ends as an error", {
+            sessionKey: state.sessionKey,
+            stopReason: state.lastStopReason,
+          })
+        }
+
         const turnStats = extractTurnStats(msg)
         // What paid (h #g342), only when the footer is asked to say so: an
         // API key, this turn's own extra-usage event, or an account the store
@@ -1721,6 +1745,7 @@ export function createLineHandler(
           !ctx.compactionMode &&
           !msg.is_error &&
           !failure &&
+          !schemaFailure &&
           // A message a hook ended was not served either (h #g314).
           !state.ownPromptBlocked
         ) {
