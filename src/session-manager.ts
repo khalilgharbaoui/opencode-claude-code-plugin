@@ -47,6 +47,7 @@ import { dispatchSideQuestionResponse, isSideQuestionPending } from "./side-ques
 import { dispatchControlResponse } from "./control-channel.js"
 import { noteRelayMemberServing } from "./session-event-relay.js"
 import { cancelKeepalive, cancelKeepaliveForProcess } from "./cache-keepalive.js"
+import { dropSessionClaim, registerClaimBusyCheck, settleSessionClaim } from "./session-claim.js"
 
 export interface ActiveProcess {
   proc: ChildProcess
@@ -309,6 +310,16 @@ const claudeSessions = new Map<string, string>()
 // @bernardofortes, absorbed from a5f723a).
 const idleEvictionTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const MAX_IDLE_TIMEOUT_MS = 2_147_483_647
+
+// This copy of the plugin still needs an opencode session's cross-process
+// claim (src/session-claim.ts, h #g353) while one of its keys is writing: a
+// turn in flight, a proxied call parked, a plan-mode answer pending.
+registerClaimBusyCheck((sessionID) => sessionWritingHere(sessionID))
+
+/** The opencode session a child serves, for its cross-process claim. */
+function claimSessionOf(key: string, ap?: ActiveProcess): string {
+  return ap?.opencodeSessionID ?? describeSessionKey(key).session
+}
 
 /**
  * Idle eviction is off unless `idleProcessTimeoutMs` is set: an unset option
@@ -716,6 +727,7 @@ export function noteInteractiveProcessExit(
     claudeSessions.delete(sessionKey)
     forgetResumePoint(sessionKey)
   }
+  settleSessionClaim(claimSessionOf(sessionKey, ap))
 }
 
 /**
@@ -778,6 +790,7 @@ function detachActiveProcess(key: string): ActiveProcess | undefined {
     // now, and a `task` call has no deadline that would otherwise reap them.
     rejectAllPendingProxyCallsForSession(key, new Error(SERVER_CLOSED_MESSAGE))
   }
+  settleSessionClaim(claimSessionOf(key, ap))
   return ap
 }
 
@@ -819,6 +832,9 @@ export function deleteActiveProcessesForSession(sessionID: string): string[] {
   forgetDispatchChoicesForSession(sessionID)
   // Likewise the model its parent named for it in a `task` call (h #g254).
   forgetExplicitTaskModel(sessionID)
+  // And its cross-process claim and owner marker (h #g353): nothing will run
+  // this session again, here or in another opencode process.
+  dropSessionClaim(sessionID)
   return released
 }
 
@@ -1159,6 +1175,23 @@ export function sessionHeldHere(sessionID: string): boolean {
   }
   for (const key of claudeSessions.keys()) {
     if (keyBelongsToSession(key, sessionID) && keyHeldHere(key)) return true
+  }
+  return false
+}
+
+/**
+ * Whether one of this copy's keys for an opencode session may still write to
+ * its Claude transcript (`claudeSessionIsWriting`). Narrower than
+ * `sessionHeldHere`: an open form waits on the operator, not on a `claude`, so
+ * it does not keep another opencode process from the session (h #g353).
+ */
+function sessionWritingHere(sessionID: string): boolean {
+  if (!sessionID || sessionID === "default") return false
+  for (const [key, ap] of activeProcesses) {
+    if (keyBelongsToSession(key, sessionID, ap) && claudeSessionIsWriting(key)) return true
+  }
+  for (const key of claudeSessions.keys()) {
+    if (keyBelongsToSession(key, sessionID) && claudeSessionIsWriting(key)) return true
   }
   return false
 }
@@ -1657,6 +1690,9 @@ export function spawnClaudeProcess(
         resumable: claudeSessions.has(sessionKey),
       })
     }
+    // A child that died between turns (or mid-turn, with no stream attached)
+    // no longer needs its session's cross-process claim (h #g353).
+    settleSessionClaim(claimSessionOf(sessionKey, ap))
   })
 
   proc.stderr?.on("data", (data: Buffer) => {

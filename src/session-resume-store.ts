@@ -156,6 +156,16 @@ function load(): Map<string, ResumeRecord> {
 }
 
 /**
+ * Read the file again at the next lookup. The cache is per process, so a
+ * record another opencode process wrote since this one first read the store is
+ * invisible until then; a turn that learns another process served its session
+ * (src/session-claim.ts, h #g353) needs that process's record, not its own.
+ */
+export function reloadResumeStore(): void {
+  records = null
+}
+
+/**
  * Write the whole store. Read back first, so two opencode processes writing
  * different conversations keep each other's records; the file is small and
  * this runs once per finished turn. Atomic by rename, and the file is `0600`
