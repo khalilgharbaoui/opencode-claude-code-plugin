@@ -61,6 +61,125 @@ test("with a template in the instruction, the summary uses its headings and keep
   assert.doesNotMatch(summary, /one or two brief sentences|<template>/)
 })
 
+// The instruction opencode 2.5.1 sends for a session with no checkpoint, word
+// for word (`buildPrompt2(false)` in `@opencode/core`; 2.6.0 and 2.6.6 build
+// the same text), and the check it runs on the reply: the template's lines
+// that start with `##` (so `###` too), and a reply passes when one of its
+// lines, trimmed, is one of them. A reply that fails gets `NUDGE` appended as
+// one more user message and is asked for again.
+const OPENCODE_2_SUMMARY_TEMPLATE = [
+  "You MUST use this format for your response (you may omit sections that aren't applicable). Do not include the <template> tags in your response.",
+  "<template>",
+  "## Objective",
+  "- [one or two brief sentences describing what the user is trying to accomplish]",
+  "",
+  "## Requirements",
+  '- [constraints, preferences, requirements, and scope boundaries stated by the user, or "(none)"]',
+  "",
+  "## Decisions",
+  '- [decisions already made and why, or "(none)"]',
+  "",
+  "## Work State",
+  "Break the objective into smaller goals and report which are completed, which are being worked on, and which are blocked.",
+  "### Completed",
+  '- [goals that have been completed; otherwise "(none)"]',
+  "",
+  "### Active",
+  '- [goals currently being worked on; otherwise "(none)"]',
+  "",
+  "### Blocked",
+  '- [anything blocking progress, and why; otherwise "(none)"]',
+  "",
+  "## Next Move",
+  '1. [ordered list of next actions, or "(none)"]',
+  "",
+  "## Relevant Files",
+  'List the files and directories, other than the current working directory, that another agent would need to open to continue this work. Include at most 15, most important first. Do not list every file that was read or changed. Include paths outside the current working directory when relevant. If none, write "(none)".',
+  "- `[file or directory path]`: [brief reason it matters]",
+  "",
+  "## Important Context",
+  '- [facts the next agent cannot continue without and cannot easily find on its own; or "(none)"]',
+  "</template>",
+].join("\n")
+const OPENCODE_2_INSTRUCTION = [
+  "You MUST summarize the conversation above into a structured summary that will be given to another agent to resume the work.",
+  "Summarize only what the user and the assistant said and did. Leave out instructions and setup the assistant was given rather than told by the user: repository conventions, instruction files such as AGENTS.md, and environment details like the session ID. The next agent receives current versions of all of these separately.",
+  OPENCODE_2_SUMMARY_TEMPLATE,
+  [
+    "Rules:",
+    "- Keep each section concise. Use terse, single-line bullets, not prose paragraphs or nested lists.",
+    "- Prefer short references over detailed restatement. It is fine to leave out information the next agent can recover from the code or the files listed above.",
+    "- Preserve exact file paths, symbols, commands, error strings, URLs, and identifiers.",
+    "- Carry forward only user questions or requests that remain unanswered or require further action. Do not repeat ones that newer history has answered or resolved. Preserve exact wording when carrying one forward.",
+    "- Preserve consequential workflow state, including whether changes are uncommitted, committed, pushed, under review, or merged.",
+    "- Do not mention the summary process or that context was compacted.",
+  ].join("\n"),
+  "Do not continue the task or call tools.",
+  "Return only the structured summary in the requested format. Do not include a preamble, explanation, or other commentary.",
+].join("\n\n")
+const OPENCODE_2_NUDGE =
+  "The previous response did not fill in the required summary template. Do not call tools. Return the summary as text using the exact section headings from the template."
+
+/** opencode 2.5.1's `filled`, as read out of `@opencode/core`. */
+function opencodeAcceptsSummary(text: string): boolean {
+  const headings = OPENCODE_2_SUMMARY_TEMPLATE.split("\n").filter((line) => line.startsWith("##"))
+  return text.split("\n").some((line) => headings.includes(line.trim()))
+}
+
+test("opencode 2.5.1's own instruction: the summary passes its template check and keeps the task word for word", () => {
+  // The plain answer is what opencode refused (issue #222).
+  const plain = pendingPromptSummary([user(TASK), user(INSTRUCTION)] as any)
+  assert.ok(plain && !opencodeAcceptsSummary(plain))
+
+  const summary = pendingPromptSummary([
+    { role: "system", content: "system prompt" },
+    user(TASK),
+    user(OPENCODE_2_INSTRUCTION),
+  ] as any)
+  assert.ok(summary)
+  assert.ok(opencodeAcceptsSummary(summary), summary)
+  assert.ok(summary.includes(`\n\n${TASK}\n\n## Requirements\n`), summary)
+  const headings = summary.split("\n").filter((line) => line.startsWith("#"))
+  assert.deepEqual(headings, [
+    "## Objective",
+    "## Requirements",
+    "## Decisions",
+    "## Work State",
+    "## Next Move",
+    "## Relevant Files",
+    "## Important Context",
+  ])
+  assert.doesNotMatch(summary, /<template>|Keep each section concise|brief reason it matters/)
+})
+
+test("a task that quotes a template keeps every line, and the headings come from the instruction alone", () => {
+  const task = "Fill this in:\n<template>\n## Not a heading of opencode's\n</template>\n   ## indented line"
+  const summary = pendingPromptSummary([user(task), user(OPENCODE_2_INSTRUCTION)] as any)
+  assert.ok(summary)
+  assert.ok(summary.includes(`\n\n${task}\n\n## Requirements\n`), summary)
+  assert.equal(summary.split("\n")[0], "## Objective")
+})
+
+test("opencode 2's retry with its nudge is three user messages and goes to the model", () => {
+  // Never reached when the first answer passes; pinned so the shape stays known.
+  assert.equal(
+    pendingPromptSummary([user(TASK), user(OPENCODE_2_INSTRUCTION), user(OPENCODE_2_NUDGE)] as any),
+    null,
+  )
+})
+
+test("opencode 1.19.4's compaction is one user message, so the guard never answers it", () => {
+  // `SessionCompaction.process` in 1.19.4 sends the conversation inside
+  // `<conversation>`, then its instruction and its own template, as ONE user
+  // message with no system prompt and no tools.
+  const oneMessage = [
+    `Here is the conversation so far:\n\n<conversation>\n[User]: ${TASK}\n</conversation>`,
+    "Create a new anchored summary from the conversation history in the <conversation> tags above so another coding agent can continue the work.",
+    "Output exactly the Markdown structure shown inside <template> and keep the section order unchanged. Do not include the <template> tags in your response.\n<template>\n## Objective\n- [one or two brief sentences describing what the user is trying to accomplish]\n</template>",
+  ].join("\n\n")
+  assert.equal(pendingPromptSummary([user(oneMessage)] as any), null)
+})
+
 test("text parts of the pending message are joined in order", () => {
   const summary = pendingPromptSummary([user("first part", "second part"), user(INSTRUCTION)] as any)
   assert.ok(summary?.endsWith("first part\nsecond part"))
