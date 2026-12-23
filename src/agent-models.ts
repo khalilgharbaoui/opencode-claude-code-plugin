@@ -35,15 +35,31 @@
  *     (`explore`, `general`, `compaction`, ...) are never in the registry, so
  *     they are never rewritten.
  */
-import { readFile, readdir, stat } from "node:fs/promises"
+import type { Dirent } from "node:fs"
+import { readFile, readdir, realpath, stat } from "node:fs/promises"
 import path from "node:path"
 import { log } from "./logger.js"
 import { isCliAddedModel } from "./cli-model-catalog.js"
 import { defaultModels, retiredFastModel, retiredModel } from "./models.js"
 import { resolveModelAlias } from "./model-aliases.js"
 
-/** Directory names opencode reads agent markdown from, current form first. */
+/**
+ * Directory names opencode reads agent markdown from, with every folder below
+ * them (`{agent,agents}/**\/*.md`), current form first.
+ */
 export const AGENT_DIR_NAMES = ["agents", "agent"]
+
+/**
+ * Directory names opencode reads PRIMARY agents from, the files right in them
+ * only (`{mode,modes}/*.md`): it sets `mode: primary` whatever the file says.
+ */
+export const MODE_DIR_NAMES = ["modes", "mode"]
+
+/** Folders opencode 2 leaves out of its agent globs, at any depth. */
+const IGNORED_AGENT_FOLDERS = new Set(["node_modules", ".git", ".venv", "venv", "__pycache__"])
+
+/** Where a walk of one agent directory stops, for links that fan out. */
+const MAX_AGENT_FOLDERS = 1_000
 
 /**
  * Prompt cache TTLs the Claude CLI accepts for the main conversation.
@@ -671,6 +687,74 @@ export function declaredAgentName(text: string): string | undefined {
   return undefined
 }
 
+function isModeDirectory(directory: string): boolean {
+  return MODE_DIR_NAMES.includes(path.basename(directory))
+}
+
+interface AgentFile {
+  /** What opencode names the agent: the path below the directory, no `.md`. */
+  name: string
+  file: string
+}
+
+/**
+ * The agent files under one of opencode's agent directories, named as opencode
+ * names them on both majors (`agents/team/reviewer.md` is `team/reviewer`, with
+ * `/` on Windows too, h #g362), or null when the directory is not there.
+ *
+ * A `readdir` per folder, and a `stat` for a link only. Links are followed, as
+ * opencode's glob does, except one that leads back to a folder it was reached
+ * through, which would never end. Never throws: a folder that cannot be read
+ * is left out.
+ */
+async function listAgentFiles(directory: string): Promise<AgentFile[] | null> {
+  const nested = !isModeDirectory(directory)
+  let root: string
+  try {
+    root = await realpath(directory)
+  } catch {
+    return null
+  }
+
+  const files: AgentFile[] = []
+  // `real` is this folder's real path and those of the folders above it.
+  const folders: Array<{ at: string; prefix: string; real: string[] }> = [
+    { at: directory, prefix: "", real: [root] },
+  ]
+  for (let i = 0; i < folders.length && i < MAX_AGENT_FOLDERS; i++) {
+    const { at, prefix, real } = folders[i]
+    let entries: Dirent[]
+    try {
+      entries = await readdir(at, { withFileTypes: true })
+    } catch {
+      if (i === 0) return null
+      continue
+    }
+    for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const full = path.join(at, entry.name)
+      const markdown = entry.name.endsWith(".md")
+      const enter = nested && !IGNORED_AGENT_FOLDERS.has(entry.name)
+      let isFile = entry.isFile()
+      let isFolder = entry.isDirectory()
+      if (entry.isSymbolicLink() && (markdown || enter)) {
+        const target = await stat(full).catch(() => null)
+        isFile = target?.isFile() === true
+        isFolder = target?.isDirectory() === true
+      }
+      if (isFile && markdown) {
+        files.push({ name: `${prefix}${entry.name.slice(0, -3)}`, file: full })
+      } else if (isFolder && enter) {
+        const target = entry.isSymbolicLink()
+          ? await realpath(full).catch(() => null)
+          : path.join(real[0], entry.name)
+        if (target === null || real.includes(target)) continue
+        folders.push({ at: full, prefix: `${prefix}${entry.name}/`, real: [target, ...real] })
+      }
+    }
+  }
+  return files
+}
+
 /**
  * Discover agents from markdown on disk. opencode merges these into its own
  * registry, but whether they reach a plugin's config hook is not documented,
@@ -690,31 +774,20 @@ export async function readAgentMarkdownRecords(
   const declaredNames: Array<{ declared: string; file: string }> = []
 
   for (const directory of directories) {
-    let entries: string[]
-    try {
-      entries = await readdir(directory)
-    } catch {
-      continue
-    }
-
-    for (const entry of entries) {
-      if (!entry.endsWith(".md")) continue
-
-      const name = entry.slice(0, -3)
+    const primary = isModeDirectory(directory)
+    for (const { name, file } of (await listAgentFiles(directory)) ?? []) {
       if (records[name]) continue
 
       try {
-        const text = await readFile(path.join(directory, entry), "utf8")
+        const text = await readFile(file, "utf8")
         records[name] = parseAgentFrontmatter(text)
+        if (primary) records[name].mode = "primary"
         const prompt = agentMarkdownBody(text)
         if (prompt) records[name].prompt = prompt
         const declared = declaredAgentName(text)
         if (declared && declared !== name) declaredNames.push({ declared, file: name })
       } catch (err) {
-        log.debug("failed to read agent markdown", {
-          file: path.join(directory, entry),
-          error: String(err),
-        })
+        log.debug("failed to read agent markdown", { file, error: String(err) })
       }
     }
   }
@@ -727,8 +800,11 @@ export async function readAgentMarkdownRecords(
 }
 
 /**
- * Every directory opencode would read agent markdown from, project before
- * global so a project agent of the same name wins, as opencode resolves them.
+ * Every directory opencode would read agent markdown from, the one that wins
+ * first. opencode merges in the opposite order, so a later one wins there:
+ * global before project, and in each the `agent` folders before the `mode`
+ * ones, `agent` before `agents` and `mode` before `modes` (opencode 2 sorts
+ * the paths; opencode 1 leaves the last two pairs to its glob).
  */
 export function agentDirectories(
   home: string | undefined,
@@ -736,13 +812,15 @@ export function agentDirectories(
 ): string[] {
   const directories: string[] = []
 
+  const names = [...MODE_DIR_NAMES, ...AGENT_DIR_NAMES]
+
   if (projectDirectory) {
-    for (const name of AGENT_DIR_NAMES) {
+    for (const name of names) {
       directories.push(path.join(projectDirectory, ".opencode", name))
     }
   }
   if (home) {
-    for (const name of AGENT_DIR_NAMES) {
+    for (const name of names) {
       directories.push(path.join(home, ".config", "opencode", name))
     }
   }
@@ -786,7 +864,7 @@ type AgentRecordKey = (typeof AGENT_RECORD_KEYS)[number]
 
 /**
  * How often a turn may look at the agent files. A look is a `readdir` per
- * agent directory and a `stat` per agent file, so this bounds the cost on a
+ * agent folder and a `stat` per agent file, so this bounds the cost on a
  * busy process, and two seconds is shorter than an operator takes between
  * saving a file and dispatching the agent.
  */
@@ -863,25 +941,23 @@ export function mergeAgentRecords(
 export async function fingerprintAgentDirectories(directories: string[]): Promise<string> {
   const lines: string[] = []
   for (const directory of directories) {
-    let entries: string[]
-    try {
-      entries = (await readdir(directory)).filter((entry) => entry.endsWith(".md")).sort()
-    } catch {
+    const files = await listAgentFiles(directory)
+    if (!files) {
       lines.push(`${directory}\u0000-`)
       continue
     }
     const stats = await Promise.all(
-      entries.map(async (entry) => {
+      files.map(async ({ file }) => {
         try {
-          const info = await stat(path.join(directory, entry))
+          const info = await stat(file)
           return `${info.mtimeMs}:${info.size}:${info.ino}`
         } catch {
           return "gone"
         }
       }),
     )
-    for (const [index, entry] of entries.entries()) {
-      lines.push(`${directory}\u0000${entry}\u0000${stats[index]}`)
+    for (const [index, { name }] of files.entries()) {
+      lines.push(`${directory}\u0000${name}\u0000${stats[index]}`)
     }
   }
   return lines.join("\n")

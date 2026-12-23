@@ -222,11 +222,11 @@ Everything else is small, a check, or waits on something outside this repository
   told to leave out, without its own system prompt, and with no way to make the forced tool call. Off unless the
   flag is on; measure with it on, then route a history-less or tool-forcing generate elsewhere (`leanGenerate`'s
   lean `claude -p`, or a refusal) or serve it.
-- 2026-11-30, from h #g332, low: opencode reads agent files recursively (`{agent,agents}/**/*.md`, an agent in a
-  subfolder is `team/reviewer`) and primary agents from `{mode,modes}/*.md`; the plugin reads only the top level
-  of `agents/` and `agent/`, so such an agent gets none of its plugin keys (`forceModel` and the rest).
-  Pre-existing on both majors.
 
+- 2026-12-23, found in h #g362, docs only, low: opencode 1.19.5's source keys an agent file by its frontmatter `name:`
+  (`{ name, ...md.data }`), while `docs/configuration/subagents.md`, `docs/opencode-2.md`, the skill and h #g332 say
+  opencode 1 names it after the file. The registry holds both names, so nothing breaks. Check with a live opencode 1,
+  then correct the four texts.
 - 2026-11-14, found while fixing h #g312, not fixed (not in that PR's scope): dcp's `compact`
   message reference (`\n@1044@`) is not stripped in two places that strip its XML form.
   `src/claude-session-wrapper.ts` (the interactive transport types it into the TUI with the

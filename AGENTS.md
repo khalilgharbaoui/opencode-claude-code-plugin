@@ -136,7 +136,7 @@ An npm package that gives opencode a provider by wrapping the Claude Code CLI (`
 - Effort, cache TTL and caps are spawn settings in the session key. A change moves the Claude session to the new key, never drops it. Add an optional key element only when it is set, and by name.
 - A model or effort change is applied to the live child first (`liveModelSwitch`), with a respawn as the fallback; never to a child that is mid-turn.
 - A per-agent model changes the name, never the account: keep the `@account` marker. Family aliases (`opus`, `sonnet`, `haiku`, `fable`) resolve to the newest registered model the installed CLI can run.
-- An edited agent file applies from the next turn, for the plugin's own keys only, under its file name and its frontmatter `name:`.
+- An edited agent file applies from the next turn, for the plugin's own keys only, under its file name (`team/reviewer` in a folder, as opencode names it) and its frontmatter `name:`.
 - `fallbackModels` is off by default, fires only on a refused model or a usage limit, and never crosses accounts. A safety refusal never arms it.
 - `-fast` ids are ours: strip the marker and pass `fastMode` in `--settings`. Only the terminal `result` says whether fast mode was honoured.
 - A retired model runs as Anthropic's named replacement from the day we ship it, with a warning naming both prices. No turn may depend on a clock.

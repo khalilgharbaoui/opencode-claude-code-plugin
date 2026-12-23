@@ -130,8 +130,8 @@ const TOOLS = [
   { type: "function", name: "read", description: "Read a file", inputSchema: { type: "object", properties: {} } },
 ]
 
-/** One designer turn in one session; the spawn's argv. */
-async function designerTurn(text: string): Promise<string[]> {
+/** One turn of an agent in one session; the spawn's argv. */
+async function designerTurn(text: string, agent = "designer"): Promise<string[]> {
   const model = createClaudeCode({
     cliPath,
     baseCliPath: cliPath,
@@ -149,7 +149,7 @@ async function designerTurn(text: string): Promise<string[]> {
     // A tool set, or the turn is a title request and never spawns.
     tools: TOOLS,
     headers: { "x-session-affinity": "ses_designer_child" },
-    providerOptions: { "claude-code": { opencodeAgent: "designer" } },
+    providerOptions: { "claude-code": { opencodeAgent: agent } },
   } as never)
   const reader = stream.getReader()
   for (;;) {
@@ -199,6 +199,17 @@ test("an agent file edited between two turns spawns the next turn on the new for
   assert.equal(argvValue(third, "--model"), "claude-fable-5-2")
 })
 
+test("a turn of an agent in a folder spawns on the forceModel its file names (h #g362)", async () => {
+  _resetAgentRegistryForTests()
+  mkdirSync(join(agents, "team"), { recursive: true })
+  writeFileSync(
+    join(agents, "team", "reviewer.md"),
+    ["---", "mode: subagent", "forceModel: claude-haiku-4-5", "---", "Review.", ""].join("\n"),
+  )
+  await installAgentRegistry({ directories: [agents], overlay: {} })
+  const argv = await designerTurn("review it", "team/reviewer")
+  assert.equal(argvValue(argv, "--model"), "claude-haiku-4-5")
+})
 test("an alias in forceModel spawns the model the installed CLI can run, and that id is in the session key (h #g354)", async () => {
   _resetAgentRegistryForTests()
   _setAgentRegistryRecheckMs(0)

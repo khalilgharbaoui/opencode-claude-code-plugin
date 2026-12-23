@@ -17146,3 +17146,24 @@ with the CLI's own Read, `--dangerously-skip-permissions` and a fake API that as
 **Found on the way, left alone** (backlog): `[...]` and a leading `!` are literal in opencode and pattern syntax in
 Claude. `Read(r[1].txt)` refused `r1.txt` and left `r[1].txt` readable, `Read(!bang.txt)` refused nothing, and the
 doctor lists both as denied. `\[`, `\]` and `\!` held, on the flag and in the settings.
+
+**3. The agent files opencode reads.** Read at 1.19.5 (`packages/opencode/src/config/agent.ts`, `config/entry-name.ts`),
+2.5.1 and 2.6.7 (`packages/core/src/config/plugin/agent.ts`, identical in the two): `{agent,agents}/**/*.md`, then
+`{mode,modes}/*.md` with `mode: "primary"` set over whatever the file says, both globs with `dot` and `follow`. The name
+is the path relative to the config directory with `\` turned into `/`, the first folder and `.md` taken off. Later
+documents win: global before project, agents before modes, and on opencode 2 the paths sorted, so `agents` over `agent`.
+opencode 1 leaves that last pair to the glob's own order.
+- The plugin read only the files right in `agents/` and `agent/`, so `agents/team/reviewer.md` ran without its
+  `forceModel`, `reasoningEffort`, `cacheTtl`, caps and `fallbackModels`, and outside `defaultSubagentModel`, on both
+  majors. On opencode 1 the frontmatter is also copied into `config.agent`, which covered part of it.
+- Links are followed, as the glob does. A link back to a folder it was reached through ends there: `glob` with `follow`
+  repeats such a folder, and a name like `self/self/own` is no agent anyone wrote.
+- opencode 2's scan leaves out `node_modules`, `.git`, `.venv`, `venv` and `__pycache__`; opencode 1's does not. The
+  plugin skips them on both, because nothing in them sets a plugin key.
+- Cost of one look (at most every 2 s), median of 300 on this Mac: 40 files in one folder 0.15 ms before and after, 40
+  files in 10 folders 0.45 ms, the maintainer's own directories 0.10 ms before and 0.18 ms after.
+- A consequence on upgrade: `defaultSubagentModel`, `defaultSubagentCacheTtl` and the default caps now reach a
+  `mode: subagent` file in a folder. That is what those options say they do.
+- **Read on the way:** opencode 1.19.5 spreads the frontmatter over the file's name (`{ name, ...md.data }`) and keys the
+  agent by the result, so a `name:` names the agent there as well, unlike h #g332's reading of 1.19.6. The registry holds
+  both names, so nothing depends on it.
