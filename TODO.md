@@ -351,8 +351,6 @@ raised, so they survive context compaction; removed when answered, done or dropp
   stall below). Answered 2026-12-23 ("ok do it and tend to the rest as well"): model aliases and the
   doctor warnings (a) and (b) are built in h #g354 (see Done); `task_send` and continuing a terminal
   session are still open.
-- 2026-12-23: send the opencode-dcp report? The freeze in large sessions is its token count (h #g357, which closes
-  the 2026-10-08 subagent startup item). The text is drafted at the end of that history entry; nothing was posted.
 
 ## Owed checks
 
