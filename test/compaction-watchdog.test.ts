@@ -26,10 +26,12 @@ import {
   clearStartWatchdog,
   noteCompactionStatus,
   startResultFallback,
+  _setResultFallbackClock,
 } from "../src/turn-controller.js"
 
 afterEach(() => {
   _setCompactionWatchdogMs(null)
+  _setResultFallbackClock(null)
 })
 
 const COMPACTING = { type: "system", subtype: "status", status: "compacting", compact_output_chars: 0 } as any
@@ -216,6 +218,68 @@ test("the compaction window is bounded: a compaction that outlasts it is still c
     assert.equal(fired, 0)
     await new Promise((resolve) => setTimeout(resolve, 80))
     assert.equal(fired, 1)
+  } finally {
+    disarm(state)
+  }
+})
+
+// A typed `/compact`, measured on 2.1.346: `compacting` with no
+// `compact_output_chars` and no `requesting` before it, then nothing for the
+// summary, `status: null` with `compact_result`, a `compact_boundary` with
+// `trigger: "manual"` and a `result` with `num_turns: 0`. The plugin sends
+// none (its messages are stamped `client_composed`), but one is held the same
+// way, and with no request waiting nothing is re-timed.
+const TYPED_COMPACTING = { type: "system", subtype: "status", status: "compacting" } as any
+const MANUAL_BOUNDARY = {
+  type: "system",
+  subtype: "compact_boundary",
+  compact_metadata: { trigger: "manual", pre_tokens: 49_280, post_tokens: 941, duration_ms: 3_646 },
+} as any
+
+test("a typed /compact opens and closes the window the same way, and re-times no request", () => {
+  const state = bareState({ requestAwaitingReply: false, requestStartedAt: 1 })
+  try {
+    armStartWatchdog(state)
+    noteCompactionStatus(state, TYPED_COMPACTING)
+    assert.equal(state.startWatchdogArmedMs, COMPACTION_WATCHDOG_MS)
+    noteCompactionStatus(state, COMPACTED)
+    noteCompactionStatus(state, MANUAL_BOUNDARY)
+    assert.equal(state.cliCompacting, false)
+    assert.equal(state.startWatchdogArmedMs, 90_000)
+    assert.equal(state.requestStartedAt, 1, "no request was waiting")
+  } finally {
+    disarm(state)
+  }
+})
+
+test("a fire that comes late during a compaction waits the window again, as any late fire does (h #g316)", async () => {
+  _setCompactionWatchdogMs(60)
+  let now = 1_000_000
+  _setResultFallbackClock(() => now)
+  let closed = 0
+  const state = bareState({
+    hasReceivedContent: true,
+    resultFallbackMs: 10,
+    closeHandler: () => {
+      closed++
+    },
+    controller: { enqueue: () => undefined },
+    startTextBlock: () => "t",
+    endTextBlock: () => undefined,
+    activeProcess: undefined,
+  })
+  try {
+    noteCompactionStatus(state, COMPACTING)
+    startResultFallback(state)
+    // The Mac slept through the compaction: the timer fires ten minutes late.
+    now += 10 * 60_000
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    assert.equal(closed, 0, "a late fire re-arms instead of closing")
+    assert.ok(state.resultFallbackTimer, "armed again, still with the window")
+    assert.equal(state.cliCompacting, true)
+    // The clock now runs with the timer, so the next fire is on time.
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    assert.equal(closed, 1)
   } finally {
     disarm(state)
   }
