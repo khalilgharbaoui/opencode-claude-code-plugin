@@ -15871,3 +15871,56 @@ merge.
 Shipped as v0.84.0 on 2026-12-23 (PR #227), a minor release: CI green on Linux and Windows on the PR head `31d66c5`,
 on the merge commit `3e63d2b` before the tag and on the release commit `5346db2`, the publish confirmed by the
 `Publish package` step's tail and the version document's shasum (`aa9c8894`), with a GitHub Release.
+
+## The watchdogs wait while Claude Code compacts its own context (2026-12-23)
+
+h #g349. PR #226 by @army113. Long conversations ended with `Claude process produced no output after the envelope
+write (start watchdog timeout).` about three minutes into a turn, each time at the point where Claude Code compacts
+the conversation itself (363K to 366K tokens of context; it compacts near 400K on 1M models since 2.1.334, h #g337).
+An automatic compaction writes `system`/`status` `compacting`, then nothing while the summary is written, then the
+closing `status` and the `compact_boundary`. None of it is model output, so the start watchdog stayed armed; thirty
+automatic compactions of 366K to 387K tokens took 38 to 96 s by the boundary's `duration_ms`, so the 90 s watchdog
+respawned the child, the `--resume` wrote the summary again from scratch, and the second fire ended the turn and
+dropped the Claude session id, so the next turn replayed. Eight turns in three days on Windows 11 with opencode 2 in
+OpenChamber, plugin 0.83.3 and Claude Code 2.1.340.
+
+**What changed** (`noteCompactionStatus`, `withCompactionWindow` in `src/turn-controller.ts`, `TurnState.cliCompacting`):
+the `compacting` frame opens a window and whichever watchdog is armed starts over with at least
+`COMPACTION_WATCHDOG_MS` (10 minutes); the closing `status` (`status: null`, success or failure) or the boundary
+closes it and re-arms both with their ordinary delays from then, and moves `requestStartedAt` to then when a request
+waits, because the request goes out only after the summary (so the cache keepalive times the right call, h #g330). A
+respawn and a resend clear the flag. The start watchdog's WARN lines carry `compacting`, which the bundle allowlist
+keeps as a flag. No option and no env var: the window is a test seam only.
+
+**Measured in review** with a probe of two to four messages in one headless process, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=1`,
+Haiku 5.5, `--tools ""` and a one-line system prompt, a note of about 14K tokens per message. On 2.1.346 and on 2.1.356
+(the installed CLI moved to 2.1.356 during the review) the frames are the PR's: `requesting`, `compacting` with
+`compact_output_chars: 0` 1 ms later, 4.4 s (2.1.356) and 4.8 s (2.1.346) of nothing, `status: null` with
+`compact_result: "success"`, the boundary (`trigger: "auto"`, about 49K to 1.1K tokens, `duration_ms` 4,398 and 4,771),
+a `user` frame, and the request's `message_start` with no `requesting` of its own. A request that cannot compact yet
+writes `compacting` and `status: null` with `compact_result: "failed"`, `compact_error: "too_few_groups"` in the same
+millisecond, which opens and closes the window at once. **A typed `/compact` writes the frames too**, which corrects
+the PR's "writes no `compacting` frame": `compacting` with no `compact_output_chars` and no `requesting` before it, 3.6
+s of nothing, the closing `status`, a `trigger: "manual"` boundary, two `user` frames and a `result` with
+`num_turns: 0` (2.1.346). It is held the same way and re-times nothing; the plugin sends no typed `/compact` anyway
+(its messages are stamped `client_composed`, h #g276), and `forkCompaction` is a turn that asks the model, not the
+command. Nothing at all reaches stdout during the silence: an unfiltered run on 2.1.356 wrote one `system`/`ui_invalidate`
+frame, at boot, and nothing else until the closing `status`. Model spend for every probe together: about $0.023 at the
+CLI's own `total_cost_usd`.
+
+**Read, not measured**: the window is 10 minutes from the last line, so a compaction that never ends holds no turn
+for good. At a turn's start only the start watchdog is armed (status frames are not progress): 10 minutes, a
+respawn, and when the respawn compacts again 10 more and the error. Mid-turn only the inactivity watchdog is armed:
+10 minutes, its one resend (h #g323; the request still reads as unanswered, and the resend's interrupt ends the
+compaction), and when the resend compacts again 10 more and the close. About 20 minutes at worst either way. A fire
+that comes late re-arms against the window (h #g316), an announced retry (`noteAnnouncedRetry`) adds to the ordinary
+delay with the window as the floor, and the start watchdog's pre-`init` margin (h #g256) is below the window and
+moot during a compaction, which comes after `init`. The interactive transport is untouched: its only `status` frame is
+the heartbeat's `requesting`, and none of this Mac's transcripts holds a `system`/`status` record (0 files, against 64
+holding a `compact_boundary`), so a TUI compaction never opens the window.
+
+Review added two portable tests (a typed `/compact`'s frames; a fire ten minutes late during a compaction re-arming
+with the window and the next fire closing on time) and the AGENTS.md entries. Tests: `test/compaction-watchdog.test.ts`
+(portable), three cases in `test/result-fallback-sleep.test.ts` (POSIX only). Not measured: a live opencode run,
+a compaction of 360K tokens on this Mac (the contributor's numbers), the interactive transport's own timers during a
+TUI compaction.
