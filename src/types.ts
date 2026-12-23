@@ -1123,7 +1123,9 @@ export interface ClaudeCodeProviderSettings {
    * (`opencode/opencode-quota/sources` under `$XDG_STATE_HOME`, else
    * `~/.local/state`) at startup and after every usage reading, only while
    * that folder exists, and never creates it. Names, window labels,
-   * percentages and times only. Default `true`; `false` writes nothing and
+   * percentages and times only, never over a `claude-code.json` it did not
+   * write. Default `true`, because installing opencode-quota 6.5 or later
+   * (which creates that folder) is the opt-in; `false` writes nothing and
    * removes the file at the next start. Quota's own `providers.off` entry
    * `"ext-claude-code"` hides the rows without stopping the write. See
    * docs/configuration/accounts.md.

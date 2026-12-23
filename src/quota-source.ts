@@ -1,8 +1,8 @@
 /**
  * The plugin's accounts in opencode-quota: one `claude-code.json` in Quota's
  * external sources folder, in its version 1 format, rewritten from the usage
- * record (`src/account-usage.ts`) after every store write and once at startup
- * (`configureQuotaSource`, from both entrypoints), so Quota's sidebar,
+ * record (`src/account-usage.ts`) shortly after every store write and once at
+ * startup (`configureQuotaSource`, from both entrypoints), so Quota's sidebar,
  * status line, `/quota`, Desktop, CLI and export list every account's windows
  * beside its other providers. On by default; `publishToOpencodeQuota: false`
  * stops it and removes the file (`resolvePublishToOpencodeQuota`).
@@ -15,6 +15,20 @@
  * written, and nothing here ever creates it or any parent. A write goes to
  * `claude-code.json.<pid>.tmp`, `0600`, renamed over the file; the temp name
  * must not end in `.json`, or Quota would read it as a source of its own.
+ * Nothing is ever written over a file this plugin did not publish (`mayReplace`):
+ * Quota's own docs use `claude-code.json` for a hand-written or scripted
+ * source, so another publisher's file, one that does not parse, a symlink or
+ * anything that is not a regular file is left alone, and the group stays
+ * theirs until they remove it.
+ *
+ * ## When
+ *
+ * The store writes from the stream parser (`rate_limit_event`, a limit reply,
+ * a login date) and from the end of a turn (a noted mark), so a write's
+ * publish never runs there: the listener keeps the newest record and one
+ * `unref`'d timer publishes it `QUOTA_PUBLISH_DELAY_MS` later, every write of
+ * that stretch in one file write. Startup publishes at once, because it is no
+ * turn and an unchanged account list writes nothing.
  *
  * ## What the file says
  *
@@ -75,6 +89,16 @@ export const QUOTA_SOURCE_FILE = "claude-code.json"
 
 const SOURCE_LABEL = "Claude Code"
 
+/** Quota's own cap on a source file: a larger one is not one this plugin wrote. */
+const MAX_SOURCE_BYTES = 128 * 1024
+
+/**
+ * How long after a usage store write its publish runs: off the stream parser's
+ * handler and the end of a turn, and one file write for every store write in
+ * between. Well inside the minute Quota's retry wait looks back over.
+ */
+export const QUOTA_PUBLISH_DELAY_MS = 250
+
 /** Quota's own rules for an account id and a row id. */
 const ACCOUNT_ID = /^[a-z0-9][a-z0-9_-]{0,47}$/
 const ROW_ID = /^[a-z0-9_]{1,48}$/
@@ -123,6 +147,7 @@ export interface QuotaSource {
 }
 
 let dirOverride: string | null = null
+let pending: { usage: AccountUsage; namedAccounts: boolean; timer: ReturnType<typeof setTimeout> } | null = null
 
 /** `publishToOpencodeQuota`: a boolean as given, anything else the default. */
 export function resolvePublishToOpencodeQuota(value: unknown): boolean {
@@ -213,8 +238,10 @@ export function buildQuotaSource(
 }
 
 /**
- * Rewrite the file from a usage record, when Quota's folder exists. Returns
- * whether it was written; false when the folder is absent or the write failed.
+ * Rewrite the file from a usage record, when Quota's folder exists and the
+ * file is absent or one this plugin published. Returns whether it was written;
+ * false when the folder is absent, another publisher's file is there, or the
+ * write failed.
  */
 export function publishQuotaSource(
   usage: AccountUsage,
@@ -226,6 +253,7 @@ export function publishQuotaSource(
   const tmp = `${file}.${process.pid}.tmp`
   try {
     if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return false
+    if (!mayReplace(file)) return false
     writeFileSync(tmp, JSON.stringify(buildQuotaSource(usage, namedAccounts, now)), { mode: 0o600 })
     renameSync(tmp, file)
     return true
@@ -245,14 +273,33 @@ export function publishQuotaSource(
  * hand-written Claude Code source, which must survive the option turning off.
  */
 function isOwnSource(text: string): boolean {
-  const doc = JSON.parse(text) as { accounts?: unknown }
+  const doc: unknown = JSON.parse(text)
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return false
+  const accounts = (doc as { accounts?: unknown }).accounts
   return (
-    Array.isArray(doc.accounts) &&
-    doc.accounts.every((account: { opencodeProviderId?: unknown }) => {
+    Array.isArray(accounts) &&
+    accounts.every((account: { opencodeProviderId?: unknown } | null) => {
       const id = account?.opencodeProviderId
       return id === BASE_PROVIDER_ID || (typeof id === "string" && id.startsWith(`${BASE_PROVIDER_ID}-`))
     })
   )
+}
+
+/**
+ * Whether a publish may rename over `file`: there is none, or it is a regular
+ * file this plugin published (`isOwnSource`). Anything else stays, a file
+ * that does not parse included: this plugin's writes are atomic, so a broken
+ * file is never one of its own.
+ */
+function mayReplace(file: string): boolean {
+  const stat = lstatSync(file, { throwIfNoEntry: false })
+  if (!stat) return true
+  if (!stat.isFile() || stat.size > MAX_SOURCE_BYTES) return false
+  try {
+    return isOwnSource(readFileSync(file, "utf8"))
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -263,7 +310,8 @@ function isOwnSource(text: string): boolean {
 export function removeQuotaSource(): boolean {
   const file = join(quotaSourcesDir(), QUOTA_SOURCE_FILE)
   try {
-    if (!isOwnSource(readFileSync(file, "utf8"))) return false
+    if (!lstatSync(file, { throwIfNoEntry: false })) return true
+    if (!mayReplace(file)) return false
     rmSync(file, { force: true })
     return true
   } catch (err) {
@@ -271,28 +319,71 @@ export function removeQuotaSource(): boolean {
   }
 }
 
+/** Publish the record the last store write left, if one is waiting. Never throws. */
+function flushPending(): boolean {
+  const job = pending
+  pending = null
+  if (!job) return false
+  clearTimeout(job.timer)
+  try {
+    return publishQuotaSource(job.usage, job.namedAccounts)
+  } catch {
+    return false
+  }
+}
+
+/** Keep the newest record and publish it once, `QUOTA_PUBLISH_DELAY_MS` after the first write waiting. */
+function schedulePublish(usage: AccountUsage, namedAccounts: boolean): void {
+  if (pending) {
+    pending.usage = usage
+    pending.namedAccounts = namedAccounts
+    return
+  }
+  const timer = setTimeout(flushPending, QUOTA_PUBLISH_DELAY_MS)
+  timer.unref?.()
+  pending = { usage, namedAccounts, timer }
+}
+
+function cancelPending(): void {
+  if (pending) clearTimeout(pending.timer)
+  pending = null
+}
+
 /**
  * Start or stop the accounts in opencode-quota for this process, at each
  * startup on both majors, before the account list is registered so that
  * registration's own write publishes with these settings. On, every store
- * write republishes, and the record is published once now, because an
- * unchanged account list writes nothing. Off, nothing republishes and a file
- * this plugin published is removed. `accounts` is `resolveAccounts`' answer:
- * a list exactly when an `accounts` list is configured, which decides whether
+ * write republishes a moment later (`schedulePublish`), and the record is
+ * published once now, because an unchanged account list writes nothing. Off,
+ * nothing republishes, a publish still waiting is dropped, and a file this
+ * plugin published is removed. `accounts` is `resolveAccounts`' answer: a
+ * list exactly when an `accounts` list is configured, which decides whether
  * `default` is served by `claude-code-default` or plain `claude-code`.
  */
 export function configureQuotaSource(accounts: readonly string[] | null | undefined, publish: boolean): void {
+  cancelPending()
   if (!publish) {
     setAccountUsageWriteListener(null)
     removeQuotaSource()
     return
   }
   const namedAccounts = Array.isArray(accounts)
-  setAccountUsageWriteListener((usage) => publishQuotaSource(usage, namedAccounts))
+  setAccountUsageWriteListener((usage) => schedulePublish(usage, namedAccounts))
   publishQuotaSource(snapshotAccountUsage(), namedAccounts)
 }
 
-/** Test-only. Points the publisher at another folder; null restores Quota's. */
+/** Test-only. Points the publisher at another folder, null restoring Quota's, and drops a waiting publish. */
 export function _setQuotaSourcesDirForTests(dir: string | null): void {
   dirOverride = dir
+  cancelPending()
+}
+
+/** Test-only. Runs a waiting publish now; returns whether one ran and wrote. */
+export function _flushQuotaSourceForTests(): boolean {
+  return flushPending()
+}
+
+/** Test-only. Whether a store write left a publish waiting. */
+export function _quotaSourcePublishPendingForTests(): boolean {
+  return pending !== null
 }

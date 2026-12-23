@@ -12,7 +12,19 @@
 import "./isolate.js"
 import assert from "node:assert/strict"
 import { after, beforeEach, test } from "node:test"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
@@ -25,6 +37,9 @@ import {
   type WindowUsage,
 } from "../src/account-usage.js"
 import {
+  QUOTA_PUBLISH_DELAY_MS,
+  _flushQuotaSourceForTests,
+  _quotaSourcePublishPendingForTests,
   _setQuotaSourcesDirForTests,
   buildQuotaSource,
   configureQuotaSource,
@@ -535,11 +550,81 @@ test("with Quota's folder present the file is written privately and no temp file
   if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600)
 })
 
-test("a failed rename returns false without throwing and leaves no temp file", () => {
+test("a directory at the file's path is left alone: false, no throw, no temp file", () => {
   mkdirSync(join(sources, "claude-code.json"), { recursive: true })
   assert.equal(publishQuotaSource(ENG(), true, NOW), false)
   assert.deepEqual(readdirSync(sources), ["claude-code.json"])
   assert.equal(statSync(join(sources, "claude-code.json")).isDirectory(), true)
+})
+
+test("a failed write returns false without throwing and leaves no temp file", (t) => {
+  // A read-only folder refuses the temp file; modes mean nothing on Windows or to root.
+  if (process.platform === "win32" || process.getuid?.() === 0) return t.skip("needs POSIX modes")
+  mkdirSync(sources, { recursive: true })
+  chmodSync(sources, 0o500)
+  try {
+    assert.equal(publishQuotaSource(ENG(), true, NOW), false)
+    assert.deepEqual(readdirSync(sources), [])
+  } finally {
+    chmodSync(sources, 0o700)
+  }
+})
+
+/** The `claude-code.json` opencode-quota's own docs show, which a person or a script may have written. */
+const THEIRS = JSON.stringify({
+  version: 1,
+  label: "Claude Code",
+  updatedAt: iso(NOW),
+  accounts: [
+    {
+      id: "work",
+      label: "Work",
+      opencodeProviderId: "claude-work",
+      rows: [{ id: "session", label: "5 hours", window: "five_hour", percentRemaining: 72 }],
+    },
+  ],
+})
+
+test("a publish never writes over a claude-code.json another publisher wrote, or one that does not parse", () => {
+  mkdirSync(sources, { recursive: true })
+  const file = join(sources, "claude-code.json")
+  for (const theirs of [
+    THEIRS,
+    JSON.stringify({ version: 1, label: "Claude Code", updatedAt: iso(NOW), accounts: [{ id: "x", rows: [] }] }),
+    "not json",
+    "null",
+    "",
+  ]) {
+    writeFileSync(file, theirs)
+    assert.equal(publishQuotaSource(ENG(), true, NOW), false)
+    assert.equal(readFileSync(file, "utf8"), theirs)
+    assert.deepEqual(readdirSync(sources), ["claude-code.json"])
+  }
+})
+
+test("a publish never writes over a symlink at the file's path, nor through it", (t) => {
+  if (process.platform === "win32") return t.skip("symlinks need privileges on Windows")
+  mkdirSync(sources, { recursive: true })
+  const target = join(root, "elsewhere.json")
+  writeFileSync(target, JSON.stringify(buildQuotaSource(ENG(), true, NOW)))
+  const before = readFileSync(target, "utf8")
+  symlinkSync(target, join(sources, "claude-code.json"))
+  assert.equal(publishQuotaSource(ENG(), true, NOW + MINUTE), false)
+  assert.equal(lstatSync(join(sources, "claude-code.json")).isSymbolicLink(), true)
+  assert.equal(readFileSync(target, "utf8"), before)
+  assert.equal(removeQuotaSource(), false)
+  assert.equal(lstatSync(join(sources, "claude-code.json")).isSymbolicLink(), true)
+})
+
+test("a publish replaces its own earlier file, an empty one included", () => {
+  mkdirSync(sources, { recursive: true })
+  const file = join(sources, "claude-code.json")
+  assert.equal(publishQuotaSource(usageOf({}), true, NOW), true)
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).accounts, [])
+  assert.equal(publishQuotaSource(ENG(), true, NOW + MINUTE), true)
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).accounts[0].id, "eng")
+  assert.equal(publishQuotaSource(ENG(), false, NOW + 2 * MINUTE), true)
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).updatedAt, iso(NOW + 2 * MINUTE))
 })
 
 test("removal deletes a published file, and returns without throwing when there is none", () => {
@@ -555,15 +640,9 @@ test("removal deletes a published file, and returns without throwing when there 
 test("removal leaves a claude-code.json another publisher wrote", () => {
   mkdirSync(sources, { recursive: true })
   const file = join(sources, "claude-code.json")
-  const theirs = JSON.stringify({
-    version: 1,
-    label: "Claude Code",
-    updatedAt: iso(NOW),
-    accounts: [{ id: "work", opencodeProviderId: "claude-work", rows: [] }],
-  })
-  writeFileSync(file, theirs)
+  writeFileSync(file, THEIRS)
   assert.equal(removeQuotaSource(), false)
-  assert.equal(readFileSync(file, "utf8"), theirs)
+  assert.equal(readFileSync(file, "utf8"), THEIRS)
   writeFileSync(file, "not json")
   assert.equal(removeQuotaSource(), false)
   assert.equal(existsSync(file), true)
@@ -655,14 +734,53 @@ test("starting again with the same settings publishes again, as opencode 2's rep
   })
 })
 
-test("with publishing on, every reading recorded afterwards rewrites the file", () => {
+test("with publishing on, a reading recorded afterwards rewrites the file a moment later, never inside the store write", () => {
   withStore((sourceFile) => {
     recordFiveHour("eng", 0.42)
     configureQuotaSource(["default", "eng"], true)
+    assert.equal(_quotaSourcePublishPendingForTests(), false)
 
     recordFiveHour("eng", 0.6)
+    // The store write returned without touching Quota's file: the stream parser never pays for it.
+    assert.deepEqual(publishedAccounts(sourceFile), [["eng", "claude-code-eng", 58]])
+    assert.equal(_quotaSourcePublishPendingForTests(), true)
+    assert.equal(_flushQuotaSourceForTests(), true)
     assert.deepEqual(publishedAccounts(sourceFile), [["eng", "claude-code-eng", 40]])
+    assert.equal(_quotaSourcePublishPendingForTests(), false)
   })
+})
+
+test("every store write of one stretch lands in one publish, with the newest readings", () => {
+  withStore((sourceFile) => {
+    configureQuotaSource(["default", "eng"], true)
+    recordFiveHour("eng", 0.1)
+    recordFiveHour("default", 0.3)
+    recordFiveHour("eng", 0.75)
+    assert.equal(existsSync(sourceFile), true)
+    assert.deepEqual(JSON.parse(readFileSync(sourceFile, "utf8")).accounts, [])
+    assert.equal(_flushQuotaSourceForTests(), true)
+    assert.deepEqual(publishedAccounts(sourceFile), [
+      ["default", "claude-code-default", 70],
+      ["eng", "claude-code-eng", 25],
+    ])
+    assert.equal(_flushQuotaSourceForTests(), false, "nothing left waiting")
+  })
+})
+
+test("the waiting publish runs by itself QUOTA_PUBLISH_DELAY_MS after the store write", async () => {
+  mkdirSync(sources, { recursive: true })
+  _setAccountUsageStorePathForTests(join(root, "account-usage.json"))
+  try {
+    const sourceFile = join(sources, "claude-code.json")
+    configureQuotaSource(["default", "eng"], true)
+    recordFiveHour("eng", 0.42)
+    assert.deepEqual(JSON.parse(readFileSync(sourceFile, "utf8")).accounts, [])
+    await new Promise((resolve) => setTimeout(resolve, QUOTA_PUBLISH_DELAY_MS + 200))
+    assert.deepEqual(publishedAccounts(sourceFile), [["eng", "claude-code-eng", 58]])
+    assert.equal(_quotaSourcePublishPendingForTests(), false)
+  } finally {
+    _setAccountUsageStorePathForTests(null)
+  }
 })
 
 test("with publishing off, the file is removed and no reading writes it again", () => {
@@ -674,7 +792,34 @@ test("with publishing off, the file is removed and no reading writes it again", 
     configureQuotaSource(["default", "eng"], false)
     assert.equal(existsSync(sourceFile), false)
     recordFiveHour("eng", 0.6)
+    assert.equal(_quotaSourcePublishPendingForTests(), false)
     assert.equal(existsSync(sourceFile), false)
+  })
+})
+
+test("turning publishing off drops a publish that was still waiting", () => {
+  withStore((sourceFile) => {
+    configureQuotaSource(["default", "eng"], true)
+    recordFiveHour("eng", 0.42)
+    assert.equal(_quotaSourcePublishPendingForTests(), true)
+
+    configureQuotaSource(["default", "eng"], false)
+    assert.equal(_quotaSourcePublishPendingForTests(), false)
+    assert.equal(_flushQuotaSourceForTests(), false)
+    assert.equal(existsSync(sourceFile), false)
+  })
+})
+
+test("starting with another publisher's claude-code.json in place leaves it, on and off", () => {
+  withStore((sourceFile) => {
+    writeFileSync(sourceFile, THEIRS)
+    recordFiveHour("eng", 0.42)
+    configureQuotaSource(["default", "eng"], true)
+    recordFiveHour("eng", 0.6)
+    _flushQuotaSourceForTests()
+    assert.equal(readFileSync(sourceFile, "utf8"), THEIRS)
+    configureQuotaSource(["default", "eng"], false)
+    assert.equal(readFileSync(sourceFile, "utf8"), THEIRS)
   })
 })
 
