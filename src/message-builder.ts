@@ -678,12 +678,38 @@ export function pendingPromptSummary(prompt: Prompt): string | null {
     .trim()
   if (!text || text.length > MAX_HISTORY_CHARS) return null
 
-  return [
+  const note = [
     "This session's history holds only the task below: no reply or tool result is recorded in it yet.",
     "The task is the user's message below, word for word. Carry it out now.",
     "",
     text,
   ].join("\n")
+
+  // opencode 2 checks the summary against the template in its instruction and
+  // asks again when no line is one of the template's `## ` headings. That retry
+  // adds a message, so this guard no longer matches it and the model writes an
+  // empty template, without the task. Answer in the template's own headings.
+  const headings = compactionTemplateHeadings(instruction)
+  if (headings.length === 0) return note
+  return [
+    `${headings[0]}\n${note}`,
+    ...headings.slice(1).map((heading) => `${heading}\n- (none)`),
+  ].join("\n\n")
+}
+
+/**
+ * The `## ` headings of the summary template in opencode's compaction
+ * instruction, in order. Lower levels (`### `) are left out: they sit under a
+ * `## ` heading, which alone is enough for opencode's template check.
+ */
+function compactionTemplateHeadings(instruction: Prompt[number]): string[] {
+  const parts = instruction.content as ReadonlyArray<{ type: string; text?: string }>
+  const text = parts.map((part) => (part.type === "text" ? part.text ?? "" : "")).join("\n")
+  const template = /<template>([\s\S]*?)<\/template>/.exec(text)?.[1] ?? ""
+  return template
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => /^## \S/.test(line))
 }
 
 function buildCompactionHistory(prompt: Prompt): string | null {
