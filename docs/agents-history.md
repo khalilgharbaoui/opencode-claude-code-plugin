@@ -16679,3 +16679,74 @@ Spend: about $0.046 at list prices on the default login (opencode 2.5.1 probe ab
 $0.025, Haiku 5.5 throughout, each figure the CLI's own `total_cost_usd` taken as deltas).
 
 Tests: `test/background-follow-up.test.ts` (new, portable, 13 cases).
+
+## Moving a conversation between a terminal and opencode (2026-12-23)
+
+h #g356. The Future Features item: "Continue a terminal Claude session in opencode. List transcripts under each
+account's `projects/<encodeCwd>`, create an opencode session, seed the resume store, first turn `--fork-session` so the
+source is untouched; plus a hand-off command printing `CLAUDE_CONFIG_DIR=... claude --resume <id>`." The maintainer's
+go: "ok do it and tend to the rest as well but please no long sleeps or waitig times just get it all done".
+
+### Measured first (Claude Code 2.1.356)
+
+- **Who started a conversation.** Every row carries `entrypoint`. The terminal UI writes `cli` (user rows with
+  `promptSource: "typed"`, `origin: {kind: "human"}`), `claude -p` writes `sdk-cli` (`promptSource: "sdk"`), and so does
+  every headless spawn of this plugin: 688 of 688 transcripts of this Mac's three logins were `sdk-cli`, none `cli`, so
+  the `cli` shape was recorded from the real TUI against a fake API with a scratch config dir. The first user row ended
+  at 13 to 15 KB at the median and up to 256 KB in, because a replay puts the whole thread in a queue row before it.
+- **Which prompt a fork answers under** (Haiku 5.5, a source under codename ALPHA, forked with an appended QUAIL and
+  another tool list): plain `--fork-session` answered ALPHA; with `--system-prompt-snapshot off` QUAIL; a plain
+  `--resume` of that fork ALPHA again ("not QUAIL as I said last time"); with the flag again QUAIL. The TUI honours the
+  flag on `--fork-session` and on `--resume` as well (fake API, the request's own `system` read).
+- **What it costs.** The fork wrote the whole context once (31,551 tokens without the flag, 31,486 with it, 0 read),
+  because the tool list differs from the terminal's either way (h #g284). So the flag costs nothing on the first turn.
+- **The running total.** The source's `cost-state` row said $0.004027; the fork's first result $0.007984. The row is
+  written when a `claude` exits; a TUI that was killed had none.
+- **A conversation still open in the TUI.** Forked while the UI was up: the file's hash did not change, the UI's next
+  turn did not know the fork's, and the fork's text was not in the source.
+
+### Built, and why this shape
+
+Neither major lets a plugin put earlier messages into a session as a conversation: a plugin's session calls add user or
+synthetic text only, and rebuilding a transcript as one of those is the replay this is meant to avoid. So the operator
+opens an ordinary new session and one command binds it, answered by the plugin like the doctor.
+
+The backlog said "seed the resume store". That store is keyed by session key (model, agent and effort in it) with the
+digest chain of what was answered, and there is neither yet. The binding instead lives where opencode already keeps it
+for as long as it matters: the command and the note are in the history of every later turn. No twelfth file, nothing to
+clean up when a session is deleted, and a restart or a rebuilt plugin (h #g269) needs no special case. The cost is that
+history is text, so a note counts only right after the operator's own command naming that id and ahead of the first real
+message.
+
+The fork runs wherever the turn would have replayed, not only on the first message, because the terminal part is
+otherwise lost without a word on another agent's first turn or after a crash before `init`. What opencode holds is then
+replayed on top.
+
+### Live (Haiku 5.5, the source from `claude -p` with a codeword)
+
+- **opencode 2.5.1**, private `serve` under scratch XDG dirs: bound, the first message named the codeword and
+  `mcp__opencode_proxy__bash` as its shell tool; footer $0.0075 with 59.1K written. `handoff` through the real command
+  route; the printed line run in a shell with `-p` answered "`Bash` runs shell commands here"; the next opencode message
+  knew the second codeword it was given there (59.1K read, 1.1K written). `/compact` ran on the fork and the fresh
+  session after it named both. The source's hash was the same at the end.
+- **opencode 1.19.4**, scratch store, each step its own `opencode run`: bound in one process, answered in the next, and
+  resumed in the third, so a restart between every step.
+
+**Probe trap: a wrapper around opencode 1 can override the scratch dirs.** The `opencode1` on this Mac's PATH sets its
+own `XDG_*`, so the first opencode 1 attempt ran against the real store: two sessions were created there in the probe's
+folder, no existing one was touched. Run `~/.opencode1/bin/opencode` itself, with `OPENCODE_DISABLE_AUTOUPDATE=1`, and
+check `session list` is empty before sending anything.
+
+### Limits
+
+- Only the exact folder is searched, as `claude --resume` resolves an id.
+- The interactive transport takes the fork and the flag (measured at the CLI, not through opencode). Its `/compact` is a
+  tool-free TUI over opencode's own messages (h #g199), so on opencode 2 the terminal part is lost there.
+- On opencode 1 a compaction takes the note out of the history while the Claude session goes on. The binding is then
+  remembered in memory only, so a restart after that resumes the session under the terminal's recorded prompt.
+- What a handed-off conversation spends in the terminal is in the next opencode turn's figure.
+- Continued in both places at once, each side misses the other's turns; the hand-off text says to exit first.
+
+Spend: about $0.10 at list prices for every probe on Haiku 5.5.
+
+Tests: `test/terminal-sessions.test.ts` (new, portable, 17 cases), `test/terminal-sessions-stream.test.ts` (new, 10).

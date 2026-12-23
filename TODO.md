@@ -405,6 +405,11 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## Done
 
+- 2026-12-23: **done** (branch `feat/terminal-sessions`, h #g356): `/claude-code-terminal` continues a terminal Claude
+  Code conversation in a new opencode session (on a copy, the terminal's transcript untouched) and prints the command
+  that continues an opencode one in a terminal. No option and no store: the binding is read back from the opencode
+  history. Live on opencode 2.5.1 and 1.19.4 with Haiku 5.5. Not covered: the interactive transport's `/compact`, and
+  showing the earlier messages in opencode, which neither major lets a plugin do.
 - 2026-12-23: **done** (v0.85.0, h #g347 to h #g355): the December wave in one release (a second CI run, because the first found a Windows path bug): [#223](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/223), [#224](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/224)
   and [#226](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/226) by @army113, [#225](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/225) by @puzzlemoondev, and [#228](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/228) to [#232](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/232). Maintainer's
   decisions: `publishToOpencodeQuota` stays on ("i agree having opencode-quota is the opt-in and we integrate if its

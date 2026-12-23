@@ -1462,6 +1462,28 @@ instead of killed, and a round where all 16 are busy evicts nothing and warns.
 
 This is more expensive per token than the Haiku default, not a cost-saving recipe.
 
+### Continue a terminal conversation, or hand one off
+
+`/claude-code-terminal`, answered by the plugin with no model call, on both opencode
+majors. There is nothing to configure.
+
+- No argument lists this exact folder's conversations a person started in a terminal or
+  an editor. A `claude -p` one is not listed, but its id works.
+- `/claude-code-terminal <id>` (the first characters are enough) in a NEW session: the
+  next message goes to a copy of that conversation (`--resume <id> --fork-session`) and
+  the terminal's own transcript is never written. It is refused in a session that
+  already has a conversation: tell the user to open a new one.
+- `/claude-code-terminal handoff` prints the `claude --resume` command for the current
+  conversation. It is the same conversation, so it must be exited in the terminal before
+  the next message in opencode.
+
+Accounts follow `accountGroups` and `crossAccountResume`: a conversation in another group
+is not listed, and "no conversation ... on an account this session may read" is that rule
+or another folder. Every spawn of such a session carries `--system-prompt-snapshot off`,
+because Claude would otherwise keep the terminal's instructions over opencode's.
+Limits: opencode does not show the earlier messages, and on the interactive transport a
+`/compact` on opencode 2 summarises only what opencode holds.
+
 ### Debug logging
 
 ```json

@@ -52,6 +52,7 @@ From there it makes different choices, on purpose, and its [design notes](https:
 - `task_status` and `task_cancel` for background subagents. See [Background subagents](./guides/background-subagents.md).
 - A `/btw` that asks the running Claude session itself, through Claude Code's own side-question request, and writes the answer into the conversation, on opencode 1.x as well. opencode 2 has a `/btw` of its own for every provider, the built-in included: a one-shot request from the session's context, shown in a dialog and not kept. See [`/btw`](./guides/btw.md#opencode-2s-own-btw).
 - A sidebar with a progress line, a row per subagent and each account's usage. See [Subagents in the sidebar](./guides/subagents-sidebar.md).
+- `/claude-code-terminal`, which continues a terminal Claude Code conversation in opencode, or this one in a terminal. See [Moving a conversation](./guides/terminal-conversations.md).
 - `/claude-code-doctor`, with a `bundle` form redacted for public bug reports. See [Doctor](./guides/doctor.md).
 
 What the plugin costs in return is the table's "What you lose" row, including Claude Code's own compaction running behind opencode's back, which the built-in avoids by turning it off.
