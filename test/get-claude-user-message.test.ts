@@ -218,6 +218,36 @@ test("a compaction transcript that fits is unchanged by the clip", () => {
   assert.equal(compactConversationHistory(prompt, { mode: "compaction" }), "User: what's 2+2?\n\nAssistant: 4")
 })
 
+// h #g361: opencode 2 sends the conversation's own system prompt with the
+// compaction request; opencode 1 sends the compaction agent's prompt there,
+// and nothing else in its request repeats it.
+test("compaction leaves system messages out only when asked, and keeps instruction updates", () => {
+  const prompt = p([
+    { role: "system", content: "SYSTEM-PROMPT " + "s".repeat(1_000) },
+    { role: "user", content: "what's 2+2?" },
+    { role: "system", content: "SECOND-SYSTEM" },
+    { role: "user", content: [{ type: "text", text: "<system-update>use tabs</system-update>" }] },
+    { role: "assistant", content: [{ type: "text", text: "4" }] },
+    INSTRUCTION,
+  ])
+  assert.equal(
+    compactConversationHistory(prompt, { mode: "compaction", omitSystem: true }),
+    "User: what's 2+2?\n\nUser: <system-update>use tabs</system-update>\n\nAssistant: 4",
+  )
+  const kept = compactConversationHistory(prompt, { mode: "compaction" })!
+  assert.match(kept, /^system: SYSTEM-PROMPT /)
+  assert.match(kept, /system: SECOND-SYSTEM/)
+  assert.match(kept, /<system-update>use tabs<\/system-update>/)
+})
+
+test("a compaction whose history is only a system message sends the instruction alone", () => {
+  const prompt = p([{ role: "system", content: "SYSTEM-PROMPT" }, INSTRUCTION])
+  assert.equal(compactConversationHistory(prompt, { mode: "compaction", omitSystem: true }), null)
+  const envelope = JSON.parse(
+    getClaudeUserMessage(prompt, false, { compactionMode: true, compactionOmitSystem: true }),
+  )
+  assert.deepEqual(envelope.message.content, [{ type: "text", text: "summarize this conversation" }])
+})
 test("compaction wraps transcript in <conversation_transcript> tag", () => {
   const out = parsedCompaction(
     p([

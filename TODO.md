@@ -99,23 +99,16 @@
 
 ## Backlog
 
-- 2026-12-23, left over from the December wave: an oh-my-opencode doctor warning.
-- 2026-12-23, found in h #g360, low: on opencode 2 a `/compact` transcript starts with opencode's whole system prompt
-  (`buildCompactionHistory` labels any other role `system:`; 76,691 of 79,571 characters in the probe). opencode 2
-  sends it for its own cache and its instruction says to leave setup out. No conversation is lost, because the
-  transcript is filled newest first, but the room left over is paid for (up to about 45,000 tokens, $0.05 on Haiku
-  4.5) and is noise for the summary. Fix: skip `system` messages there on opencode 2. Check opencode 1 first, where
-  the system message is the compaction agent's own prompt. The maintainer's last compaction was 2026-11-14.
+- 2026-12-23, found in h #g361, low: on opencode 2 with the interactive transport, `/compact` still types opencode's
+  whole system prompt into the TUI, as the summary's "instructions" (`compactionInstructions` in
+  `src/claude-code-language-model.ts`, `extractSystemMessages`). That is right on opencode 1, where the system message
+  is the compaction agent's prompt; on opencode 2 the instruction is whole in the last user message. Left alone in
+  h #g361, whose scope was the transcript. Fix: leave it out on `hostApi: "v2"`, after one live TUI compaction.
 
 - 2026-12-23, found in h #g357, low: the resume store (`claude-sessions.json`) is read, merged and rewritten whole
   after every finished turn, and grows to 11.3 MB on a busy machine (256 records, one digest per message, in two
   chains): about 65 ms of opencode's thread per turn. `shape` differs from `chain` only in the assistant entries, so
   it need not be stored, but an older plugin sharing the file reads a record without it as no candidate.
-- 2026-12-23, found at the release merge, low, seen live in h #g360 (two WARN lines for one file): `claudeSettingsFiles` (h #g354) de-duplicates by path
-  string only, while every account's `settings.json` is a link to `~/.claude/settings.json`
-  (`SHARED_CAPABILITY_ITEMS`), so with `accounts` set one hook matcher or `sandbox.enabled` is reported once per
-  account path (one WARN line each, still one toast) and listed that many times in the doctor. Fix: skip a file
-  whose real path was already read.
 - 2026-12-23, from h #g355: on a default opencode 1.x install (no `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS`) a
   `task` with a `task_id` still reaches opencode unchecked, and opencode 1.x resumes any session it is named (or
   starts a fresh child for an id it cannot find). The parent check `refuseForeignFollowUp` is registered only where
@@ -402,6 +395,10 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
   stops. Then one small release.
 
 ## Done
+
+- 2026-12-23: **done** (branch `fix/small-december-fixes`, h #g361): opencode 2's system prompt left out of the
+  `/compact` transcript, one Claude Code settings file reported once however many accounts link to it, and a doctor
+  section and warning when oh-my-opencode's `task` runs Claude's subagents on opencode 1. Maintainer, verbatim: "ok".
 
 - 2026-12-23: **done** (h #g360): opencode 2.6.7 read and verified live, nothing to fix. The two stray opencode 1 test
   sessions of the terminal lane (h #g356) are deleted. Maintainer, verbatim: "do the m ost recommended".

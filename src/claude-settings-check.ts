@@ -19,10 +19,11 @@
  * `.claude/settings.local.json` in the spawn's working directory. Only two
  * keys are ever read, `hooks.{PreToolUse,PostToolUse}[].matcher` and
  * `sandbox.enabled`; nothing else in a file is kept, logged or printed.
+ * One file reached by several paths is read once, under the first (h #g361).
  *
  * Pure apart from the reads and the WARNs, never throws.
  */
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { join, sep } from "node:path"
 import { parse as parseJsonc } from "jsonc-parser"
@@ -177,13 +178,36 @@ export interface ClaudeSettingsInputs {
   env?: Record<string, string | undefined>
 }
 
-/** The settings files to read, in order, without duplicates. */
+/**
+ * What makes two paths the same file. Every account's `settings.json` is a
+ * link to `~/.claude/settings.json` (`ensureSharedCapabilities`): a symlink,
+ * or on Windows without Developer Mode a hard link, which only the file's
+ * device and inode show. Size and modification time are part of that key, so
+ * a file system that reuses inode numbers cannot hide a different file. The
+ * last Windows fallback is a copy: a file of its own, which that account reads
+ * and which has to be edited itself, so it is reported on its own. A path that
+ * does not resolve is its own identity.
+ */
+function fileIdentities(file: string): string[] {
+  try {
+    const real = realpathSync(file)
+    const { dev, ino, size, mtimeNs } = statSync(real, { bigint: true })
+    return ino === 0n ? [real] : [real, `inode\x00${dev}\x00${ino}\x00${size}\x00${mtimeNs}`]
+  } catch {
+    return [file]
+  }
+}
+
+/** The settings files to read, in order, each file once under its first path. */
 export function claudeSettingsFiles(inputs: ClaudeSettingsInputs): string[] {
   const home = inputs.home ?? homedir()
   const env = inputs.env ?? process.env
   const files: string[] = []
+  const seen = new Set<string>()
   const add = (file: string) => {
-    if (!files.includes(file)) files.push(file)
+    const identities = fileIdentities(file)
+    if (!identities.some((identity) => seen.has(identity))) files.push(file)
+    for (const identity of identities) seen.add(identity)
   }
   add(join(home, ".claude", "settings.json"))
   if (env.CLAUDE_CONFIG_DIR) add(join(env.CLAUDE_CONFIG_DIR, "settings.json"))

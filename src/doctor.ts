@@ -98,6 +98,7 @@ import {
   type CwdSource,
 } from "./startup-diagnostics.js"
 import { checkClaudeSettings, type ClaudeSettingsFinding } from "./claude-settings-check.js"
+import { snapshotOhMyOpencodeTask, type OhMyOpencodeTask } from "./oh-my-opencode-check.js"
 
 /**
  * `/claude-code-doctor`: what the plugin thinks is happening, in the chat,
@@ -255,6 +256,11 @@ export interface DoctorReport {
    * (h #g354). Read fresh per report. Optional so a hand-built report needs none.
    */
   claudeSettings?: ClaudeSettingsFinding[]
+  /**
+   * Set when the last turn's tool list had oh-my-opencode's `task` in place of
+   * opencode's (h #g361). Optional so a hand-built report needs none.
+   */
+  ohMyOpencode?: OhMyOpencodeTask
   /** The CLI's own plan-usage report, only when `usage` was asked for. */
   planUsage: PlanUsage
   /**
@@ -587,6 +593,13 @@ export function formatDoctorReport(report: DoctorReport): string {
     lines.push(...formatClaudeSettingsFindings(settingsFindings))
   }
 
+  if (report.ohMyOpencode) {
+    lines.push("")
+    lines.push("**oh-my-opencode's `task` tool**")
+    lines.push("")
+    lines.push(...formatOhMyOpencodeTask(report.ohMyOpencode))
+  }
+
   lines.push("")
   lines.push("**opencode read rules on Claude's own Read**")
   lines.push("")
@@ -749,6 +762,26 @@ export function formatClaudeSettingsFindings(findings: readonly ClaudeSettingsFi
     )
   }
   return lines
+}
+
+/** What does not work while oh-my-opencode's `task` runs Claude's subagents (h #g361). */
+export function formatOhMyOpencodeTask(task: OhMyOpencodeTask): string[] {
+  return [
+    "oh-my-opencode (oh-my-openagent) replaces opencode's `task` in this opencode, so every subagent Claude " +
+      "starts runs through it.",
+    "",
+    "| what | here | with its `task` |",
+    "|---|---|---|",
+    `| \`background: true\` on a dispatch | ${task.background ? "offered to Claude" : "off in this opencode"} | ` +
+      "ignored, the subagent runs in the foreground (its own field is `run_in_background`) |",
+    `| the dispatch form's model, effort and account | ${task.dispatchForm ? '`subagentDispatch: "ask"`' : "form off"} | ` +
+      "not applied, it adds a line to the subagent's prompt and the answer no longer finds its subagent |",
+    "| its `category`, `load_skills`, `run_in_background` | not offered to Claude | the proxied `task` has a fixed set of fields |",
+    "",
+    'To use opencode\'s own `task`, put `"disabled_tools": ["task"]` under `"[opencode]"` in oh-my-opencode\'s ' +
+      "config (`~/.omo/omo.jsonc`) and restart opencode. To keep its `task`, leave the dispatch form off and do " +
+      "not count on background subagents. Read in oh-my-opencode 5.1.164.",
+  ]
 }
 
 export function formatUserModelLimits(limits: ReadonlyMap<string, UserModelLimit>): string[] {
@@ -1580,6 +1613,7 @@ export async function gatherDoctorReport(
         return []
       }
     })(),
+    ohMyOpencode: snapshotOhMyOpencodeTask(),
     planUsage,
     accountUsage: snapshotAccountUsage(),
     loginExpiry: snapshotLoginExpiries(),

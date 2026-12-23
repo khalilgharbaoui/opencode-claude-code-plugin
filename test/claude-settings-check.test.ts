@@ -9,7 +9,7 @@
 import "./isolate.js"
 import assert from "node:assert/strict"
 import { afterEach, beforeEach, test } from "node:test"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -160,6 +160,59 @@ test("the files read: user, CLAUDE_CONFIG_DIR, each account's config dir and the
   assert.ok(files.includes(join("/repo", ".claude", "settings.local.json")))
 })
 
+// h #g361: every account's settings.json is a link to ~/.claude/settings.json,
+// so one matcher was reported once per account. `configDir` stands in for an
+// account's directory, which `accountConfigDirPath` takes from $HOME.
+function findingPaths(configDir: string): string[] {
+  return checkClaudeSettings({
+    accounts: [],
+    proxyTools: ["Bash"],
+    home,
+    env: { CLAUDE_CONFIG_DIR: configDir },
+  }).map((finding) => finding.path)
+}
+
+test("a settings file reached by a second path is reported once, under the first", (t) => {
+  const shared = join(home, ".claude", "settings.json")
+  writeSettings(shared, hooks("PreToolUse", "Bash"))
+  const account = join(home, ".claude-work")
+  mkdirSync(account)
+  const linked = join(account, "settings.json")
+
+  linkSync(shared, linked)
+  assert.deepEqual(findingPaths(account), ["~/.claude/settings.json"], "a hard link")
+  rmSync(linked)
+
+  // A copy is a file of its own: that account reads it, and it has to be fixed itself.
+  copyFileSync(shared, linked)
+  assert.deepEqual(findingPaths(account), ["~/.claude/settings.json", "~/.claude-work/settings.json"], "a copy")
+  rmSync(linked)
+
+  try {
+    symlinkSync(shared, linked, "file")
+  } catch {
+    t.diagnostic("this machine refuses file symlinks")
+    return
+  }
+  assert.deepEqual(findingPaths(account), ["~/.claude/settings.json"], "a symlink")
+})
+
+test("a settings path that does not resolve is kept as it is, and a dangling link never throws", (t) => {
+  const account = join(home, ".claude-work")
+  mkdirSync(account)
+  try {
+    symlinkSync(join(home, "missing.json"), join(account, "settings.json"), "file")
+  } catch {
+    t.diagnostic("this machine refuses file symlinks")
+    return
+  }
+  const inputs = { accounts: [], proxyTools: ["Bash"], home, env: { CLAUDE_CONFIG_DIR: account } }
+  assert.deepEqual(claudeSettingsFiles(inputs), [
+    join(home, ".claude", "settings.json"),
+    join(account, "settings.json"),
+  ])
+  assert.deepEqual(checkClaudeSettings(inputs), [])
+})
 test("checkClaudeSettings reads real files, shows home as ~, and reads nothing with nothing proxied", () => {
   const project = join(home, "repo")
   writeSettings(join(home, ".claude", "settings.json"), hooks("PreToolUse", "Bash"))

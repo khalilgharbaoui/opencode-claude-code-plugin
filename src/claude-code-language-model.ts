@@ -310,6 +310,7 @@ import {
   withBackgroundRunningCount,
   recordBackgroundSubagentGate,
 } from "./background-tasks.js"
+import { noteOhMyOpencodeTask } from "./oh-my-opencode-check.js"
 import {
   resolveDisallowedTools,
   resolveProxyOpencodeToolDefs,
@@ -3649,6 +3650,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
         : undefined) ??
       getClaudeUserMessage(effectivePrompt, includeHistoryContext, {
         compactionMode,
+        compactionOmitSystem: this.config.hostApi === "v2",
         compactionInstructions: useInteractive && compactionMode
           ? extractSystemMessages(effectivePrompt).join("\n\n")
           : undefined,
@@ -4346,6 +4348,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
                     taskParameters: undefined,
                     questionDescription: undefined,
                     hasQuestion: false,
+                    items: undefined,
                   }
             let enrichedProxy = resolvedProxy
             let backgroundSubagentsSupported = false
@@ -4433,6 +4436,13 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
                 registryResolved: liveToolInfo.resolved,
                 everyDispatch: everySubagentInBackground,
                 ...(hostVersion ? { hostVersion } : {}),
+              })
+              // oh-my-opencode's own `task` ignores both of these (h #g361).
+              noteOhMyOpencodeTask({
+                tools: liveToolInfo.items,
+                hostApi: hostDialect,
+                background: backgroundSubagentsSupported,
+                dispatchForm: self.config.subagentDispatch === "ask",
               })
               // Say which way it went: with the gate closed the model simply
               // never sees the field, which from the outside is

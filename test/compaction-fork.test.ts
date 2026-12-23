@@ -425,6 +425,24 @@ test("forkCompaction off keeps today's transcript on the compaction model", E2E,
   }
 })
 
+// h #g361. The system message is the conversation's own prompt on opencode 2
+// and the compaction agent's prompt on opencode 1.
+for (const [hostApi, expected] of [["v2", false], ["v1", true]] as const) {
+  test(`a compaction transcript on ${hostApi} ${expected ? "keeps" : "leaves out"} the system message`, E2E, async () => {
+    _resetServedConversations()
+    const f = fixture({ settings: { forkCompaction: false, hostApi } })
+    try {
+      await f.warm()
+      await f.compact([{ role: "system", content: "SYSTEM-PROMPT" }, ...T2, a("A2"), u(INSTRUCTION)])
+      const sent = f.inputs().at(-1)!.stdin
+      assert.match(sent, /conversation_transcript/)
+      assert.match(sent, /PLAT-7731/)
+      assert.equal(sent.includes("SYSTEM-PROMPT"), expected)
+    } finally {
+      await f.cleanup()
+    }
+  })
+}
 test("a conversation with no live process compacts from the transcript", E2E, async () => {
   _resetServedConversations()
   const f = fixture()

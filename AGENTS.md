@@ -117,6 +117,7 @@ An npm package that gives opencode a provider by wrapping the Claude Code CLI (`
 - `task_batch` is the only way to start two subagents at once: the CLI serialises MCP calls.
 - Background subagents belong to opencode. Whether they exist is read off opencode's own `task` schema (1.x) or its version (2.3.0 and later run every subagent in the background), and what the model is told differs per version: change every text together.
 - `task_status` and `task_cancel` act only on this conversation's own children, fail closed, and hand a result over once. A follow-up to a running child is a `task` naming its id; there is no `task_send`.
+- opencode 1 runs the LAST `task` listed and the background gate reads the first, opencode's own: oh-my-opencode's replacement is reported from the live tool list (`src/oh-my-opencode-check.ts`), never from the config's plugin entries.
 - A running count told to the model may never be too low: leave it out instead. `maxBackgroundSubagents` refuses before opencode sees the call.
 - The dispatch form is opt-in. Its answers are read in the prologue, a dismissed form releases with the defaults, an account outside the group is never offered, and a choice must never land on the wrong child (parent, agent and prompt all match).
 - A model named on a `task` call beats the form, `forceModel` and the defaults, only while the child really runs on it. A bare model id is completed to this conversation's own provider and account.
@@ -143,7 +144,7 @@ An npm package that gives opencode a provider by wrapping the Claude Code CLI (`
 - A new flag needs a version gate or a `--help` probe. A probe our own deadline killed is not cached (twice at most).
 - The model probe is free (`--bare`, never a message, never `set_model`), and registration never waits for it. A model below its `MODEL_CLI_FLOORS` entry is unknown whatever the CLI calls it; floors come only from Claude Code's CHANGELOG.
 - The spawn env only fills gaps: autoupdate and extra traffic off, `MCP_TIMEOUT=120000`, no refusal fallback. An operator's value always wins.
-- `/compact` runs on its own short-lived process, without tools or notes, defaulting to `claude-haiku-4-5`. `forkCompaction` is off by default and must keep the conversation's model and tool set, or the cache is lost.
+- `/compact` runs on its own short-lived process, without tools or notes, defaulting to `claude-haiku-4-5`. Its transcript leaves `system` messages out on opencode 2 only: on 1.x they are the compaction agent's own prompt. `forkCompaction` is off by default and must keep the conversation's model and tool set, or the cache is lost.
 - The skill bridge is off by default, and skips every skill Claude already loads.
 - Declined, do not rebuild without new evidence: session list and search tools, opencode's native reasoning, a long-context price tier in opencode's catalog, the CLI's own subagent knobs.
 

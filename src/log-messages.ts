@@ -153,6 +153,7 @@ export const PLUGIN_LOG_MESSAGES: ReadonlySet<string> = new Set([
   "no proxyTools entry was recognised; nothing will be proxied this turn",
   "no stdout after envelope write; respawning claude process to resume conversation",
   "not replaying what this claude session missed: the conversation continued on an account in another group",
+  "oh-my-opencode's task tool replaces opencode's and ignores background and the dispatch form's choices; set disabled_tools: [\"task\"] in its config to use opencode's own (/claude-code-doctor has the detail)",
   "opencode 2 event subscription ended; deleted sessions keep their claude process until idle eviction, and stopped turns keep their proxy calls until the next message",
   "opencode's stored OAuth token for this MCP server has expired, so the bridged server carries no credential; re-authenticate it in opencode",
   "pending proxy call arrived after stream close; rejecting",
