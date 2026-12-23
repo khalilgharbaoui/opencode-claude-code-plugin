@@ -25,9 +25,9 @@
  * one arrives (`src/account-usage.ts`, laid out by `src/account-sidebar.ts`,
  * h #g244). It shares the slot rather than claiming a second one, so neither
  * major has a second registration to accept. An API-key account configured
- * in `apiCredits` shows what it has left of its monthly API credit there
- * (`api · $95.47 of $100 left · resets 12-26`, from `src/api-credit.ts`'s
- * store, laid out by `src/api-credit-sidebar.ts`, h #g343).
+ * in `apiCredits` shows what it has left of its API credit there, or what it
+ * spent (`api · $72.36 of $100 left · resets 01-03`, from `src/api-credit.ts`'s
+ * store, laid out by `src/api-credit-sidebar.ts`, h #g343, h #g358).
  *
  * Always on: there is no option. One module serves both majors (h #g234):
  *

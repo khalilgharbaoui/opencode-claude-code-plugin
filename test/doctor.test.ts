@@ -12,6 +12,7 @@ import {
   DOCTOR_COMMAND,
   DOCTOR_MARKER,
   checkProxyAuth,
+  formatApiCredits,
   formatDoctorReport,
   formatModelCatalog,
   parseDoctorCommand,
@@ -1218,59 +1219,64 @@ test("the doctor lists the model limits the operator set, and nothing when there
 // ---------------------------------------------------------------------------
 
 test("the API credit section shows each configured account's figure, or why its line is off", () => {
-  const local = (year: number, month: number, day: number) => new Date(year, month - 1, day).getTime()
-  const now = local(2026, 12, 12) + 21 * 60 * 60 * 1000
-  const apiCredits = {
+  const local = (year: number, month: number, day: number, hour = 0) => new Date(year, month - 1, day, hour).getTime()
+  const now = local(2026, 12, 12, 21)
+  const tally = { spentUsd: 4.5321, calls: 24, unpriced: 0 }
+  const month = { start: Date.UTC(2026, 11, 1), ...tally }
+  const calibration = { balanceUsd: 95.47, at: local(2026, 12, 11, 9) }
+  const entry = (plan: Record<string, unknown>, figure: Record<string, unknown>) => ({
     configured: true,
     accounts: [
       {
         account: "api",
-        plan: {
-          account: "api",
-          configDir: "/config/api",
-          grantUsd: 100,
-          renewalDay: 26,
-          prefilled: ["grantUsd", "renewalDay"] as Array<"grantUsd" | "renewalDay">,
-          prefillFrom: "default",
-        },
+        plan: { account: "api", configDir: "/config/api", ...plan },
         login: "api-key" as const,
-        figure: {
-          grantUsd: 100,
-          leftUsd: 95.4679,
-          spentUsd: 4.5321,
-          calls: 24,
-          unpriced: 1,
-          renewalDay: 26,
-          cycleStart: local(2026, 11, 26),
-          resetsAt: local(2027, 12, 26),
-          prefilled: ["grantUsd", "renewalDay"] as Array<"grantUsd" | "renewalDay">,
-          computedAt: now,
-        },
+        figure: { ...tally, month, computedAt: now, ...figure } as any,
         transcripts: 3,
       },
-      {
-        account: "work-api",
-        plan: { account: "work-api", configDir: "/config/work-api", renewalDay: 3, prefilled: [], prefillReason: "several-max-logins", refused: "no-grant" as const },
-        refused: "no-grant" as const,
-        transcripts: 0,
-      },
+    ],
+    problems: [],
+  })
+  const read = (value: Parameters<typeof formatApiCredits>[0], at = now) => formatApiCredits(value, at).join("\n")
+
+  // A Console balance with everything set: nothing more to say.
+  const balance = entry(
+    { grantUsd: 100, renewalDay: 26, calibration },
+    { basis: "balance", leftUsd: 94.4679, unpriced: 1, since: calibration.at, until: local(2026, 12, 26), grantUsd: 100, renewalDay: 26 },
+  )
+  const text = read(balance)
+  assert.match(text, /\| api \| ≤\$94\.47 of \$100 left \| since the Console balance, until 2026-12-26 \| 24, 1 unpriced \| grant \$100; renews on day 26; Console balance \$95\.47 at 2026-12-11 09:00 \| shown, 3 transcripts read, login: api-key \|/)
+  assert.doesNotMatch(text, /unconfirmed|never guesses/)
+  // From the renewal on it is the operator's grant again, and says so.
+  const renewed = read(balance, local(2026, 12, 27))
+  assert.match(renewed, /\| api \| \$100\.00 of \$100 left, unconfirmed \| 2026-12-26 to 2027-01-26, from the grant \| 0 \|/)
+  assert.match(renewed, /`unconfirmed`: no balance read since the last renewal .*Billing page and set `consoleBalanceUsd`/)
+
+  // Nothing set: what was spent, and one sentence on what to set and where to read it.
+  const spent = read(entry({}, { basis: "spent", since: month.start, until: Date.UTC(2027, 0, 1) }))
+  assert.match(spent, /\| api \| \$4\.53 spent \| 2026-12 \(calendar month, UTC\) \| 24 \| none \|/)
+  assert.match(spent, /read the remaining balance, the total and "Expires on" on the Claude Console's Billing page and set `consoleBalanceUsd` with `consoleBalanceAt` \(when you read it\), `grantUsd`, and `renewalDay`/)
+  assert.doesNotMatch(spent, /\d left/)
+  const open = read(entry({ calibration }, { basis: "balance", leftUsd: -2, since: calibration.at }))
+  assert.match(open, /\| api \| \$2\.00 over \| since the Console balance \|/)
+
+  const refused = {
+    configured: true,
+    accounts: [
+      { account: "work", plan: { account: "work", configDir: "/config/work" }, login: "subscription" as const, refused: "not-an-api-key" as const, transcripts: 0 },
     ],
     problems: [{ account: "api", field: "grantUsd", reason: "not-a-positive-amount" }],
   }
-  const text = formatDoctorReport({ ...report, apiCredits })
-  assert.match(text, /\*\*API credit\*\*/)
-  assert.match(text, /\| api \| ≤~\$95\.47 of \$100 \| ~2026-11-26 to ~2027-12-26 \| 24, 1 unpriced \| grant \$100 \(assumed from default's Max login\); renews on day 26 \(assumed from default's Max login\) \| shown, 3 transcripts read, login: api-key \|/)
-  assert.match(text, /\| work-api \| - \| - \| - \| no grant; renews on day 3 \| not shown: no grant: set `grantUsd` \(more than one configured login is on a Max plan/)
-  assert.match(text, /Ignored `apiCredits` setting: account `api`, `grantUsd` \(not-a-positive-amount\)/)
-  assert.match(text, /`~` marks an estimate: .*Console's Billing page shows the real credit, the date it expires and what is left/)
-  // Set by the operator, or counted from a Console balance: no estimate.
-  const [assumed] = apiCredits.accounts
-  const set = { ...apiCredits, accounts: [{ ...assumed, plan: { ...assumed.plan, prefilled: [] }, figure: { ...assumed.figure!, unpriced: 0, prefilled: [] } }] }
-  assert.match(formatDoctorReport({ ...report, apiCredits: set }), /\| api \| \$95\.47 of \$100 \| 2026-11-26 to 2027-12-26 \|/)
-  assert.doesNotMatch(formatDoctorReport({ ...report, apiCredits: set }), /marks an estimate/)
-  // Nothing configured, or a report built without the field: no section.
+  const off = read(refused)
+  assert.match(off, /\| work \| - \| - \| - \| none \| not shown: it logs in with a claude\.ai account, not an API key \|/)
+  assert.match(off, /Ignored `apiCredits` setting: account `api`, `grantUsd` \(not-a-positive-amount\)/)
+  assert.doesNotMatch(off, /never guesses/)
+
+  // In the report: the section, and nothing at all when nothing is configured.
+  assert.match(formatDoctorReport({ ...report, apiCredits: refused }), /\*\*API credit\*\*/)
   assert.doesNotMatch(formatDoctorReport(report), /API credit/)
   assert.doesNotMatch(formatDoctorReport({ ...report, apiCredits: { configured: false, accounts: [], problems: [] } }), /API credit/)
-  // Amounts, dates and names only, so a bundle keeps the row.
-  assert.match(formatDoctorReport(withholdFreeText({ ...report, apiCredits })), /\| api \| ≤~\$95\.47 of \$100 \|/)
+  // Amounts, dates and names only, so a bundle keeps the row. An open balance never ends, whatever today is.
+  const kept = entry({ calibration }, { basis: "balance", leftUsd: 90, since: calibration.at })
+  assert.match(formatDoctorReport(withholdFreeText({ ...report, apiCredits: kept })), /\| api \| \$90\.00 left \| since the Console balance \|/)
 })

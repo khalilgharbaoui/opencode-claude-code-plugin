@@ -30,10 +30,11 @@ import { homedir } from "node:os"
 import path from "node:path"
 
 /**
- * How long a mark is kept. It matters only while the calls it covers can fall
- * in the current credit cycle, which began at most 31 days ago.
+ * How long a mark is kept. It matters while the calls it covers can fall in
+ * what the ledger counts: a credit cycle or a calendar month as a rule, and a
+ * Console balance with no renewal day for as long as the operator leaves it.
  */
-export const CARRY_MARK_MAX_AGE_MS = 45 * 24 * 60 * 60 * 1000
+export const CARRY_MARK_MAX_AGE_MS = 180 * 24 * 60 * 60 * 1000
 
 let swept = false
 

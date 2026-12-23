@@ -190,7 +190,7 @@ async function withFake(run: (fake: ReturnType<typeof createFakeCli>, storeFile:
   _resetApiCreditLedgerForTests()
   setOpencodeClient({ tool: { list: async () => ({ data: [] }) } })
   const fake = createFakeCli()
-  const storeFile = join(fake.cwd, "state", "api-credit.json")
+  const storeFile = join(fake.cwd, "state", "api-credit.v2.json")
   _setApiCreditStorePathForTests(storeFile)
   _setAccountUsageStorePathForTests(join(fake.cwd, "state", "account-usage.json"))
   try {
@@ -220,7 +220,7 @@ test("each turn's call reaches the figure, and a claude.ai login takes the line 
     await waitFor(() => readApiCreditStore().figures.get("api")?.calls === 2, "the second call counted")
     const figure = readApiCreditStore().figures.get("api")!
     assert.ok(Math.abs(figure.spentUsd - 2 * cost) < 1e-9)
-    assert.ok(Math.abs(figure.leftUsd - (100 - 2 * cost)) < 1e-9)
+    assert.ok(Math.abs(figure.leftUsd! - (100 - 2 * cost)) < 1e-9)
 
     fake.plan({ apiKeySource: "oauth" })
     await drain(await model.doStream({ prompt: third, tools: TOOLS } as any))

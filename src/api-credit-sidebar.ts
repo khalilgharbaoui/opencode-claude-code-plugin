@@ -1,9 +1,13 @@
 /**
- * The `apiCredits` line in the sidebar's `Accounts` section (h #g343): what
- * an API-key account has left of its monthly API credit, from the figure the
- * server half stores (`src/api-credit.ts`):
+ * The `apiCredits` line in the sidebar's `Accounts` section (h #g343,
+ * h #g358): what an API-key account has left of the credit the operator said
+ * it has, or what it spent, from the figure the server half stores
+ * (`src/api-credit.ts`). One shape per basis:
  *
- *     api · $95.47 of $100 left · resets 12-26
+ *     api · $72.36 of $100 left · resets 01-03     a Console balance, with the renewal day set
+ *     api · $72.36 left · balance 3d old           a Console balance, no renewal day
+ *     api · $100.00 left · unconfirmed             the grant after a renewal nobody confirmed
+ *     api · $27.65 spent this month (UTC)          nothing to count down from
  *
  * It replaces the account's `no reading yet` line (an API key reports no
  * usage windows), and goes under the account's last line otherwise, set in
@@ -11,27 +15,25 @@
  * which is every account on an install that did not configure `apiCredits`.
  *
  * The reset is a date, never a time: Anthropic grants the credit shortly after
- * the plan payment on the renewal day, at no hour the plugin knows. When the
- * row is too narrow the line gives up, in order, the word `resets`, then `of
- * $100`, then the date, and is cut only after that.
+ * the plan payment on the renewal day, at no hour the plugin knows. Each shape
+ * has a list of spellings, widest first (`creditTails`); the first that fits
+ * the row is drawn, and it is cut only when none does. What says the amount is
+ * old or unconfirmed is given up last, after `of $100` and the date.
  *
- * Colours as the usage lines: the amount in the success colour, the warning
+ * Colours as the usage lines: what is left in the success colour, the warning
  * colour from 75% of the grant spent (the CLI's own first warning level, as
- * `WARNING_PERCENT`), the error colour once nothing is left; the date in the
- * reset colour; the word `resets` and the separators muted. `≤` ahead of the
- * amount says some call could not be priced, so the figure is at most that.
- *
- * `~` ahead of the amount or the date says it is an estimate (h #g358): the
- * grant or the renewal day was assumed from the Max login rather than set
- * (`assumedParts`). `api · ~$95.47 of $100 left · ~12-26` is 35 cells, so it
- * fits the row like the plain line does; the progress line writes its
- * estimated total the same way.
+ * `WARNING_PERCENT`), the error colour once nothing is left; `unconfirmed` in
+ * the warning colour; the date and the balance's age in the reset colour, the
+ * age in the warning colour from 30 days, when Claude Code starts deleting the
+ * transcripts the count needs; an amount spent in the cost colour the subagent
+ * rows use. `≤` ahead of an amount left (`≥` ahead of one spent) says some
+ * call could not be priced.
  *
  * Pure, and imports nothing that logs: the TUI bundle runs it on the
  * terminal's own thread (h #g193).
  */
 import type { AccountUsageLine } from "./account-sidebar.js"
-import { assumedParts, currentFigure, type ApiCreditFigure, type ApiCreditFigures } from "./api-credit.js"
+import { currentFigure, type ApiCreditFigure, type ApiCreditFigures } from "./api-credit.js"
 import { SIDEBAR_ROW_WIDTH, truncate, type Segment } from "./subagent-sidebar.js"
 
 /** The `window` an `apiCredits` line carries, so a caller can tell it apart. */
@@ -39,6 +41,9 @@ export const API_CREDIT_LINE = "api_credit"
 
 /** Where the amount takes the warning colour, in percent of the grant spent. */
 export const API_CREDIT_WARNING_PERCENT = 75
+
+/** From here a balance's age is a warning: Claude Code deletes transcripts after 30 days by default. */
+export const OLD_BALANCE_MS = 30 * 24 * 60 * 60 * 1000
 
 const SEPARATOR = " · "
 const RESET_WORD = "resets "
@@ -65,38 +70,72 @@ export function formatCreditDate(resetsAt: number): string {
   return `${pad(when.getMonth() + 1)}-${pad(when.getDate())}`
 }
 
-/** `limited` once nothing is left, `warning` from 75% spent, else `ok`. */
+/** `3d`, `5h`, `12m`: how long ago a balance was read. */
+export function formatBalanceAge(ms: number): string {
+  const minutes = Math.max(0, Math.floor(ms / 60_000))
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`
+}
+
+/**
+ * `limited` once nothing is left, `warning` from 75% of the grant spent, else
+ * `ok`: also for an amount spent, and for a balance with no grant to measure
+ * it against, since neither says how much there is.
+ */
 export function creditState(figure: ApiCreditFigure): "limited" | "warning" | "ok" {
+  if (figure.leftUsd === undefined) return "ok"
   if (figure.leftUsd <= 0) return "limited"
+  if (figure.grantUsd === undefined) return "ok"
   const spentPercent = ((figure.grantUsd - figure.leftUsd) / figure.grantUsd) * 100
   return spentPercent >= API_CREDIT_WARNING_PERCENT ? "warning" : "ok"
 }
 
-/**
- * The tail after the account's name, widest first: the level with `of $100`
- * and the word `resets`, then without the word, then without `of $100`, then
- * the level alone.
- */
-export function creditTails(figure: ApiCreditFigure): Segment[][] {
+/** The tail after the account's name, in every spelling its basis has, widest first. */
+export function creditTails(figure: ApiCreditFigure, now: number): Segment[][] {
+  const separator: Segment = { text: SEPARATOR, role: "muted" }
+  if (figure.leftUsd === undefined) {
+    const amount = `${figure.unpriced > 0 ? "≥" : ""}${formatCreditUsd(figure.spentUsd)}`
+    return ["spent this month (UTC)", "spent this month", "spent"].map((words): Segment[] => [
+      { text: amount, role: "cost" },
+      { text: ` ${words}`, role: "muted" },
+    ])
+  }
   const state = creditState(figure)
   const role: Segment["role"] = state === "limited" ? "error" : state === "warning" ? "effort" : "ok"
   const over = figure.leftUsd < 0
   // Some call could not be priced: what is left is at most the figure, what
   // is over at least it.
-  const bound = figure.unpriced > 0 ? (over ? "≥" : "≤") : ""
-  const assumed = assumedParts(figure)
-  const amount = `${bound}${assumed.amount ? "~" : ""}${formatCreditUsd(figure.leftUsd)}`
-  const grant = formatGrantUsd(figure.grantUsd)
-  const full = over ? `${amount} over ${grant}` : `${amount} of ${grant} left`
-  const short = over ? `${amount} over` : `${amount} left`
-  const date = `${assumed.date ? "~" : ""}${formatCreditDate(figure.resetsAt)}`
-  const separator: Segment = { text: SEPARATOR, role: "muted" }
-  return [
-    [{ text: full, role }, separator, { text: RESET_WORD, role: "muted" }, { text: date, role: "reset" }],
-    [{ text: full, role }, separator, { text: date, role: "reset" }],
-    [{ text: short, role }, separator, { text: date, role: "reset" }],
-    [{ text: short, role }],
-  ]
+  const amount = `${figure.unpriced > 0 ? (over ? "≥" : "≤") : ""}${formatCreditUsd(figure.leftUsd)}`
+  const short: Segment = { text: over ? `${amount} over` : `${amount} left`, role }
+  const grant = figure.grantUsd === undefined ? undefined : formatGrantUsd(figure.grantUsd)
+  const full: Segment = grant === undefined ? short : { text: over ? `${amount} over ${grant}` : `${amount} of ${grant} left`, role }
+
+  if (figure.basis === "balance" && figure.until === undefined) {
+    const age = now - figure.since
+    const text = formatBalanceAge(age)
+    const old = (words: string): Segment => ({ text: words, role: age >= OLD_BALANCE_MS ? "effort" : "reset" })
+    return [
+      [full, separator, old(`balance ${text} old`)],
+      [short, separator, old(`balance ${text} old`)],
+      [short, separator, old(`${text} old`)],
+      [short],
+    ]
+  }
+  const date: Segment = { text: formatCreditDate(figure.until ?? now), role: "reset" }
+  const dated = [separator, { text: RESET_WORD, role: "muted" } as Segment, date]
+  if (figure.basis === "grant") {
+    const unconfirmed: Segment[] = [separator, { text: "unconfirmed", role: "effort" }]
+    return [
+      [full, ...unconfirmed, ...dated],
+      [full, ...unconfirmed, separator, date],
+      [full, ...unconfirmed],
+      [short, ...unconfirmed],
+      // Too narrow for the word: a question mark still says it.
+      [{ ...short, text: `${short.text}?` }],
+    ]
+  }
+  return [[full, ...dated], [full, separator, date], [short, separator, date], [short]]
 }
 
 /**
@@ -119,12 +158,12 @@ export function apiCreditLine(
         { text: SEPARATOR, role: "muted" },
       ]
   const budget = Math.max(0, width - segmentsCells(lead))
-  const tails = creditTails(current)
+  const tails = creditTails(current, now)
   let tail = tails.find((candidate) => segmentsCells(candidate) <= budget)
   if (!tail) {
-    const level = tails[tails.length - 1][0]
-    const cut = truncate(level.text, budget)
-    tail = cut ? [{ ...level, text: cut }] : []
+    const narrowest = tails[tails.length - 1]
+    const cut = truncate(narrowest.map((segment) => segment.text).join(""), budget)
+    tail = cut ? [{ ...narrowest[0], text: cut }] : []
   }
   return {
     account,

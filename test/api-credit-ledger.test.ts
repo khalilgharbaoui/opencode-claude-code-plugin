@@ -1,6 +1,7 @@
 /**
  * `apiCredits`' server half (`src/api-credit-ledger.ts`, h #g343): the
- * settings and their validation, the prefill from one Max login, and the
+ * settings and their validation, that nothing they leave out is filled in from
+ * a login (h #g358), one operator's settings over their renewal, and the
  * transcript ledger against a fake config dir: a call written as several
  * records, a synthetic zero record, a same-account fork, copies carried between
  * accounts by the real `carryTranscriptToAccount` (in, away and back, moved
@@ -42,13 +43,10 @@ import {
   noteApiCreditCall,
   noteApiCreditLogin,
   noteApiCreditResult,
-  planPrefill,
-  readPlanLogin,
   refreshApiCredit,
   resolveApiCreditSettings,
   resolveApiCredits,
   snapshotApiCredits,
-  type PlanLogin,
 } from "../src/api-credit-ledger.js"
 import { _setApiCreditStorePathForTests, readApiCreditStore, writeApiCreditFigure } from "../src/api-credit.js"
 import { recordCarryMark } from "../src/carry-marks.js"
@@ -70,7 +68,7 @@ beforeEach(() => {
   _resetApiCreditLedgerForTests()
   apiDir = join(DIR, `api-${counter}`)
   otherDir = join(DIR, `other-${counter}`)
-  storeFile = join(DIR, `state-${counter}`, "api-credit.json")
+  storeFile = join(DIR, `state-${counter}`, "api-credit.v2.json")
   mkdirSync(join(apiDir, "projects", "-tmp-project"), { recursive: true })
   mkdirSync(join(otherDir, "projects", "-tmp-project"), { recursive: true })
   _setApiCreditStorePathForTests(storeFile)
@@ -137,12 +135,11 @@ function recordsBirth(file: string): boolean {
 /** Yesterday's day of the month: a cycle that began before anything this test writes. */
 const renewalBeforeNow = () => new Date(Date.now() - DAY_MS).getDate()
 
-function configure(setting: Record<string, unknown> = {}, logins: PlanLogin[] = [], clock?: () => number): void {
+function configure(setting: Record<string, unknown> = {}, clock?: () => number): void {
   configureApiCreditLedger(
     { accounts: ["api"], apiCredits: { api: { grantUsd: 100, renewalDay: renewalBeforeNow(), ...setting } } },
     {
       configDirFor: (account) => (account === "api" ? apiDir : join(DIR, "nothing", account)),
-      planLogin: (account) => logins.find((login) => login.account === account) ?? { account },
       ...(clock ? { clock } : {}),
     },
   )
@@ -191,90 +188,75 @@ test("settings: unusable values are dropped and reported, never thrown", () => {
   assert.equal(resolveApiCreditSettings(undefined, ["default"]).entries.size, 0)
 })
 
-test("prefill: one Max 5x login fills the grant and the renewal day; anything else leaves them to the operator", () => {
-  const created = new Date(2026, 3, 26, 20, 3).getTime()
-  assert.deepEqual(
-    planPrefill([
-      { account: "default", organizationType: "claude_max", rateLimitTier: "default_claude_max_5x", subscriptionCreatedAt: created },
-      { account: "appical", organizationType: "claude_team", rateLimitTier: "default_raven" },
-      { account: "api" },
-    ]),
-    { from: "default", grantUsd: 100, renewalDay: 26 },
-  )
-  assert.deepEqual(
-    planPrefill([{ account: "big", organizationType: "claude_max", rateLimitTier: "default_claude_max_20x", subscriptionCreatedAt: created }]),
-    { from: "big", renewalDay: 26, grantReason: "max-tier-amount-unknown" },
-  )
-  assert.deepEqual(planPrefill([{ account: "max", organizationType: "claude_max", rateLimitTier: "default_claude_max_5x" }]), {
-    from: "max",
-    grantUsd: 100,
-    renewalReason: "no-subscription-date",
-  })
-  assert.deepEqual(planPrefill([{ account: "team", organizationType: "claude_team" }]), { reason: "no-max-login" })
-  assert.deepEqual(
-    planPrefill([
-      { account: "a", organizationType: "claude_max" },
-      { account: "b", organizationType: "claude_max" },
-    ]),
-    { reason: "several-max-logins" },
-  )
+test("plans carry what the operator set and nothing else (h #g358)", () => {
+  const configDirFor = (account: string) => `/config/${account}`
+  const plansOf = (apiCredits: unknown, accounts: string[] | undefined = ["appical", "api"]) =>
+    resolveApiCredits({ accounts, apiCredits }, { configDirFor }).plans
+  for (const nothing of [true, {}]) assert.deepEqual(plansOf({ api: nothing }), [{ account: "api", configDir: "/config/api" }])
+  assert.deepEqual(plansOf({ api: { grantUsd: 200 } }), [{ account: "api", configDir: "/config/api", grantUsd: 200 }])
+  assert.deepEqual(plansOf({ api: { renewalDay: 3 } }), [{ account: "api", configDir: "/config/api", renewalDay: 3 }])
+  assert.equal(resolveApiCredits({ apiCredits: { default: true } }, { configDirFor }).plans[0].account, "default")
 })
 
-test("a login's file is read for three fields of its oauthAccount and nothing else", () => {
-  const dir = join(DIR, "login-file")
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(
-    join(dir, ".claude.json"),
-    JSON.stringify({
-      oauthAccount: {
-        emailAddress: "someone@example.com",
-        accountUuid: "11111111-2222-3333-4444-555555555555",
-        organizationName: "Someone's Org",
-        organizationType: "claude_max",
-        organizationRateLimitTier: "default_claude_max_5x",
-        subscriptionCreatedAt: "2026-04-26T18:03:18.057023Z",
-      },
-      primaryApiKey: "sk-ant-not-a-real-key",
-    }),
-  )
-  const login = readPlanLogin("work", dir)
-  assert.deepEqual(login, {
-    account: "work",
-    organizationType: "claude_max",
-    rateLimitTier: "default_claude_max_5x",
-    subscriptionCreatedAt: Date.parse("2026-04-26T18:03:18.057023Z"),
-  })
-  assert.deepEqual(readPlanLogin("work", join(DIR, "no-such-dir")), { account: "work" })
+test("a config that relied on the prefill gets the spent line, whatever a login's file says (h #g358)", async () => {
+  // The one Max 5x login the prefill used to read a grant and a day off.
+  const login = {
+    oauthAccount: {
+      organizationType: "claude_max",
+      organizationRateLimitTier: "default_claude_max_5x",
+      subscriptionCreatedAt: "2026-04-26T18:03:18.057023Z",
+    },
+  }
+  for (const dir of [apiDir, otherDir]) writeFileSync(join(dir, ".claude.json"), JSON.stringify(login))
+  const file = await nativeTranscript(apiDir, "nothing-set")
+  append(file, callLine("msg_1", Date.now(), 1000), callLine("msg_2", Date.now(), 2000))
+  for (const nothing of [true, {}]) {
+    _resetApiCreditLedgerForTests()
+    configureApiCreditLedger(
+      { accounts: ["api", "max"], apiCredits: { api: nothing } },
+      { configDirFor: (account) => (account === "api" ? apiDir : otherDir) },
+    )
+    const figure = await refreshApiCredit("api")
+    assert.ok(figure)
+    assert.equal(figure.basis, "spent")
+    assert.equal(figure.calls, 2)
+    close(figure.spentUsd, costOf(1000) + costOf(2000))
+    assert.equal("leftUsd" in figure || "grantUsd" in figure || "renewalDay" in figure, false)
+    const [account] = snapshotApiCredits().accounts
+    assert.equal(account.refused, undefined)
+    assert.deepEqual(snapshotApiCredits().problems, [])
+  }
 })
 
-test("plans: configured values win, missing ones come from the one Max login, and a plan that cannot show says why", () => {
-  const created = new Date(2026, 3, 26, 12).getTime()
-  const max: PlanLogin = { account: "default", organizationType: "claude_max", rateLimitTier: "default_claude_max_5x", subscriptionCreatedAt: created }
-  const deps = (logins: PlanLogin[]) => ({
-    configDirFor: (account: string) => `/config/${account}`,
-    planLogin: (account: string) => logins.find((login) => login.account === account) ?? { account },
-  })
-  const prefilled = resolveApiCredits({ accounts: ["appical", "api"], apiCredits: { api: {} } }, deps([max]))
-  assert.deepEqual(prefilled.plans, [
-    { account: "api", configDir: "/config/api", grantUsd: 100, renewalDay: 26, prefilled: ["grantUsd", "renewalDay"], prefillFrom: "default" },
-  ])
-  const partly = resolveApiCredits({ accounts: ["api"], apiCredits: { api: { grantUsd: 200 } } }, deps([max]))
-  assert.deepEqual(partly.plans[0].prefilled, ["renewalDay"])
-  assert.equal(partly.plans[0].grantUsd, 200)
-  const configured = resolveApiCredits({ accounts: ["api"], apiCredits: { api: { grantUsd: 50, renewalDay: 3 } } }, deps([]))
-  assert.deepEqual(configured.plans[0], { account: "api", configDir: "/config/api", grantUsd: 50, renewalDay: 3, prefilled: [] })
-  const none = resolveApiCredits({ accounts: ["api"], apiCredits: { api: { renewalDay: 3 } } }, deps([]))
-  assert.equal(none.plans[0].refused, "no-grant")
-  assert.equal(none.plans[0].prefillReason, "no-max-login")
-  const twenty = resolveApiCredits(
-    { accounts: ["api"], apiCredits: { api: true } },
-    deps([{ ...max, rateLimitTier: "default_claude_max_20x" }]),
+test("a balance, a grant and a day set by the operator: counted down, then unconfirmed from the renewal (h #g358)", async () => {
+  const read = Date.parse("2026-12-23T03:41:02+01:00")
+  const renewal = new Date(2027, 0, 3).getTime()
+  const hour = 60 * 60 * 1000
+  const file = await nativeTranscript(apiDir, "december")
+  // The clock is the test's, so the file's birth must not judge these.
+  await recordCarryMark(file, 1)
+  let now = read + 10 * hour
+  const writtenAt = (at: number, id: string, input: number) => {
+    append(file, callLine(id, at, input))
+    utimesSync(file, at / 1000, at / 1000)
+  }
+  writtenAt(read - hour, "msg_before", 9_000)
+  writtenAt(read + hour, "msg_after", 1_000)
+  configure(
+    { grantUsd: 100, renewalDay: 3, consoleBalanceUsd: 72.36, consoleBalanceAt: "2026-12-23T03:41:02+01:00" },
+    () => now,
   )
-  assert.equal(twenty.plans[0].refused, "no-grant")
-  assert.equal(twenty.plans[0].prefillReason, "max-tier-amount-unknown")
-  assert.equal(twenty.plans[0].renewalDay, 26)
-  const single = resolveApiCredits({ apiCredits: { default: { grantUsd: 20, renewalDay: 1 } } }, deps([]))
-  assert.equal(single.plans[0].account, "default")
+  const before = await refreshApiCredit("api")
+  assert.deepEqual([before?.basis, before?.calls, before?.until], ["balance", 1, renewal])
+  close(before!.leftUsd!, 72.36 - costOf(1000))
+  close(before!.month.spentUsd, costOf(9000) + costOf(1000))
+
+  now = renewal + 2 * hour
+  writtenAt(renewal + hour, "msg_renewed", 3_000)
+  const after = await refreshApiCredit("api")
+  assert.deepEqual([after?.basis, after?.calls, after?.since], ["grant", 1, renewal])
+  close(after!.leftUsd!, 100 - costOf(3000))
+  assert.deepEqual(readApiCreditStore().figures.get("api"), after)
 })
 
 test("an apiKeySource reads as a key unless it is oauth or none", () => {
@@ -296,7 +278,8 @@ test("a call written as several records counts once, and a synthetic zero record
   assert.ok(figure)
   assert.equal(figure.calls, 2)
   close(figure.spentUsd, costOf(1000) + costOf(2000, 50))
-  close(figure.leftUsd, 100 - figure.spentUsd)
+  assert.equal(figure.basis, "grant")
+  close(figure.leftUsd!, 100 - figure.spentUsd)
   assert.equal(figure.unpriced, 0)
   assert.deepEqual(readApiCreditStore().figures.get("api"), figure)
 })
@@ -352,7 +335,7 @@ async function countedIn(dir: string): Promise<number | undefined> {
   _resetApiCreditLedgerForTests()
   configureApiCreditLedger(
     { accounts: ["api"], apiCredits: { api: { grantUsd: 100, renewalDay: renewalBeforeNow() } } },
-    { configDirFor: () => dir, planLogin: (account) => ({ account }) },
+    { configDirFor: () => dir },
   )
   return (await refreshApiCredit("api"))?.calls
 }
@@ -484,17 +467,21 @@ test("calls before the cycle do not count, a Console balance is counted down, an
   utimesSync(file, written, written)
   configure(
     { renewalDay: 1, consoleBalanceUsd: 50, consoleBalanceAt: new Date(cycleStart + 2 * hour).toISOString() },
-    [],
     () => cycleStart + 5 * hour,
   )
   const figure = await refreshApiCredit("api")
   assert.ok(figure)
-  assert.equal(figure.cycleStart, cycleStart)
-  assert.equal(figure.calls, 3)
-  close(figure.spentUsd, costOf(1000) + costOf(2000))
-  assert.equal(figure.calibratedAt, cycleStart + 2 * hour)
-  close(figure.leftUsd, 50 - costOf(2000))
+  assert.equal(figure.since, cycleStart + 2 * hour)
+  assert.equal(figure.calls, 2)
   assert.equal(figure.unpriced, 1)
+  close(figure.spentUsd, costOf(2000))
+  close(figure.leftUsd!, 50 - costOf(2000))
+
+  _resetApiCreditLedgerForTests()
+  configure({ renewalDay: 1 }, () => cycleStart + 5 * hour)
+  const granted = await refreshApiCredit("api")
+  assert.deepEqual([granted?.since, granted?.calls, granted?.unpriced], [cycleStart, 3, 1])
+  close(granted!.leftUsd!, 100 - costOf(1000) - costOf(2000))
 })
 
 test("a claude.ai login turns the line off and an API key turns it back on", async () => {
@@ -565,27 +552,21 @@ test("a running turn's calls are read while it runs, at the turn's own pace, and
   assert.equal(counted(), undefined)
 })
 
-test("startup drops a figure for an account no longer configured, and a refused plan writes none", async () => {
+test("startup drops a figure for an account no longer configured", async () => {
   writeApiCreditFigure("old", {
-    grantUsd: 100,
-    leftUsd: 1,
+    basis: "spent",
     spentUsd: 99,
     calls: 1,
     unpriced: 0,
-    renewalDay: 1,
-    cycleStart: 1,
-    resetsAt: 2,
+    since: 1,
+    until: 2,
+    month: { start: 1, spentUsd: 99, calls: 1, unpriced: 0 },
     computedAt: 1,
   })
-  configureApiCreditLedger(
-    { accounts: ["api"], apiCredits: { api: { renewalDay: 3 } } },
-    { configDirFor: () => apiDir, planLogin: (account) => ({ account }) },
-  )
-  assert.equal(readApiCreditStore().figures.size, 0)
-  const snapshot = snapshotApiCredits()
-  assert.equal(snapshot.configured, true)
-  assert.equal(snapshot.accounts[0].refused, "no-grant")
-  assert.equal(snapshot.accounts[0].plan.prefillReason, "no-max-login")
+  assert.equal(readApiCreditStore().figures.has("old"), true)
+  configure()
+  assert.equal(readApiCreditStore().figures.has("old"), false)
+  assert.equal(snapshotApiCredits().configured, true)
 })
 
 test("an install that configured nothing writes nothing and schedules nothing", async () => {
