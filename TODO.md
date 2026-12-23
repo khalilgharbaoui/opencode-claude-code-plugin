@@ -227,15 +227,6 @@
   of `agents/` and `agent/`, so such an agent gets none of its plugin keys (`forceModel` and the rest).
   Pre-existing on both majors.
 
-- 2026-11-30: retire `claude-opus-4-5` (and `claude-opus-4-5-20251101`) before 2027-01-22 (offered 2026-12-14 as
-  "Retire it now", maintainer verbatim: "Later"; the Monday upkeep report keeps flagging it). Anthropic
-  deprecated it on 2026-11-23 (the model-deprecations page; replacement `claude-opus-5-5`), and the plugin
-  still registers it. Same treatment as Sonnet 4.5 (h #g302): `RETIRED_MODELS`, so it runs as the
-  replacement with one WARN naming both prices, and check then what Claude Code remaps itself (2.1.322
-  remapped only Opus 4.0 and 4.1). Target early January, a week or two ahead, so it stays usable until
-  near its date (h #g302 shipped 20 days ahead). Claude Code 2.1.332's deprecation list has it (first party
-  January 22, 2027) with no remap (h #g331).
-
 - 2026-11-16, from the h #g320 diagnosis: (1) done 2026-11-23: `▌ **stream timeout:**` closes in opencode.db,
   deduplicated by message time: 24 in the 30 days before v0.73.4 (tagged 2026-11-15 01:45 UTC), 2 since,
   both the 2026-11-19 subagent whose API requests got no answer, which v0.76.0 now resends; the sleep fix holds; (2) partly done in h #g323
@@ -404,6 +395,10 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## Done
 
+- 2026-12-23: **done** (branch `fix/december-backlog`, h #g352): `claude-opus-4-5` and `claude-opus-4-5-20251101`
+  retired like Sonnet 4.5 (h #g302), running as `claude-opus-5-5` with one WARN naming both prices. The page now
+  names "`claude-opus-5-6` or `claude-opus-5-5`"; 5.5 is served because 5.6 needs Claude Code 2.1.354 and 30-day
+  data retention. Claude Code 2.1.356 does not remap it (free probe); its legacy Opus 4.1 remap now lands on 5.6.
 - 2026-12-23: **done** (branch `fix/december-backlog`, h #g352): the subagent dispatch form's Opus and Sonnet presets
   name `claude-opus-5-6` and `claude-sonnet-5-6`, and the 5.5 ids on a Claude Code below 2.1.354 or of unknown
   version; doc examples moved to 5.6.

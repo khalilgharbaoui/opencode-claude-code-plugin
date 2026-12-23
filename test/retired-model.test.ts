@@ -11,6 +11,9 @@
  * catalog never adds it back. The argv a real `doStream` hands `claude` is in
  * `test/retired-model-stream.test.ts`, which is POSIX-only.
  *
+ * Opus 4.5 is retired the same way (h #g352): on 2027-01-22, running as
+ * `claude-opus-5-5`; its cases are at the end of this file.
+ *
  * Usage: npx tsx --test test/retired-model.test.ts
  */
 import "./isolate.js"
@@ -158,4 +161,83 @@ test("the model catalog never adds the retired id back, even if a picker lists i
   } as never)
   assert.equal(Object.hasOwn(overlaid, RETIRED), false)
   assert.ok(Object.hasOwn(overlaid, "claude-sonnet-9-9"))
+})
+
+// ---------------------------------------------------------------------------
+// Opus 4.5 (h #g352): retired on 2027-01-22, the page naming
+// "`claude-opus-5-6` or `claude-opus-5-5`"; it runs as `claude-opus-5-5`, which
+// every supported Claude Code knows and every organization may call.
+// ---------------------------------------------------------------------------
+
+const OPUS_RETIRED = "claude-opus-4-5"
+const OPUS_INSTEAD = "claude-opus-5-5"
+
+test("Opus 4.5 is no longer registered, both its ids are retired, and Opus 4.6 is untouched", () => {
+  assert.equal(Object.hasOwn(defaultModels, OPUS_RETIRED), false)
+  for (const id of [OPUS_RETIRED, "claude-opus-4-5-20251101"]) {
+    assert.deepEqual(RETIRED_MODELS[id], {
+      retiredOn: "2027-01-22",
+      instead: OPUS_INSTEAD,
+      price: { input: 5, output: 25 },
+    })
+  }
+  assert.ok(Object.hasOwn(defaultModels, OPUS_INSTEAD))
+  for (const live of ["claude-opus-4-6", "claude-opus-4-7", "claude-opus-5-5", "claude-opus-5-6"]) {
+    assert.equal(retiredModel(live), null, live)
+  }
+})
+
+test("Opus 4.5 is handed to the CLI as Opus 5.5, the account marker kept", () => {
+  assert.deepEqual(parseModelId(OPUS_RETIRED), { model: OPUS_INSTEAD, fast: false })
+  assert.deepEqual(parseModelId(`${OPUS_RETIRED}@work`), { model: `${OPUS_INSTEAD}@work`, fast: false })
+  assert.deepEqual(parseModelId("claude-opus-4-5-20251101"), { model: OPUS_INSTEAD, fast: false })
+  assert.equal(servedModelId(`${OPUS_RETIRED}@work`), `${OPUS_INSTEAD}@work`)
+  assert.deepEqual(retiredModel(`${OPUS_RETIRED}@work`), {
+    model: OPUS_RETIRED,
+    retiredOn: "2027-01-22",
+    instead: OPUS_INSTEAD,
+    price: { input: 5, output: 25 },
+    insteadPrice: { input: 4, output: 20 },
+  })
+})
+
+test("Opus 4.5 warns once, with both prices, and config naming it still resolves", async () => {
+  _resetRetiredModelReports()
+  const lines = await captureLogs(() => {
+    assert.equal(reportRetiredModel(OPUS_RETIRED), true)
+    assert.equal(reportRetiredModel(`${OPUS_RETIRED}@work`), true)
+    assert.equal(reportRetiredModel("claude-opus-4-5-20251101"), true)
+  })
+  const warned = warnings(lines)
+  // One per id: the dated id is its own line, as Sonnet 4.5's is.
+  assert.equal(warned.length, 2)
+  assert.match(warned[0]!, /claude-opus-4-5 is retired on the Claude API on 2027-01-22/)
+  assert.match(warned[0]!, /runs as claude-opus-5-5 \(\$4\/\$20, against \$5\/\$25 per million/)
+  assert.match(warned[0]!, /"retiredOn":"2027-01-22"/)
+
+  assert.equal(qualifyModelName(OPUS_RETIRED, "claude-opus-5@work"), `${OPUS_RETIRED}@work`)
+  assert.equal(
+    resolveAgentModel("designer", "claude-opus-5", {
+      records: { designer: { mode: "subagent", forceModel: OPUS_RETIRED } },
+    }),
+    OPUS_RETIRED,
+  )
+  assert.deepEqual(
+    resolveFallbackChain("builder", "claude-opus-5", {
+      records: { builder: { mode: "primary", fallbackModels: [OPUS_RETIRED] } },
+    }),
+    [OPUS_RETIRED],
+  )
+  assert.equal(isRegisteredModelName(OPUS_RETIRED), false)
+})
+
+test("the model catalog never adds Opus 4.5 back, even though Claude Code 2.1.356's picker lists it", () => {
+  // The row the free probe read on 2.1.356 (h #g352).
+  const init = { models: [{ value: OPUS_RETIRED, resolvedModel: OPUS_RETIRED, displayName: "Opus 4.5" }] }
+  assert.deepEqual(pickerModelIds(init), [])
+  const overlaid = overlayCliCatalog(defaultModels, {
+    models: {},
+    added: { [OPUS_RETIRED]: { known: true, window: 200_000, efforts: ["low", "medium", "high"] } },
+  } as never)
+  assert.equal(Object.hasOwn(overlaid, OPUS_RETIRED), false)
 })

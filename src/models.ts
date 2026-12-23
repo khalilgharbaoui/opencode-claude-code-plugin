@@ -367,20 +367,9 @@ export const defaultModels: Record<string, OpenCodeModel> = {
     multiplier: 2,
     releaseDate: "2026-12-21",
   }),
-  // Opus 4.5 takes `low` to `high` only; the CLI clamps `xhigh` and `max`
-  // to `high` (h #g279).
-  "claude-opus-4-5": defineModel({
-    id: "claude-opus-4-5",
-    name: "Claude Opus 4.5",
-    family: "opus",
-    reasoning: true,
-    context: 200_000,
-    output: 64_000,
-    cost: opusCost,
-    multiplier: 5,
-    releaseDate: "2025-11-01",
-    efforts: ["low", "medium", "high"],
-  }),
+  // Opus 4.5 is retired on the Claude API on 2027-01-22 and is no longer
+  // registered: see `RETIRED_MODELS` below (h #g352).
+  //
   // A 200k window and no `xhigh`, as Sonnet 4.6 above; `claude-opus-4-6[1m]`
   // is the 1M id.
   "claude-opus-4-6": defineModel({
@@ -664,7 +653,19 @@ export function retiredFastModel(
  * `defaultSubagentModel`, `fallbackModels`, `compactionModel`, `titleModel`,
  * a user-registered model entry) runs as the replacement, the CLI's own answer
  * for Opus 4.1, with one WARN naming it and both prices
- * (`reportRetiredModel`). From the day this ships rather than from the
+ * (`reportRetiredModel`).
+ *
+ * Opus 4.5 is retired on 2027-01-22 (the same page, read 2026-12-23: deprecated
+ * 2026-11-23, replacement "`claude-opus-5-6` or `claude-opus-5-5`", and the
+ * undated `claude-opus-4-5` with it). It runs as `claude-opus-5-5`, the one
+ * of the two that every Claude Code this plugin supports knows and every
+ * organization may call: Opus 5.6 needs Claude Code 2.1.354 (h #g346) and
+ * 30-day data retention (a 400 for an organization without it), at the same
+ * $4/$20. Claude Code 2.1.356 does not remap it either, measured with a free
+ * probe (`initialize` and `get_context_usage`, no message): `--model
+ * claude-opus-4-5` and the dated id resolve to themselves in a 200k window,
+ * while its legacy remap of `claude-opus-4-1` now lands on `claude-opus-5-6`
+ * (h #g352). From the day this ships rather than from the
  * retirement date, so no turn depends on a clock (h #g298's rule).
  */
 export const RETIRED_MODELS: Readonly<
@@ -688,6 +689,16 @@ export const RETIRED_MODELS: Readonly<
     retiredOn: "2026-11-30",
     instead: "claude-sonnet-5-5",
     price: { input: 3, output: 15 },
+  },
+  "claude-opus-4-5": {
+    retiredOn: "2027-01-22",
+    instead: "claude-opus-5-5",
+    price: { input: 5, output: 25 },
+  },
+  "claude-opus-4-5-20251101": {
+    retiredOn: "2027-01-22",
+    instead: "claude-opus-5-5",
+    price: { input: 5, output: 25 },
   },
 }
 
