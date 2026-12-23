@@ -783,6 +783,7 @@ export function formatOhMyOpencodeTask(task: OhMyOpencodeTask): string[] {
       "not count on background subagents. Read in oh-my-opencode 5.1.164.",
   ]
 }
+
 export function formatUserModelLimits(limits: ReadonlyMap<string, UserModelLimit>): string[] {
   const cell = (value: number | undefined) => (value === undefined ? "built-in" : String(value))
   const lines = [
