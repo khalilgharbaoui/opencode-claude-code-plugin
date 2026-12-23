@@ -17118,3 +17118,31 @@ unanswered message plus the plugin's own note).
 - The catch-up (`findMissedMessages`) already ended at the last reply, and the compaction transcript is a branch of its
   own. A rewind that replays loses nothing: what left the replay is in the current message. An account-group fresh
   start still replays nothing.
+
+**2. A read deny the flag cuts in two is carried in `--settings`.** h #g331 read out of the binary that Claude Code
+splits `--disallowedTools` at a comma, and concluded that a deny whose pattern holds one does not hold. Measured now
+with the CLI's own Read, `--dangerously-skip-permissions` and a fake API that asks for each file, the same on 2.1.322,
+2.1.332, 2.1.346 and 2.1.356:
+
+| pattern | on the flag | in `permissions.deny` |
+|---|---|---|
+| `a,b.txt`, `*,*`, `secrets,old/**`, `u(,v.txt` | refused | refused |
+| `w),z.txt` | **read** | refused |
+| `p(1).txt`, `with space.txt` (2.1.356 only) | refused | refused |
+| `w) y.txt` (2.1.356 only) | **read** | refused |
+
+- The splitter counts parentheses, so a comma inside `Read(...)` is safe until a `)` in the pattern closes it. The hole
+  is narrower than the backlog said, and silent: exit 0, nothing on stderr, and the doctor listed the rule as denied.
+- `permissions.deny` in the one `--settings` object held for all of them, alone and beside `--disallowedTools`. An
+  operator's own deny in the project's `.claude/settings.json` stayed in force next to it, and a live
+  `apply_flag_settings {effortLevel}` did not drop it (2.1.322 and 2.1.356), so a live effort switch is safe.
+- The real TUI on 2.1.356, in a private tmux against the same fake API: `w),z.txt` and `w) y.txt` readable with the flag,
+  refused through the settings, `permissions.allow` beside them.
+- Every pattern with a comma, whitespace or a parenthesis takes that way, not only the two shapes that failed, so
+  nothing here depends on how the CLI counts. All others stay on the flag, and those spawns are byte-identical.
+- Braces: Claude's `*.{pem,key}` refused only a file literally named `x.{pem,key}`, and opencode's `Wildcard.match`
+  escapes braces, so the two agree and the pattern protects neither `x.pem` nor `x.key`. The docs say so now.
+
+**Found on the way, left alone** (backlog): `[...]` and a leading `!` are literal in opencode and pattern syntax in
+Claude. `Read(r[1].txt)` refused `r1.txt` and left `r[1].txt` readable, `Read(!bang.txt)` refused nothing, and the
+doctor lists both as denied. `\[`, `\]` and `\!` held, on the flag and in the settings.

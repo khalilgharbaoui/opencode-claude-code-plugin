@@ -172,7 +172,7 @@ An npm package that gives opencode a provider by wrapping the Claude Code CLI (`
 - `AskUserQuestion` is denied with "stop and wait", never "go ahead". An MCP `elicitation` is declined, never accepted.
 - Plan mode wins over the skip flag. The approval bridge is opt-in and works only on the interactive transport.
 - `permissionPreset: "read-only"` must hold in the CLI flags, in the proxied tools and in what would prompt. An unknown preset applies nothing and warns.
-- `mapReadRules` carries only opencode's `read` denies to Claude's own Read, Glob and Grep; an `ask` is reported, never turned into a deny.
+- `mapReadRules` carries only opencode's `read` denies to Claude's own Read, Glob and Grep; an `ask` is reported, never turned into a deny. A pattern with a comma, a space or a parenthesis goes in `--settings`, never on `--disallowedTools`, which can cut it in two.
 - A Claude hook matcher for `Bash` does not fire on the proxied bash (`mcp__opencode_proxy__bash` does); the doctor names each one.
 - Compute `--disallowedTools` from the proxied list after filtering, never before it.
 - `compress` is opt-in, and its summary must survive the session it replaces. Never await a notification in a before-hook.

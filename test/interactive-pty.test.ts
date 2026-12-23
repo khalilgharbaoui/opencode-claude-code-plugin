@@ -271,6 +271,9 @@ function scratch(): { root: string; cwd: string; configDir: string; cleanup: () 
 test("auto survives removed print flags on both hosts, including lean compaction", async () => {
   const previousBun = Object.getOwnPropertyDescriptor(globalThis, "Bun")
   const dirs = scratch()
+  fs.writeFileSync(path.join(dirs.cwd, "opencode.json"), JSON.stringify({
+    permission: { read: { "own-secret.txt": "deny", "w),z.txt": "deny" } },
+  }))
   const cliPath = path.join(dirs.cwd, "no-print")
   fs.writeFileSync(cliPath, "#!/bin/sh\nif [ \"$1\" = --version ]; then printf '2.1.288\\n'; exit 0; fi\nprintf \"error: unknown option '--print'\\n\" >&2\nexit 1\n", { mode: 0o755 })
   const children: FakeTui[] = []
@@ -336,6 +339,14 @@ test("auto survives removed print flags on both hosts, including lean compaction
       assert(normalParts.some((part) => part.type === "text-delta" && part.delta === "SUMMARY"))
       const normalChild = children.at(-1)!
       assert(!normalChild.argv.includes("--print"))
+      // opencode's read denies reach the TUI too, the one `--disallowedTools`
+      // would cut apart in the one `--settings` object (h #g362).
+      const permissions = JSON.parse(normalChild.argv[normalChild.argv.indexOf("--settings") + 1]).permissions
+      assert(permissions.deny.includes("Read(w),z.txt)"))
+      assert(!permissions.deny.includes("Read(own-secret.txt)"))
+      assert(permissions.allow.includes("mcp__opencode_proxy__*"), "the allow list is still there")
+      assert(normalChild.argv.includes("Read(own-secret.txt)"))
+      assert(!normalChild.argv.includes("Read(w),z.txt)"))
       assert.equal(normalChild.exitCode, undefined, "ordinary sessions remain reusable")
       deleteActiveProcess(sessionKey(dirs.cwd, `${modelId}::tools::default::context=["claude-code",null]`))
 

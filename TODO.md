@@ -112,10 +112,11 @@ entries below and in the vault's `Future Features.md`.
 
 Everything else is small, a check, or waits on something outside this repository.
 
-- 2026-12-23, found in the live check of h #g361, low: the first message after a `/compact` on opencode 2 carries the
-  `<conversation-checkpoint>` twice, once inside `<conversation_history>` and once as part of the current message,
-  because opencode puts the checkpoint in a user message of its own right before the new one. A long summary is paid
-  for twice on that one turn. Not new in v0.86.1.
+- 2026-12-23, found in h #g362, a protection that does not hold: an opencode read deny holding `[...]` or starting with
+  `!` is literal to opencode and pattern syntax to Claude Code. Measured on 2.1.356: a deny of `r[1].txt` refuses
+  `r1.txt` and leaves `r[1].txt` readable, one of `!bang.txt` refuses nothing, and the doctor lists both as denied. A
+  Next.js `app/[id]/*` is the likely case. Fix: escape them in `translateReadPattern` (`\[`, `\]`, `\!` held on the
+  flag and in the settings), then drop the caveat in `docs/configuration/permissions.md` and the skill.
 
 - 2026-12-23, found in h #g361, low: on opencode 2 with the interactive transport, `/compact` still types opencode's
   whole system prompt into the TUI, as the summary's "instructions" (`compactionInstructions` in
@@ -187,9 +188,6 @@ Everything else is small, a check, or waits on something outside this repository
   aren't fetched (every plugin spawn), from Opus 4.8 on, and asks hosts to mark relayed text `isSynthetic: true`.
   Measure how a message forwarded beside a proxied tool result (h #g204) is framed with and without the mark, and
   whether the plugin can tell opencode's own notices (background shell, mail watch) from the operator's messages.
-- 2026-11-30, from h #g331, low: `mapReadRules` passes an opencode read deny whose pattern holds a comma as one
-  `Read(...)` argument, and Claude Code splits it there (since 2.1.326 with a startup warning). Refuse such a
-  pattern with a kebab reason, or carry it in `--settings`' `permissions.deny`. A default install maps nothing.
 - 2026-11-30, from h #g331, low: Claude Code 2.1.332's `system`/`task_list_statuses` frame (`@internal`) sets task
   statuses Claude Code changes itself, with no `TaskUpdate` call; the todo ledger (h #g85) ignores it. Measure
   when it is sent (with `enableTodoTools`) before reading it.

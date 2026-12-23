@@ -153,7 +153,7 @@ import {
   opencodeConfigLayers,
   RuntimeMcpStatus,
 } from "./mcp-bridge.js"
-import { recordReadRuleMapping, resolveReadRuleMapping } from "./read-rules.js"
+import { recordReadRuleMapping, resolveReadRuleMapping, splitReadDenies } from "./read-rules.js"
 import {
   getRuntimeMcpStatus,
   resolveMcpConnectWaitMs,
@@ -4559,7 +4559,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
             // `--disallowedTools` is already assembled from the POST-FILTER
             // proxy list, so both transports and every version gate below are
             // untouched: the interactive spawn takes `wiring.allDisallowed`
-            // and the headless one takes the same array.
+            // and `wiring.settingsDenies`, the headless one the same arrays.
             const readRules = resolveReadRuleMapping({
               layers: opencodeConfigLayers(cwd, self.config.hostApi === "v2" ? "v2" : "v1"),
               hostApi: self.config.hostApi === "v2" ? "v2" : "v1",
@@ -4567,11 +4567,12 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
               worktree: detectWorktree(cwd),
               cwd,
             })
+            const readDenies = splitReadDenies(readRules.deny)
             const allDisallowed = resolveDisallowedTools({
               proxyTools: enrichedProxy,
               extraDisallowedTools: self.config.extraDisallowedTools,
               disableWebSearch: self.config.webSearch === "disabled",
-              readRules: readRules.deny,
+              readRules: readDenies.flag,
             })
             recordReadRuleMapping(readRules)
             return {
@@ -4585,6 +4586,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
               opencodeToolDefs,
               pluginCompressEnabled,
               allDisallowed,
+              settingsDenies: readDenies.settings,
             }
           }
 
@@ -4742,6 +4744,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
                 restricted: posture.restricted,
                 bypass: posture.bypass,
                 disallowedTools: [...wiring.allDisallowed, ...posture.disallowed],
+                permissionsDeny: wiring.settingsDenies,
                 proxyServer: state.proxyServer,
                 systemPromptFile,
                 ignoreAnthropicApiKey: self.config.ignoreAnthropicApiKey,
@@ -4834,6 +4837,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
               opencodeToolDefs,
               pluginCompressEnabled,
               allDisallowed,
+              settingsDenies,
             } = await resolveProxyWiring()
             const mcp = self.effectiveMcpConfig(
               cwd,
@@ -4949,6 +4953,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
               mcpConfig: mcp.paths,
               strictMcpConfig: self.config.strictMcpConfig,
               disallowedTools: allDisallowed.length > 0 ? allDisallowed : undefined,
+              permissionsDeny: settingsDenies,
               appendSystemPromptFile: systemPromptFile,
               pluginDirs: skillPluginDirs,
               ...self.thinkingCliOptions(),

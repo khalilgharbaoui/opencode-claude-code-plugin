@@ -54,7 +54,7 @@ Two consequences of the split between tools opencode runs and tools the Claude C
 ### Read rules carried onto Claude's own Read
 
 `mapReadRules` is on by default. Every `deny` in opencode's resolved
-`permission.read` is translated into `--disallowedTools "Read(<pattern>)"` on
+`permission.read` is translated into a `Read(<pattern>)` deny rule on
 the spawn, which is the rule Claude Code applies to every file-reading tool it
 has: its own validator refuses a `Glob(...)` rule with the note that *Read
 rules cover all file-reading tools*.
@@ -89,6 +89,16 @@ What the translation does and does not cover:
 - A `*` in the MIDDLE of a pattern that also contains a slash (`a/*/b`) stays
   one segment wide on Claude's side, where opencode's crosses separators. The
   rule is still sent, so it denies less than opencode there, never more.
+- A pattern holding a comma, a space or a parenthesis is sent in the spawn's
+  `--settings` object (`permissions.deny`) instead of on the flag, because
+  `--disallowedTools` is a list and Claude Code can cut such a rule in two.
+  The doctor lists it like every other rule. Your own `permissions.deny` in
+  Claude Code's settings stays in force beside it.
+- Braces are literal on both sides: `*.{pem,key}` names files that end in
+  `.{pem,key}`, for opencode and for Claude. Write `*.pem` and `*.key`.
+- `[...]` and a leading `!` are literal for opencode and pattern syntax for
+  Claude, so such a deny (`app/[id]/*`) does not hold on Claude's own Read,
+  although the doctor lists it. Name the folder above it, or proxy `Read`.
 - `..` is refused rather than guessed at, and `/claude-code-doctor` lists it
   as unmapped.
 - An `allow` that carves an exception out of a deny cannot be expressed:

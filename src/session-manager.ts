@@ -2007,6 +2007,11 @@ export function buildCliArgs(opts: {
    * `planNativeMemoryExcludes` (h #g303). Gated on the CLI version.
    */
   claudeMdExcludes?: string[]
+  /**
+   * `permissions.deny` rules for the `--settings` layer: the read denies
+   * `--disallowedTools` would cut apart (`splitReadDenies`, h #g362).
+   */
+  permissionsDeny?: string[]
 }): string[] {
   const {
     sessionKey,
@@ -2031,6 +2036,7 @@ export function buildCliArgs(opts: {
     maxTurns,
     maxBudgetUsd,
     claudeMdExcludes,
+    permissionsDeny,
   } = opts
   const args = [
     "--print",
@@ -2161,6 +2167,11 @@ export function buildCliArgs(opts: {
   // replacing them (measured on 2.1.322).
   if (claudeMdExcludes && claudeMdExcludes.length > 0 && cliSupportsClaudeMdExcludes(cliVersion ?? null)) {
     flagSettings.claudeMdExcludes = [...claudeMdExcludes]
+  }
+  // Beside the operator's own `permissions.deny`, never instead of it, and kept
+  // by a live `apply_flag_settings` (both measured on 2.1.356, h #g362).
+  if (permissionsDeny && permissionsDeny.length > 0) {
+    flagSettings.permissions = { deny: [...permissionsDeny] }
   }
   if (Object.keys(flagSettings).length > 0) {
     args.push("--settings", JSON.stringify(flagSettings))
