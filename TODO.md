@@ -428,7 +428,13 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
   reported: PR [#229](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/229) (Claude Code 2.1.347+
   skips `~/.claude/CLAUDE.md` and `~/.claude/rules` under `CLAUDE_CONFIG_DIR`, so `rules` is linked into every
   account dir now; a damaged `.claude.json` is quoted in the failure note; opencode 2.6.6 needs nothing). Usage at
-  65% at 03:03 with four lanes left, so the last two items wait for the 06:40 reset. Releases now
+  65% at 03:03 with four lanes left, so the last two items wait for the 06:40 reset. Also reported: PR
+  [#230](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/230) (one `claude` turn per session
+  across opencode processes) and PR [#231](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/231)
+  (aliases, doctor warnings, #211 quirks). Building the release locally: `occ-release`, branch `release/next`, all
+  eight merged in history order by a lane; `feat/task-send` joins when it reports. Effort for 5.6 decided,
+  verbatim: "i always used xhigh to start and people are free to pick what they want if antropgic default is medium
+  maybe we should go along but for me personally i like to keep it xhigh": the plugin declares no default effort. Releases now
   get one CI run, on the tagged commit (maintainer, verbatim: "will this consume a lot of CI? keep that to a
   minumum without loosing quality?"). Still to start once a slot frees: the second session copy after a restart, the
   Future Features (doctor warnings, model aliases, `task_send`, continuing a terminal session), the subagent
