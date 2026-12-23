@@ -187,9 +187,8 @@ export interface ApiCreditTerms {
  * The figure for the cycle `now` falls in, from the calls the ledger kept.
  * Without a calibration: the grant minus every call in the cycle. With a
  * Console balance read inside the cycle (and not in the future): that balance
- * minus the calls made after it. A call still being written when the balance
- * was read may be in both and is then counted twice; compared with the Console
- * on 2026-12-12 and 2026-12-23 that was at most the last two calls (h #g358).
+ * minus the calls made after it. A call in progress when the balance was read
+ * may be in neither or in both, so it is best read while nothing runs.
  */
 export function figureFromCalls(
   calls: Iterable<ApiCreditCall>,

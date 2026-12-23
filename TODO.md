@@ -136,6 +136,8 @@
   compaction fork and the interactive aside fork, whose transcript copies the plugin deletes (`retireCompactionFork`,
   `askAside`). Counting them would mean reading the result frame's cost on those paths, or reading a fork's copy
   before deleting it. Small amounts; measure how often they occur on an API-key account before building anything.
+  2026-12-23, h #g358: with carried copies left out the count was $27.03 against the Console's $27.65, so everything
+  uncounted (and any call then in progress) came to at most $0.62, 2%, on that account.
 
 - 2026-12-12, maintainer: "i think flow should be warn me when extra usage kicks in / sometimes i rather switch to default account.. than finish that because its 300 per month gijs told me / also i like the plugin to show the extra usage amount from claude in the sidebar beneath its account / as for the api account show how much there is left there / i need more info so i can decide which resources to use when / how can i go about this that its all transparant for me".
   On scope: "this should not effect other users of the plugin because its open source so we need to be carefull here if not possible just leave it to me to decide and focus on transparancy of where what funds are and how much so i can see and decide", and "make it something good and generic so it work on for all who use this plugin not just only me ... maybe this can be part of the ask that exists or if better seperate".
@@ -318,6 +320,11 @@ checks and suspected defects found in passing.
   Reject" where it was "Here First Message Conversation Message Why", and 1.19.4 is unchanged.
 
 ## Deferred decisions
+
+- 2026-12-23, from h #g358: `apiCredits` still assumes the renewal day from the Max login's subscription date when
+  `renewalDay` is not set, now marked with a `~`. In the one case compared it was wrong (26 against the Console's 3),
+  and on a wrong day the line jumps back to the whole grant. Stricter: stop assuming the day, so `"api": {}` shows no
+  line until `renewalDay` is set. Kept as an estimate so nobody's line goes dark on upgrade; the maintainer's call.
 
 Only decisions about this plugin belong here. Items about the global opencode config
 (Slack MCP auth, opencode's Linear OAuth, the unused `lmstudio` block) and the separate
