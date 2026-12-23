@@ -1560,6 +1560,15 @@ this list lacks is registered too, named from the CLI, at an unknown (zero) pric
   too), unless `provider.claude-code-<account>.models` exists, which replaces them for
   that account. On opencode 2 the plugin applies them itself, because opencode merges a
   config limit only onto the provider id the block names.
+- Which block to recommend with `accounts` (h #g354, measured on 2.5.1 and 1.19.4): on
+  opencode 2, the account blocks, keyed by the id that account shows (`claude-haiku-5-5`
+  under `claude-code-default`, `claude-haiku-5-5@work` under `claude-code-work`). A seed
+  `models` block there makes opencode itself list a bare `claude-code` provider with one
+  stub model per entry (no price, no package): opencode applies config provider blocks
+  after plugin transforms, forces each one on and adds every key, so the plugin cannot
+  hide it. A bare id under an account block adds a stub model to that account the same
+  way. On opencode 1 both work: a bare id on a named account's provider names its
+  `@<account>` model and is no longer also registered as a `$0` pass-through.
 - An id the plugin does not register is kept as written, completed from a template
   (zero price, 200k window) with one WARN (`provider model entry is partial`).
 - `/claude-code-doctor` lists what was applied under **Model limits you set**. Before

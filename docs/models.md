@@ -125,4 +125,19 @@ The rest of such an entry is not taken by the plugin: names and prices stay the 
 
 **With [`accounts`](configuration/accounts.md)**, an entry under `provider.claude-code.models` applies to every account's provider (`claude-code-<account>`, model `claude-sonnet-5-5@<account>`), unless that account has a `models` block of its own (`provider.claude-code-<account>.models`), which then replaces it for that account.
 
+Where to write those entries with `accounts`, on each opencode major (measured on opencode 2.5.1 and 1.19.4):
+
+- **On opencode 2, put them in the account blocks, keyed by the ids that account shows**: `claude-sonnet-5-5` under `claude-code-default`, `claude-sonnet-5-5@work` under `claude-code-work`. Entries under the seed's `provider.claude-code.models` still reach every account, but opencode itself then lists a separate provider named `claude-code` holding one model per entry, with no price and no package. The plugin cannot remove it: opencode applies the config's provider blocks after every plugin has registered its providers, turns each block on and adds a model for each key in it. A bare id under an account block (`claude-sonnet-5-5` under `claude-code-work`) adds the same kind of extra model to that account, beside its real `claude-sonnet-5-5@work`.
+- **On opencode 1, either place works.** A bare id under an account block, or the seed's block applied to a named account, names that account's `@<account>` model and adds nothing else.
+
+```json
+{
+  "provider": {
+    "claude-code": { "options": { "accounts": ["work"] } },
+    "claude-code-default": { "models": { "claude-sonnet-5-5": { "limit": { "context": 200000, "output": 32768 } } } },
+    "claude-code-work": { "models": { "claude-sonnet-5-5@work": { "limit": { "context": 200000, "output": 32768 } } } }
+  }
+}
+```
+
 **A model id the plugin does not register** is added as you wrote it, with what you left out filled in from a template (zero price, which means unknown, and a 200k window) rather than refused.

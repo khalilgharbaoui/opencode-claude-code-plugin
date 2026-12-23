@@ -326,6 +326,25 @@ test("V1's config hook registers the user's limit for the seed and for every acc
   // A new pass forgets the first one's limits.
   assert.equal(snapshotUserModelLimits().has("claude-haiku-5-5"), false)
   assert.ok(snapshotUserModelLimits().has("claude-sonnet-5-5@work"))
+  // The seed's bare id is not registered again on the account provider (h #g354).
+  assert.equal(accounts.provider["claude-code-work"].models["claude-sonnet-5-5"], undefined)
+})
+
+test("a bare id on an account provider adds no pass-through beside its @account model (h #g354)", () => {
+  const block = asModels({
+    "claude-opus-5-5": { limit: { context: 222_222, output: 3_333 } },
+    "my-custom-model": { limit: { context: 99_999, output: 1_111 } },
+  })
+  const work = configModelsForProvider(block, "claude-code-work", "work")
+  assert.equal(work["claude-opus-5-5"], undefined, "measured on 1.19.4 as a $0 pass-through before")
+  assert.deepEqual(work["claude-opus-5-5@work"]!.limit, { context: 222_222, output: 3_333 })
+  assert.equal(work["claude-opus-5-5@work"]!.name, (defaultModels["claude-opus-5-5"] as { name: string }).name)
+  assert.ok(work["my-custom-model"], "an id the plugin does not register is still the operator's own model")
+  // The `@account` key itself, and a bare key on the default account, are unchanged.
+  const keyed = configModelsForProvider(asModels({ "claude-opus-5-5@work": { limit: { context: 1, output: 1 } } }), "claude-code-work", "work")
+  assert.equal(Object.keys(keyed).filter((id) => id.startsWith("claude-opus-5-5")).includes("claude-opus-5-5"), false)
+  const plain = configModelsForProvider(block, "claude-code-default")
+  assert.deepEqual(plain["claude-opus-5-5"]!.limit, { context: 222_222, output: 3_333 })
 })
 
 function fakeEditor() {

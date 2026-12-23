@@ -166,17 +166,6 @@
   that first looks for the old process). Until then agents follow the operator memory
   `opencode-restart-duplicate-session`: check ListAgents and git before editing; the copy started first goes on.
 
-- 2026-12-11, from h #g336: on opencode 2 with `accounts`, opencode's own config plugin re-creates a bare
-  `claude-code` provider from the seed's `provider.claude-code.models` block after the plugin expanded the seed
-  away, holding stubs of those models (no price; output 32,000 where none was given). Measured on 2.5.1 before
-  and after the #206 fix. Decide whether the plugin should keep that provider (planned as the seed) or the docs
-  should say to use account blocks. Deferred by the maintainer, 2026-12-11, verbatim: "Later (Recommended)".
-- 2026-12-11, from h #g336: on opencode 1, a seed entry keyed by a bare id (`claude-sonnet-5-5`) is also
-  registered on every non-default account provider as a separate pass-through model under that bare id (price
-  0, the `provider model entry is partial` WARN), beside the account's real `claude-sonnet-5-5@<account>`:
-  `configModelsForProvider`'s second loop adds every key not already emitted. Measured on 1.19.4 with a
-  `claude-code-work` block naming `claude-opus-5-5`. Skip a key whose `@<account>` form was registered.
-  Deferred by the maintainer, 2026-12-11, verbatim: "Later (Recommended)".
 
 - 2026-11-30, from h #g331 (Claude Code 2.1.323 to 2.1.332): Code Mode. Claude Code 2.1.323 added it as an
   opt-in (`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` in the shell or user settings), and since 2.1.329 it starts with
@@ -346,7 +335,9 @@ raised, so they survive context compaction; removed when answered, done or dropp
   model aliases such as `opus`, a `task_send` to steer a background subagent, continuing a terminal
   `claude` session in opencode): pick any, or hold.
   Deferred again by the maintainer, 2026-11-15 and 2026-11-23 ("later", also for the subagent startup
-  stall below).
+  stall below). Answered 2026-12-23 ("ok do it and tend to the rest as well"): model aliases and the
+  doctor warnings (a) and (b) are built in h #g354 (see Done); `task_send` and continuing a terminal
+  session are still open.
 - 2026-10-08: subagent startup (~25 s). Maintainer: "do 1 but not fully just comment it out, 2 pin it, 3 lets
   try 1 and 2 and see if 3 is needed". Done: `slack` parked under `_parkedMcpServers` in both Claude accounts'
   `.claude.json` (pinned 1.3.0), opencode's slack pinned to 1.3.0 (backups `*.bak-slack-20261008-214042`).
@@ -414,11 +405,24 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
   in its slot: the second session copy (`occ-dupcopy`, branch `fix/one-process-per-session`, h #g353). #225's
   default decided, verbatim: "i agree having opencode-quota is the opt-in and we integrate if its there" (stays on). Releases now
   get one CI run, on the tagged commit (maintainer, verbatim: "will this consume a lot of CI? keep that to a
-  minumum without loosing quality?"). Still to start once a slot frees: the second session copy after a restart, the
-  Future Features (doctor warnings, model aliases, `task_send`, continuing a terminal session), the subagent
-  startup stall in large sessions, and the two #211 quirks.
+  minumum without loosing quality?"). Started 2026-12-23: model aliases, the doctor warnings
+  for hook matchers and `sandbox.enabled`, and the two #211 quirks (`occ-ergonomics`, branch
+  `feat/aliases-and-doctor-warnings`, h #g354, one PR, see Done). Still to start once a slot frees: the second
+  session copy after a restart, the rest of Future Features (`task_send`, continuing a terminal session, the
+  oh-my-opencode doctor warning), and the subagent startup stall in large sessions.
 
 ## Done
+
+- 2026-12-23: **built, PR open, not merged** (branch `feat/aliases-and-doctor-warnings`, h #g354): model aliases
+  (`opus`, `sonnet`, `haiku`, `fable` in `forceModel`, `defaultSubagentModel` and `fallbackModels`, resolved to the
+  newest model the installed Claude Code can run); the doctor and a startup warning for a hook matcher naming a
+  proxied tool and for `sandbox.enabled` beside a proxied bash (Future Features "Silent-breakage warnings", items a
+  and b; c is out of scope); and the two #211 quirks from h #g336, closed from the Backlog: on opencode 1 a bare id
+  is no longer registered again as a `$0` pass-through on an account provider (fixed, measured on 1.19.4 before and
+  after); on opencode 2 the bare `claude-code` stub provider is opencode's own doing and cannot be removed by a
+  plugin, so `docs/models.md` now says to put model entries in the account blocks there (measured clean on 2.5.1).
+  Maintainer, verbatim: "ok do it and tend to the rest as well but please no long sleeps or waitig times just get it
+  all done".
 
 - 2026-12-23: **done** (v0.84.0, PR [#227](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/227)
   by @army113 with a maintainer follow-up, h #g346): Claude Opus 5.6 and Sonnet 5.6 registered at their published

@@ -535,9 +535,12 @@ export function configModelsForProvider(
   }
 
   for (const [id, model] of Object.entries(providerModels)) {
-    if (!(id in models)) {
-      models[id] = completeUserModel(id, model, providerID)
-    }
+    if (id in models) continue
+    // A bare id on an account provider names the `<id>@<account>` model this
+    // provider registered above, which already took its limit. Registering the
+    // key again would add a pass-through duplicate at no price (h #g354).
+    if (modelSuffix && `${id}@${modelSuffix}` in models) continue
+    models[id] = completeUserModel(id, model, providerID)
   }
 
   return models
