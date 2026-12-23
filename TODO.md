@@ -347,9 +347,12 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 - 2026-12-23, maintainer, verbatim: "yes all fixes above seem nice and good and the regular sweep we do of all other haresses
   agents etc to see if we can learn something nefty worth taking along". Three lanes, started 11:45:
-  - `occ-fixes-a`, branch `fix/december-four`, h #g362: items 1, 3, 4 and 5 of the proposed order.
-  - `occ-fixes-b`, branch `fix/images-and-resume-store`, h #g363: items 2 and 6.
-  - Research pass 4 (read-only), notes in the vault's `Research pass 4/`: what other agents shipped since 2026-11-10.
+  - `occ-fixes-a`, branch `fix/december-four`, h #g362: items 1, 3, 4 and 5 of the proposed order
+    (`ses_d5d800b51ffezV7QZ4ERv5KVnA`).
+  - `occ-fixes-b`, branch `fix/images-and-resume-store`, h #g363: items 2 and 6
+    (`ses_d5d800b50ffeGBtecO95s8IRwU`).
+  - Research pass 4 (read-only), notes in the vault's `Research pass 4/`: what other agents shipped since
+    2026-11-10 (`ses_d5d800b50ffdnTXYn37j9uFNm2`).
   Then one release for the two PRs, and the research ranked for the maintainer to pick from.
 
 ## Done
