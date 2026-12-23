@@ -44,7 +44,7 @@ import {
   recordUsageReading,
   resolveLoginExpiryWarnDays,
 } from "./account-usage.js"
-import { noteApiCreditLogin, noteApiCreditResult } from "./api-credit-ledger.js"
+import { noteApiCreditCall, noteApiCreditLogin, noteApiCreditResult } from "./api-credit-ledger.js"
 import { noteExtraUsageLogin } from "./extra-usage-fetch.js"
 import {
   accountBlockKind,
@@ -905,6 +905,10 @@ export function createLineHandler(
         // (h #g330); a CLI that sends no `requesting` frame is timed by its
         // frame instead, which is later and only shortens the margin.
         state.lastCallAt = state.requestStartedAt ?? Date.now()
+        // What an API-key account has left of its monthly API credit, while
+        // the turn still runs (`apiCredits`, h #g358). A map lookup unless it
+        // is configured; the read is throttled, on a timer, off the turn.
+        noteApiCreditCall(ctx.usageAccount)
       }
       // Where Claude's reply has reached in its transcript, for the turn's
       // checkpoint (h #g282): each `assistant` frame is one record and carries

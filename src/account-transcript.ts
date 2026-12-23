@@ -43,6 +43,10 @@
  * The copy is a COPY, never a link: two accounts appending to one inode would
  * interleave two conversations into one transcript. The source is never moved,
  * deleted or written to.
+ *
+ * Every copy leaves a mark (`src/carry-marks.ts`, h #g358): the calls it
+ * brought ran on the account they came from, and nothing in the file, its
+ * birth time included, tells them from the ones made here afterwards.
  */
 
 import { randomUUID } from "node:crypto"
@@ -51,6 +55,7 @@ import { chmod, copyFile, lstat, mkdir } from "node:fs/promises"
 import path from "node:path"
 
 import { DEFAULT_ACCOUNT, accountConfigDirPath, normalizeAccountName } from "./accounts.js"
+import { readCarryMark, recordCarryMark } from "./carry-marks.js"
 import { interactiveTranscriptPath, resolveConfigDir } from "./claude-session-bun.js"
 
 /**
@@ -168,11 +173,23 @@ export async function carryTranscriptToAccount(
     ? transcriptPath({ configDir: targetConfigDir, cwd, sessionId: carriedId })
     : targetOwn
 
+  // A copy within one config dir (a session opencode moved, h #g317) brings
+  // that account's own calls, so it is marked only as far as the file it was
+  // copied from. This account's calls in a conversation that comes back from
+  // another account are in the older file it left here.
+  const sameAccount = live.dir === path.resolve(targetConfigDir)
+
   try {
     await mkdir(path.dirname(target), { recursive: true, mode: 0o700 })
+    // Marked before the file exists, so no process reading this account's
+    // transcripts can ever see the copy without its mark.
+    const brought = sameAccount ? await readCarryMark(live.file) : Date.now()
+    if (brought !== undefined) await recordCarryMark(target, brought)
     // COPYFILE_EXCL is the whole never-overwrite guarantee: the `lstat` above
     // narrows the failure modes, this closes the race between them.
     await copyFile(live.file, target, fsConstants.COPYFILE_EXCL)
+    // And again now that it does, for a record the source gained meanwhile.
+    if (!sameAccount) await recordCarryMark(target, Date.now())
     await chmod(target, 0o600)
   } catch (err) {
     return { kind: "refused", reason: "copy-failed", detail: String(err) }

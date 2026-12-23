@@ -5,9 +5,10 @@
  * (`src/api-credit.ts`) for the sidebar and `/claude-code-doctor`.
  *
  * Off unless the operator configures `apiCredits`, display only, and it never
- * changes a turn: a turn's only contact with it is two map lookups (the
- * `system`/`init` frame's `apiKeySource`, and a refresh scheduled after the
- * `result`), and every read happens on a timer, off the turn.
+ * changes a turn: a turn's only contact with it is a map lookup at the
+ * `system`/`init` frame (its `apiKeySource`), at each API call and at the
+ * `result` (a refresh scheduled), and every read happens on a timer, off the
+ * turn.
  *
  * ## Counting a call once
  *
@@ -25,16 +26,22 @@
  * ## What is not this account's
  *
  * A carried copy (`carryTranscriptToAccount`, h #g218) brings another
- * account's calls into this config dir, billed to that other account. A call
- * counts only when its record is LATER than its file's birth time: measured
- * 2026-12-12 on macOS, `copyFile` with `COPYFILE_EXCL` gives the copy the
- * source's last modification as its birth time, so everything the copy
- * brought is at or before it, and over all 678 transcripts of the
- * maintainer's three config dirs (36,628 calls) no native call was at or
- * before its own file's birth. Linux (statx) and Windows give a new file the
- * copy's own time, which is later still. A filesystem that records no birth
- * time (Node then reports 0, or the change time) counts every record: there
- * the carry's calls are counted too.
+ * account's calls into this config dir, billed to that other account, and no
+ * record says so. The carry leaves a mark for every file it makes
+ * (`src/carry-marks.ts`, h #g358), and a call counts only when its record is
+ * later than its file's mark. A conversation that left this account and came
+ * back is a new file here, marked whole; the calls it made here before are
+ * counted from the older file it left behind.
+ *
+ * A file with no mark is judged by its birth time, as every file was before
+ * h #g358. That is right for the one kind of copy the plugin does not make: a
+ * `--fork-session` of a carried conversation, which Claude Code writes as a
+ * new file with the copied records' own, older times. It is wrong for a carry
+ * made before the marks existed: opencode's Bun clones a file over 128 KiB,
+ * a clone keeps the source's birth time, and the other account's calls count
+ * until the cycle ends or a Console balance is set. A filesystem that records
+ * no birth time (Node then reports 0, or the change time) counts every
+ * record of an unmarked file.
  *
  * ## Reading
  *
@@ -42,8 +49,11 @@
  * per file, an incomplete trailing line or UTF-8 sequence held back for the
  * next read, and a file that shrank or was replaced (another `dev:ino`) read
  * again from its start, its calls deduplicated by id. Once at startup, for the
- * files modified since the cycle began, then after each `result` on such an
- * account (debounced, so Claude Code has written the turn's last records).
+ * files modified since the cycle began, then while a turn runs on such an
+ * account (at its first API call and every `TURN_REFRESH_MS` after, h #g358),
+ * then after its `result` (debounced, so Claude Code has written the turn's
+ * last records). A call's first record already holds its final usage, so a
+ * read in the middle of a turn counts it right.
  * Async, a chunk at a time, so a large transcript never holds the event loop.
  */
 import { readFileSync } from "node:fs"
@@ -66,6 +76,7 @@ import {
   type ApiCreditFigure,
   type ApiCreditLoginKind,
 } from "./api-credit.js"
+import { readCarryMark } from "./carry-marks.js"
 import { isApiCallRecord } from "./claude-session-bun.js"
 import { log } from "./logger.js"
 import { apiCallCostUsd } from "./models.js"
@@ -126,6 +137,8 @@ const MAX_PLAN_GRANT_USD = 100
 
 /** How long after a `result` the ledger reads, so the turn's last records are on disk. */
 export const RESULT_SETTLE_MS = 1000
+/** While a turn runs, the ledger reads this long after its last read at the soonest. */
+export const TURN_REFRESH_MS = 30_000
 /** Transcripts a scan looks at, at most, and how deep it walks. */
 const MAX_TRANSCRIPTS = 50_000
 const MAX_WALK_DEPTH = 6
@@ -240,9 +253,15 @@ export function resolveApiCreditSettings(
  * unambiguous: exactly one configured login on a Max plan. Its grant is $100
  * only on the Max 5x tier, the one tier Anthropic's credit table names
  * outright (Max $100); a Max login on another tier may be Ultra ($200), so the
- * grant is left to the operator there. Its renewal day is the local day of the
- * month its subscription started. Team logins do not count: Team credits are
- * claimed by the team's owner, per seat.
+ * grant is left to the operator there. Team logins do not count: Team credits
+ * are claimed by the team's owner, per seat.
+ *
+ * The renewal day is the local day of the month its subscription started, and
+ * that is an ASSUMPTION (h #g358): the one login compared with the Console
+ * started on the 26th while its credit runs out on the 3rd, and nothing the
+ * CLI stores locally names the plan's billing day. It is kept because without
+ * a day there is no line at all, and every place that shows a figure resting
+ * on it says so with a `~` (`assumedParts`) until the operator sets the day.
  */
 export function planPrefill(logins: readonly PlanLogin[]): {
   from?: string
@@ -364,6 +383,8 @@ interface FileCursor {
   decoder: StringDecoder
   /** The file's birth, in fractional epoch ms; null where the filesystem has none. */
   birthMs: number | null
+  /** Records at or before this are not this account's: the file's carry mark, else its birth. */
+  notBefore: number | null
 }
 
 interface AccountState {
@@ -375,6 +396,9 @@ interface AccountState {
   running: Promise<void> | null
   again: boolean
   timer?: ReturnType<typeof setTimeout>
+  /** When `timer` fires, and when the last read began, on the wall clock. */
+  timerDue: number
+  lastReadStarted: number
   /** The figure this process last wrote, for "nothing changed, write nothing". */
   written?: ApiCreditFigure
   /** Transcripts the last scan looked at. */
@@ -439,6 +463,8 @@ export function configureApiCreditLedger(
         login: stored.get(plan.account)?.kind,
         running: null,
         again: false,
+        timerDue: 0,
+        lastReadStarted: 0,
         transcriptsSeen: 0,
       }
       states.set(plan.account, state)
@@ -493,8 +519,29 @@ export function noteApiCreditResult(account: string): void {
   scheduleRefresh(state, RESULT_SETTLE_MS)
 }
 
+/**
+ * An API call arrived in a running turn on `account`: read its transcripts,
+ * at most every `TURN_REFRESH_MS`, so a long turn does not leave the figure
+ * standing still until its `result` (h #g358). A map lookup unless
+ * `apiCredits` names the account, and one more check while a read is due.
+ */
+export function noteApiCreditCall(account: string): void {
+  const state = states.get(account)
+  if (!state || state.timer || !showable(state)) return
+  const sinceLast = Date.now() - state.lastReadStarted
+  // A clock set back must not hold the next read off for longer than a turn's own pace.
+  const wait = sinceLast < 0 ? TURN_REFRESH_MS : TURN_REFRESH_MS - sinceLast
+  scheduleRefresh(state, Math.max(RESULT_SETTLE_MS, wait))
+}
+
 function scheduleRefresh(state: AccountState, delayMs: number): void {
-  if (state.timer) return
+  const due = Date.now() + delayMs
+  if (state.timer) {
+    if (state.timerDue <= due) return
+    // A `result` while the turn's next read is still far off: read sooner.
+    clearTimeout(state.timer)
+  }
+  state.timerDue = due
   state.timer = setTimeout(() => {
     state.timer = undefined
     void runRefresh(state)
@@ -510,6 +557,7 @@ function runRefresh(state: AccountState): Promise<void> {
   state.running = (async () => {
     do {
       state.again = false
+      state.lastReadStarted = Date.now()
       try {
         await scanAccount(state)
         publish(state)
@@ -606,10 +654,12 @@ async function readTranscript(state: AccountState, path: string, cycleStart: num
   if (!cursor) {
     // Nothing written since the cycle began cannot hold one of its calls.
     if (Number(stats.mtimeMs) < cycleStart) return
-    cursor = { id, offset: 0, partial: "", decoder: new StringDecoder("utf8"), birthMs: usableBirth(stats) }
+    cursor = { id, offset: 0, partial: "", decoder: new StringDecoder("utf8"), birthMs: usableBirth(stats), notBefore: null }
     state.files.set(path, cursor)
   }
   if (size <= cursor.offset) return
+  // Asked at every read, because a carry writes its mark again after the copy.
+  cursor.notBefore = (await readCarryMark(path)) ?? cursor.birthMs
   let handle
   try {
     handle = await open(path, "r")
@@ -656,8 +706,8 @@ function countLine(state: AccountState, cursor: FileCursor, line: string, cycleS
   if (!isApiCallRecord(record)) return
   const at = typeof record.timestamp === "string" ? Date.parse(record.timestamp) : NaN
   if (!Number.isFinite(at) || at < cycleStart) return
-  // Brought here by a copy: written before this file existed.
-  if (cursor.birthMs !== null && at <= cursor.birthMs) return
+  // Brought here by a copy, so made on another account or counted from its source.
+  if (cursor.notBefore !== null && at <= cursor.notBefore) return
   const id = record.message?.id
   const key = typeof id === "string" && id ? id : typeof record.uuid === "string" && record.uuid ? `uuid:${record.uuid}` : null
   if (!key || state.calls.has(key) || state.calls.size >= MAX_CALLS) return

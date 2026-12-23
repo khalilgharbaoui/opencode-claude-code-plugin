@@ -21,11 +21,17 @@
  * reset colour; the word `resets` and the separators muted. `≤` ahead of the
  * amount says some call could not be priced, so the figure is at most that.
  *
+ * `~` ahead of the amount or the date says it is an estimate (h #g358): the
+ * grant or the renewal day was assumed from the Max login rather than set
+ * (`assumedParts`). `api · ~$95.47 of $100 left · ~12-26` is 35 cells, so it
+ * fits the row like the plain line does; the progress line writes its
+ * estimated total the same way.
+ *
  * Pure, and imports nothing that logs: the TUI bundle runs it on the
  * terminal's own thread (h #g193).
  */
 import type { AccountUsageLine } from "./account-sidebar.js"
-import { currentFigure, type ApiCreditFigure, type ApiCreditFigures } from "./api-credit.js"
+import { assumedParts, currentFigure, type ApiCreditFigure, type ApiCreditFigures } from "./api-credit.js"
 import { SIDEBAR_ROW_WIDTH, truncate, type Segment } from "./subagent-sidebar.js"
 
 /** The `window` an `apiCredits` line carries, so a caller can tell it apart. */
@@ -78,11 +84,12 @@ export function creditTails(figure: ApiCreditFigure): Segment[][] {
   // Some call could not be priced: what is left is at most the figure, what
   // is over at least it.
   const bound = figure.unpriced > 0 ? (over ? "≥" : "≤") : ""
-  const amount = `${bound}${formatCreditUsd(figure.leftUsd)}`
+  const assumed = assumedParts(figure)
+  const amount = `${bound}${assumed.amount ? "~" : ""}${formatCreditUsd(figure.leftUsd)}`
   const grant = formatGrantUsd(figure.grantUsd)
   const full = over ? `${amount} over ${grant}` : `${amount} of ${grant} left`
   const short = over ? `${amount} over` : `${amount} left`
-  const date = formatCreditDate(figure.resetsAt)
+  const date = `${assumed.date ? "~" : ""}${formatCreditDate(figure.resetsAt)}`
   const separator: Segment = { text: SEPARATOR, role: "muted" }
   return [
     [{ text: full, role }, separator, { text: RESET_WORD, role: "muted" }, { text: date, role: "reset" }],

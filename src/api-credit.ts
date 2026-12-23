@@ -71,7 +71,7 @@ export interface ApiCreditFigure {
   resetsAt: number
   /** Epoch ms of the Console balance `leftUsd` was counted down from, when one applied. */
   calibratedAt?: number
-  /** Which settings were filled in from the operator's Max login rather than configured. */
+  /** Which settings were assumed from the operator's Max login rather than configured. */
   prefilled?: Array<"grantUsd" | "renewalDay">
   /** Epoch ms this figure was computed. */
   computedAt: number
@@ -158,6 +158,23 @@ export function creditCycle(renewalDay: number, now: number): { start: number; e
   return { start: renewalIn(today.getFullYear(), today.getMonth(), -1, day), end: thisMonth }
 }
 
+/**
+ * What in a figure is an assumption rather than something the operator set or
+ * read off the Console (h #g358), so everywhere it is shown can say so with a
+ * `~`. The renewal day taken from the Max login's subscription date is a
+ * guess: in the one case compared with the Console the subscription began on
+ * the 26th and the credit ran out on the 3rd, and no local file holds the
+ * plan's billing day. The amount follows from it, because it is what was
+ * spent since the assumed day, until a Console balance starts the count.
+ */
+export function assumedParts(figure: ApiCreditFigure): { amount: boolean; date: boolean } {
+  const assumed = figure.prefilled ?? []
+  return {
+    amount: assumed.length > 0 && figure.calibratedAt === undefined,
+    date: assumed.includes("renewalDay"),
+  }
+}
+
 /** What the figure needs from a plan: the grant, the renewal day and a calibration, if any. */
 export interface ApiCreditTerms {
   grantUsd: number
@@ -170,10 +187,9 @@ export interface ApiCreditTerms {
  * The figure for the cycle `now` falls in, from the calls the ledger kept.
  * Without a calibration: the grant minus every call in the cycle. With a
  * Console balance read inside the cycle (and not in the future): that balance
- * minus the calls made after it. The Console lags behind the calls (measured:
- * a $0.0025 turn showed up minutes later, after $2.40 of earlier calls), so a
- * balance read shortly after some calls may already be missing them, and they
- * are then counted twice, once in the balance's lag and once here.
+ * minus the calls made after it. A call still being written when the balance
+ * was read may be in both and is then counted twice; compared with the Console
+ * on 2026-12-12 and 2026-12-23 that was at most the last two calls (h #g358).
  */
 export function figureFromCalls(
   calls: Iterable<ApiCreditCall>,

@@ -1243,6 +1243,7 @@ test("the API credit section shows each configured account's figure, or why its 
           renewalDay: 26,
           cycleStart: local(2026, 11, 26),
           resetsAt: local(2027, 12, 26),
+          prefilled: ["grantUsd", "renewalDay"] as Array<"grantUsd" | "renewalDay">,
           computedAt: now,
         },
         transcripts: 3,
@@ -1258,13 +1259,18 @@ test("the API credit section shows each configured account's figure, or why its 
   }
   const text = formatDoctorReport({ ...report, apiCredits })
   assert.match(text, /\*\*API credit\*\*/)
-  assert.match(text, /\| api \| ≤\$95\.47 of \$100 \| 2026-11-26 to 2027-12-26 \| 24, 1 unpriced \| grant \$100 \(from default's Max login\); renews on day 26 \(from default's Max login\) \| shown, 3 transcripts read, login: api-key \|/)
+  assert.match(text, /\| api \| ≤~\$95\.47 of \$100 \| ~2026-11-26 to ~2027-12-26 \| 24, 1 unpriced \| grant \$100 \(assumed from default's Max login\); renews on day 26 \(assumed from default's Max login\) \| shown, 3 transcripts read, login: api-key \|/)
   assert.match(text, /\| work-api \| - \| - \| - \| no grant; renews on day 3 \| not shown: no grant: set `grantUsd` \(more than one configured login is on a Max plan/)
   assert.match(text, /Ignored `apiCredits` setting: account `api`, `grantUsd` \(not-a-positive-amount\)/)
-  assert.match(text, /leads the Console's billing page/)
+  assert.match(text, /`~` marks an estimate: .*Console's Billing page shows the real credit, the date it expires and what is left/)
+  // Set by the operator, or counted from a Console balance: no estimate.
+  const [assumed] = apiCredits.accounts
+  const set = { ...apiCredits, accounts: [{ ...assumed, plan: { ...assumed.plan, prefilled: [] }, figure: { ...assumed.figure!, unpriced: 0, prefilled: [] } }] }
+  assert.match(formatDoctorReport({ ...report, apiCredits: set }), /\| api \| \$95\.47 of \$100 \| 2026-11-26 to 2027-12-26 \|/)
+  assert.doesNotMatch(formatDoctorReport({ ...report, apiCredits: set }), /marks an estimate/)
   // Nothing configured, or a report built without the field: no section.
   assert.doesNotMatch(formatDoctorReport(report), /API credit/)
   assert.doesNotMatch(formatDoctorReport({ ...report, apiCredits: { configured: false, accounts: [], problems: [] } }), /API credit/)
   // Amounts, dates and names only, so a bundle keeps the row.
-  assert.match(formatDoctorReport(withholdFreeText({ ...report, apiCredits })), /\| api \| ≤\$95\.47 of \$100 \|/)
+  assert.match(formatDoctorReport(withholdFreeText({ ...report, apiCredits })), /\| api \| ≤~\$95\.47 of \$100 \|/)
 })

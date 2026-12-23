@@ -50,7 +50,7 @@ import { describeLogFile, log } from "./logger.js"
 import { snapshotCliModelCatalog, type CliModelCatalogSnapshot } from "./cli-model-catalog.js"
 import { snapshotUserModelLimits, type UserModelLimit } from "./user-model-limits.js"
 import { snapshotApiCredits, type ApiCreditSnapshot } from "./api-credit-ledger.js"
-import { currentFigure } from "./api-credit.js"
+import { assumedParts, currentFigure } from "./api-credit.js"
 import {
   DAY_MS,
   isLoginExpiryDue,
@@ -1009,8 +1009,9 @@ const localDay = (ms: number) => {
 
 /**
  * `apiCredits` (h #g343): per configured account, what is left and of what,
- * the cycle, the calls counted, where the grant and renewal day came from, and
- * why a line is not shown. Amounts, dates, counts and account names only.
+ * the cycle, the calls counted, where the grant and renewal day came from (a
+ * `~` on what follows from an assumed one, h #g358), and why a line is not
+ * shown. Amounts, dates, counts and account names only.
  */
 export function formatApiCredits(snapshot: ApiCreditSnapshot, now: number = Date.now()): string[] {
   const out: string[] = []
@@ -1019,7 +1020,7 @@ export function formatApiCredits(snapshot: ApiCreditSnapshot, now: number = Date
     for (const entry of snapshot.accounts) {
       const { plan } = entry
       const from = (field: "grantUsd" | "renewalDay") =>
-        plan.prefilled.includes(field) ? ` (from ${plan.prefillFrom}'s Max login)` : ""
+        plan.prefilled.includes(field) ? ` (assumed from ${plan.prefillFrom}'s Max login)` : ""
       const settings = [
         plan.grantUsd !== undefined ? `grant ${formatUsd(plan.grantUsd)}${from("grantUsd")}` : "no grant",
         plan.renewalDay !== undefined ? `renews on day ${plan.renewalDay}${from("renewalDay")}` : "no renewal day",
@@ -1028,12 +1029,14 @@ export function formatApiCredits(snapshot: ApiCreditSnapshot, now: number = Date
           : []),
       ].join("; ")
       const figure = entry.figure ? currentFigure(entry.figure, now) : undefined
+      const assumed = figure ? assumedParts(figure) : undefined
       const left = figure
-        ? `${figure.unpriced > 0 ? (figure.leftUsd < 0 ? "≥" : "≤") : ""}${formatUsd(Math.abs(figure.leftUsd))} ${
+        ? `${figure.unpriced > 0 ? (figure.leftUsd < 0 ? "≥" : "≤") : ""}${assumed?.amount ? "~" : ""}${formatUsd(Math.abs(figure.leftUsd))} ${
             figure.leftUsd < 0 ? "over" : "of"
           } ${formatUsd(figure.grantUsd)}`
         : "-"
-      const cycle = figure ? `${localDay(figure.cycleStart)} to ${localDay(figure.resetsAt)}` : "-"
+      const tilde = assumed?.date ? "~" : ""
+      const cycle = figure ? `${tilde}${localDay(figure.cycleStart)} to ${tilde}${localDay(figure.resetsAt)}` : "-"
       const calls = figure
         ? `${figure.calls}${figure.unpriced > 0 ? `, ${figure.unpriced} unpriced` : ""}${
             figure.calibratedAt !== undefined ? " (after the Console balance)" : ""
@@ -1054,10 +1057,19 @@ export function formatApiCredits(snapshot: ApiCreditSnapshot, now: number = Date
     out.push(`- Ignored \`apiCredits\` setting: account \`${problem.account}\`, \`${problem.field}\` (${problem.reason}).`)
   }
   if (snapshot.problems.length > 0) out.push("")
+  if (snapshot.accounts.some((entry) => entry.plan.prefilled.length > 0)) {
+    out.push(
+      "`~` marks an estimate: the grant or the renewal day is assumed from a Max login, and the day can be wrong " +
+        "(a plan is not always billed on the day it started). The Console's Billing page shows the real credit, the " +
+        "date it expires and what is left: set `grantUsd` and `renewalDay` (the day it expires), or " +
+        "`consoleBalanceUsd` with `consoleBalanceAt`.",
+      "",
+    )
+  }
   out.push(
-    "Counted from this machine's transcripts of the account and priced per call at list price, so the figure " +
-      "leads the Console's billing page, which lags behind. Calls Claude Code writes no transcript for (a `/btw` " +
-      "side question, a lean title or generate call) are not counted.",
+    "Counted from this machine's transcripts of the account and priced per call at list price; the Console's " +
+      "Billing page has the last word. Calls Claude Code writes no transcript for (a `/btw` side question, a lean " +
+      "title or generate call) are not counted.",
   )
   return out
 }
