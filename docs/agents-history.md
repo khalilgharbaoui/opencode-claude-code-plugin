@@ -17095,3 +17095,26 @@ was the model. The settings file with a finding was reported once with two accou
 
 **Not run.** oh-my-opencode beside the plugin in a live opencode 1 (`opencode1` ignores scratch XDG directories, and
 its code was not to be run), a live compaction on opencode 1, and the hard link on Windows outside the CI job.
+
+## Four small backlog items: a summary sent twice, read denies the flag splits, agent files in subfolders, `defaultVariant` (2026-12-23)
+
+h #g362. The maintainer approved the list ("yes all fixes above seem nice and good"), one lane, one PR. Claude Code
+2.1.322, 2.1.332, 2.1.346 and 2.1.356 were run against a fake API with a made-up key and a scratch config dir, so no
+model was called for the probes; opencode 2.6.7, 2.5.1 and 1.19.5 were read at their tags.
+
+**1. Every message of a replayed turn goes out once.** h #g361 saw the `<conversation-checkpoint>` twice in the first
+envelope after a `/compact` on opencode 2.6.7. The cause was not the checkpoint. `compactConversationHistory` rendered
+everything but the prompt's LAST message, while `getClaudeUserMessage` sends everything after the last ASSISTANT
+message as the current one, so any other message in that tail was in both, on both majors: a message whose turn
+failed before it was answered, a `<system-update>`, an opencode-side tool result, and the failover continuation (the
+unanswered message plus the plugin's own note).
+- The replay now ends at the last assistant message. The tail stays in the current message because that copy is whole:
+  the replay clips a message at 12,000 characters, 2,000 when older.
+- After a compaction nothing is left for the replay, so there is no `<conversation_history>` block.
+- A trailing tool result had a second copy in the replay to fall back on. It has none now, so on a replay it is always
+  text: a fresh session issued no call that a `tool_result` block could answer.
+- The boundary is found on the unfiltered prompt. Filtering the `/btw` exchange out first would put an unanswered
+  message before it on neither side.
+- The catch-up (`findMissedMessages`) already ended at the last reply, and the compaction transcript is a branch of its
+  own. A rewind that replays loses nothing: what left the replay is in the current message. An account-group fresh
+  start still replays nothing.
