@@ -178,14 +178,15 @@ test("a settings file reached by a second path is reported once, under the first
   const account = join(home, ".claude-work")
   mkdirSync(account)
   const linked = join(account, "settings.json")
+  const first = join("~", ".claude", "settings.json")
 
   linkSync(shared, linked)
-  assert.deepEqual(findingPaths(account), ["~/.claude/settings.json"], "a hard link")
+  assert.deepEqual(findingPaths(account), [first], "a hard link")
   rmSync(linked)
 
   // A copy is a file of its own: that account reads it, and it has to be fixed itself.
   copyFileSync(shared, linked)
-  assert.deepEqual(findingPaths(account), ["~/.claude/settings.json", "~/.claude-work/settings.json"], "a copy")
+  assert.deepEqual(findingPaths(account), [first, join("~", ".claude-work", "settings.json")], "a copy")
   rmSync(linked)
 
   try {
@@ -194,7 +195,7 @@ test("a settings file reached by a second path is reported once, under the first
     t.diagnostic("this machine refuses file symlinks")
     return
   }
-  assert.deepEqual(findingPaths(account), ["~/.claude/settings.json"], "a symlink")
+  assert.deepEqual(findingPaths(account), [first], "a symlink")
 })
 
 test("a settings path that does not resolve is kept as it is, and a dangling link never throws", (t) => {
@@ -213,6 +214,7 @@ test("a settings path that does not resolve is kept as it is, and a dangling lin
   ])
   assert.deepEqual(checkClaudeSettings(inputs), [])
 })
+
 test("checkClaudeSettings reads real files, shows home as ~, and reads nothing with nothing proxied", () => {
   const project = join(home, "repo")
   writeSettings(join(home, ".claude", "settings.json"), hooks("PreToolUse", "Bash"))
