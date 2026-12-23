@@ -17143,3 +17143,44 @@ where one side is already a note. An edit makes its message the newest and openc
 takes an edit of an old message in a thread that is over the bound again right after it. Records of versions 1 to 3 are
 compared as they were written, so a chat with images that was recorded by an older build replays once if its first cut
 falls on the restart that installs this one. Nothing else in `src/` compares image bytes.
+
+**2. The resume store was rewritten whole after every turn.** `claude-sessions.json` held one digest per message, in two
+chains, for up to 256 conversations. The live file, sizes and counts only: 10.1 MB, 171,988 digests, two conversations
+of about 6,000 messages, 50 records from the last day holding 4.1 MB of it.
+
+What changed: a record holds one digest per chain (`chainDigest`, `shapeDigest`: length, hash, images) in place of the
+messages' own. Every lookup asks one thing, whether the whole recorded conversation is how this prompt starts and only
+a reply follows, and one hash over that prefix answers it. A record is then a few hundred bytes for any conversation.
+
+Measured on a synthetic file with the live one's size, record count and ages, one finished turn (read, merge, write), a
+two-message prompt so that hashing it costs nothing, median of 41, three runs:
+
+| | file | per turn | a process's first |
+|---|---|---|---|
+| 0.86.1 | 10.2 MB | 28 to 31 ms | 58 to 77 ms |
+| this build, older ones still writing (50 records under a day) | 4.3 MB | 12 to 13 ms | |
+| this build alone for a day | 0.15 MB | 0.7 to 0.8 ms | 1.7 to 2.1 ms |
+
+The first write that shortens the file takes about 50 ms, once. `scripts/bench-prompt-passes.ts --records 256` at 10 MB
+of prompt: `recordResumePoint` 90 ms before, 27 after; what is left is hashing the prompt itself (backlog).
+
+Why the same file, and not one per session or a second one beside it. About 40 opencode processes share it here, on
+several plugin versions until each restarts. Read at the tags v0.39.0 (the first with a store), v0.55.0, v0.60.0,
+v0.70.0 and v0.86.1: an empty `chain` never matches, and v0.39.0's and v0.86.1's readers drop a record whose `chain` is
+not a list of digests and write the others back with every field they do not know. So `chain: []` beside the new fields
+passes through an older version unharmed. Its moves and forgets reach our records, ours reach its, and its
+`accountGroups` guard still sees every key; a second file would have cost all three.
+
+Side by side, the real v0.39.0 and v0.86.1 modules and this one on one file: each found its own records, this build
+found all of them (same key and sibling), neither older one ever matched one of ours, and a move and a forget held in
+both directions. Twelve processes writing 60 times each within 40 ms of each other, own record gone after the write:
+371 of 720 with 0.86.1 alone, 271 mixed, 127 with this build alone. There is no lock, before or after; the window is
+shorter.
+
+An older version can read only the entries, so its records keep them for a day after their last turn: an account or
+model switch in a window not yet restarted looks its own record up, and shortening it at once would have replayed that
+conversation. Through opencode 2.6.7 with a fake `claude`: a chat recorded by 0.86.1 was resumed after a restart onto
+this build, replayed once after a restart back onto 0.86.1, and resumed again after the next restart onto this one.
+
+**Not run**: opencode 1 live (1.19.6 is not installed, and `opencode1` ignores scratch XDG directories), Windows outside
+the CI job, a real model, the interactive transport.

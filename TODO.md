@@ -106,7 +106,6 @@ entries below and in the vault's `Future Features.md`.
 3. A read deny with a comma in its pattern is split by Claude Code and does not hold (h #g331).
 4. The effort Claude really uses shown for Opus 5.6 and Sonnet 5.6 when none is set, `defaultVariant` (h #g351).
 5. Agent files in subfolders get none of the plugin's keys (h #g332).
-6. The resume store rewritten whole after every turn, about 65 ms (h #g357).
 7. Features: a per-agent `autoCompactWindow`, smart approval through Claude's classifier, a second-opinion agent.
 
 Everything else is small, a check, or waits on something outside this repository.
@@ -122,10 +121,10 @@ Everything else is small, a check, or waits on something outside this repository
   is the compaction agent's prompt; on opencode 2 the instruction is whole in the last user message. Left alone in
   h #g361, whose scope was the transcript. Fix: leave it out on `hostApi: "v2"`, after one live TUI compaction.
 
-- 2026-12-23, found in h #g357, low: the resume store (`claude-sessions.json`) is read, merged and rewritten whole
-  after every finished turn, and grows to 11.3 MB on a busy machine (256 records, one digest per message, in two
-  chains): about 65 ms of opencode's thread per turn. `shape` differs from `chain` only in the assistant entries, so
-  it need not be stored, but an older plugin sharing the file reads a record without it as no candidate.
+- 2026-12-23, found in h #g363, low: the end of a turn hashes the whole prompt twice, in `recordResumePoint` and in
+  `recordServedConversation` (about 27 ms each at 10 MB of prompt, 89 ms each at 34 MB), and a new message hashes it
+  once more (`classifyConversationChange`). The two are given different prompts (`options.prompt` and the
+  `filterSideQuestionHistory` thread), so one pass cannot simply serve both.
 - 2026-12-23, from h #g355: on a default opencode 1.x install (no `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS`) a
   `task` with a `task_id` still reaches opencode unchecked, and opencode 1.x resumes any session it is named (or
   starts a fresh child for an id it cannot find). The parent check `refuseForeignFollowUp` is registered only where

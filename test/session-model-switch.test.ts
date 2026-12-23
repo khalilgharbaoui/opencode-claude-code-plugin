@@ -379,7 +379,7 @@ test("a record written before the shape existed is no sibling candidate", () => 
     const file = resumeStorePath()
     const onDisk = JSON.parse(readFileSync(file, "utf8"))
     for (const record of Object.values(onDisk.sessions as Record<string, any>)) {
-      delete record.shape
+      delete record.shapeDigest
     }
     writeFileSync(file, JSON.stringify(onDisk))
     _setResumeStorePath(file)
