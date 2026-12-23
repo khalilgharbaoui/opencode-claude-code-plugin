@@ -26,6 +26,7 @@ import { after, test } from "node:test"
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { getEventListeners } from "node:events"
 
 import { watchTurnAbort } from "../src/turn-abort.js"
 import { createClaudeCode } from "../src/index.js"
@@ -410,6 +411,103 @@ test("aborted just before the envelope write: a reused process is left alone", a
   } finally {
     releaseSecondList?.()
     setOpencodeClient({})
+    cleanup(fake)
+  }
+})
+
+// ---------------------------------------------------------------------------
+// Every exit before the stream drops the abort watch (h #g352)
+// ---------------------------------------------------------------------------
+
+/**
+ * The turn's watch is the one listener the plugin puts on opencode's abort
+ * signal (`watchTurnAbort`). A prologue branch that answers without a turn
+ * stream (the title stub, the doctor, `/btw`, a step with nothing new) must
+ * take it off again: the title stub used to leave it on the signal for as
+ * long as opencode kept the signal alive.
+ *
+ * The provider hands the prologue `AbortSignal.any([opencode's, its own])`
+ * (`runAccountFailover`, h #g257), not opencode's signal itself, so the count
+ * is taken over every `abort` listener added to any signal while the turn
+ * runs, minus those removed again.
+ */
+async function listenersAfter(
+  fake: FakeCli,
+  prompt: unknown[],
+  tools: unknown[] | undefined,
+): Promise<{ listeners: number; parts: any[] }> {
+  const live = new Set<string>()
+  const ids = new WeakMap<object, number>()
+  let next = 0
+  const idOf = (value: object) => {
+    if (!ids.has(value)) ids.set(value, next++)
+    return ids.get(value)!
+  }
+  const add = EventTarget.prototype.addEventListener
+  const remove = EventTarget.prototype.removeEventListener
+  EventTarget.prototype.addEventListener = function (this: EventTarget, type: string, listener: any, options?: any) {
+    if (type === "abort" && this instanceof AbortSignal && listener) live.add(`${idOf(this)}:${idOf(listener)}`)
+    return add.call(this, type, listener, options)
+  }
+  EventTarget.prototype.removeEventListener = function (this: EventTarget, type: string, listener: any, options?: any) {
+    if (type === "abort" && this instanceof AbortSignal && listener) live.delete(`${idOf(this)}:${idOf(listener)}`)
+    return remove.call(this, type, listener, options)
+  }
+  try {
+    const controller = new AbortController()
+    const response = await modelFor(fake).doStream({
+      prompt,
+      ...(tools ? { tools } : {}),
+      abortSignal: controller.signal,
+    } as any)
+    const parts: any[] = []
+    for await (const part of response.stream) parts.push(part)
+    return { listeners: live.size + getEventListeners(controller.signal, "abort").length, parts }
+  } finally {
+    EventTarget.prototype.addEventListener = add
+    EventTarget.prototype.removeEventListener = remove
+  }
+}
+
+test("the title stub leaves no listener on the abort signal and spawns nothing", async () => {
+  const fake = createFakeCli()
+  try {
+    // No tool set: a title request.
+    const { listeners, parts } = await listenersAfter(
+      fake,
+      [{ role: "user", content: [{ type: "text", text: "name this session" }] }],
+      undefined,
+    )
+    assert.equal(listeners, 0)
+    assert.equal(parts.find((part) => part.type === "finish")?.providerMetadata?.["claude-code"]?.path, "no-tools")
+    assert.deepEqual(fake.spawns(), [])
+  } finally {
+    cleanup(fake)
+  }
+})
+
+test("the doctor, /btw and a step with nothing new leave no listener on the abort signal", async () => {
+  const fake = createFakeCli()
+  try {
+    const cases: Array<[string, unknown[], string]> = [
+      ["doctor", [{ role: "user", content: [{ type: "text", text: "/claude-code-doctor" }] }], "doctor"],
+      ["aside", [{ role: "user", content: [{ type: "text", text: "/btw what is this?" }] }], "side-question"],
+      [
+        "nothing new",
+        [
+          { role: "user", content: [{ type: "text", text: "go" }] },
+          { role: "assistant", content: [{ type: "text", text: "done" }] },
+        ],
+        "no-new-user-content",
+      ],
+    ]
+    for (const [name, prompt, path] of cases) {
+      const { listeners, parts } = await listenersAfter(fake, prompt, TOOLS)
+      assert.equal(listeners, 0, name)
+      assert.equal(parts.find((part) => part.type === "finish")?.providerMetadata?.["claude-code"]?.path, path, name)
+    }
+    assert.deepEqual(fake.spawns(), [])
+  } finally {
     cleanup(fake)
   }
 })

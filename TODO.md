@@ -102,8 +102,6 @@
 - 2026-12-23: the maintainer's own Claude Code is 2.1.346, so Opus 5.6 and Sonnet 5.6 need an update to 2.1.354+
   before they run here; read 2.1.347 to 2.1.354 for plugin impact first (In progress above).
 - 2026-12-12, from h #g343: `apiCredits` counts only calls a transcript holds. Not counted: a `/btw` side question
-- 2026-12-15, from the same review, pre-existing: the title-stub branch of `doStream` never disposes its abort
-  watch (`watchTurnAbort`). Maintainer, verbatim: "Backlog (Recommended)".
   (headless `side_question`), `leanGenerate` and `titleModel` (`--no-session-persistence`), and the calls of the
   compaction fork and the interactive aside fork, whose transcript copies the plugin deletes (`retireCompactionFork`,
   `askAside`). Counting them would mean reading the result frame's cost on those paths, or reading a fork's copy
@@ -392,6 +390,9 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## Done
 
+- 2026-12-23: **done** (branch `fix/december-backlog`, h #g352): every prologue exit that answers without a turn
+  stream disposes the abort watch (`watchTurnAbort`): the title stub, the doctor, `/btw`, a step with nothing new,
+  both dispatch-form turns, the account-failover stop and the exhausted `"auto"` chain. The main path keeps it.
 - 2026-12-23: **done** (branch `fix/december-backlog`, h #g352): `buildCompactionHistory` clips the first message
   that does not fit its 180,000 characters in the middle into the room left (at least 2,000), as the replay clips,
   so a compaction of one huge message keeps its head and tail instead of handing the model only the instruction.
