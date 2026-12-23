@@ -409,7 +409,11 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
   h #g347 to h #g349), #225's review (`occ-pr225`, renumbered h #g350), Claude Code 2.1.347 to 2.1.356 plus opencode
   2.6.4 (`occ-upstream`, branch `compat/claude-code-2-1-356`, h #g351) and the small fixes (`occ-smallfix`, branch
   `fix/december-backlog`, h #g352: 5.6 dispatch presets, retiring `claude-opus-4-5`, the huge-message compaction
-  clip, the title stub's abort watch). Next wave once those report: the second session copy after a restart, the
+  clip, the title stub's abort watch). The PR review reported: #223, #224 and #226 merge with its review commits
+  (`occ-pr223` 9551ce1, `occ-pr224` 8799819, `occ-pr226` 3c061fa, unpushed), in the wave's one release. Started
+  in its slot: the second session copy (`occ-dupcopy`, branch `fix/one-process-per-session`, h #g353). Releases now
+  get one CI run, on the tagged commit (maintainer, verbatim: "will this consume a lot of CI? keep that to a
+  minumum without loosing quality?"). Still to start once a slot frees: the second session copy after a restart, the
   Future Features (doctor warnings, model aliases, `task_send`, continuing a terminal session), the subagent
   startup stall in large sessions, and the two #211 quirks.
 
