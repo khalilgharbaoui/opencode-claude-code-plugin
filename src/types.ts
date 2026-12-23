@@ -98,6 +98,8 @@ export interface ClaudeCodeConfig {
   /** See `ClaudeCodeProviderSettings.parallelWebfetch`. Default true. */
   parallelWebfetch?: boolean
   stripContextReminders?: boolean
+  /** See `ClaudeCodeProviderSettings.dropRepeatedReminders`. Default true. */
+  dropRepeatedReminders?: boolean
   /** See `ClaudeCodeProviderSettings.verbatimPrompts`. Default true. */
   verbatimPrompts?: boolean
   /** See `ClaudeCodeProviderSettings.claudeCommands`. Default true. */
@@ -574,6 +576,18 @@ export interface ClaudeCodeProviderSettings {
    * reminder is then something the model can actually act on.
    */
   stripContextReminders?: boolean
+
+  /**
+   * When a conversation is replayed as text into a new Claude session, keep
+   * one copy of a `<dcp-system-reminder>` block that repeats word for word,
+   * the newest. Default `true`.
+   *
+   * opencode-dcp anchors the same block into many messages, and the replay is
+   * capped at 180,000 characters, so the copies pushed older conversation out
+   * (15% of every capped replay, measured over 31). An ordinary turn sends
+   * only what is new and is not changed. `false` replays every copy.
+   */
+  dropRepeatedReminders?: boolean
 
   /**
    * Which proxy tools Claude Code loads into every request instead of

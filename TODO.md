@@ -73,6 +73,11 @@
 
 ## Dropped
 
+- Dropped 2026-12-23, measured (h #g365): a ledger of the context each Claude session was already sent, so that a turn
+  leaves out what did not change. There is nothing to leave out: a next turn sends a median of 1,111 characters and
+  repeats 0.2% of the tokens written to the cache (opencode-dcp's reminders, which it repeats on purpose), a resumed
+  session is sent only the new message, and opencode 2.5.1 already sends instruction, skill and tool changes as deltas
+  (0.15M characters in eleven days). The one real repeat was inside a replay and needed no store: see Done.
 - Dropped 2026-11-23, maintainer: "keep the two" (the plugin keeps registering its own `/btw` on
   opencode 2.3+, beside opencode's). Found 2026-11-19 by the h #g322 lane: opencode 2.3.2 ships a `/btw` of its own
   ("One-shot answer from the session's context without adding to the conversation"), so with the
@@ -112,6 +117,16 @@ Everything else is small, a check, or waits on something outside this repository
   is the compaction agent's prompt; on opencode 2 the instruction is whole in the last user message. Left alone in
   h #g361, whose scope was the transcript. Fix: leave it out on `hostApi: "v2"`, after one live TUI compaction.
 
+- 2026-12-23, found in h #g365, worth measuring: a `--resume` while the 1-hour cache is still warm writes the whole
+  conversation to the cache again. 7 of 7 such resumes in eleven days (gaps of 0 to 57 minutes, same directory and
+  Claude Code version, six on the same model) read only about 10,440 tokens and wrote 165,528 to 364,429 each, 1.89M
+  together; h #g317's probe wrote 25. So an early part of the request differs. The recorded system prompt almost never
+  does. Next: compare the tool set and its order before and after a resume (the transcripts' `api-request-shape` rows may
+  name the part that changed), then the plugin's own proxy definitions, whose agent list and notes can change between
+  spawns.
+- 2026-12-23, found in h #g365, low: a dcp reminder written right after a `</system-update>` hides that message from
+  `instructionUpdateText`, so a bounded replay can drop the update (h #g338). Seen on 2 of 2,233 updates in transcript
+  rows that hold both. Fix: take the reminder off before the check, as dcp's message reference already is.
 - 2026-12-23, found in h #g363, low: the end of a turn hashes the whole prompt twice, in `recordResumePoint` and in
   `recordServedConversation` (about 27 ms each at 10 MB of prompt, 89 ms each at 34 MB), and a new message hashes it
   once more (`classifyConversationChange`). The two are given different prompts (`options.prompt` and the
@@ -323,6 +338,9 @@ Nothing.
 
 ## Done
 
+- 2026-12-23: **done** (branch `feat/context-ledger`, not merged or released, h #g365): a conversation replayed as text
+  keeps one copy of a repeated opencode-dcp reminder, the newest (`dropRepeatedReminders`, default true). 15% of a
+  replay that reached the cap was such copies. What was left of the context ledger idea; the ledger is under Dropped.
 - 2026-12-23: **done** (v0.86.2, PRs [#237](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/237) and [#238](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/238), h #g362, h #g363): items 1 to 6 of the proposed order. Maintainer:
   "yes all fixes above seem nice and good". Item 4 (`defaultVariant`) is a decision not to declare it. Research pass 4 is
   in the vault's `Future Features.md`, eleven candidates, waiting for the maintainer to pick.
