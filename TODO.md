@@ -100,13 +100,9 @@
 ## Backlog
 
 **Proposed order, 2026-12-23** (asked for by the maintainer: "list the prioritized backlog?"; 1 to 6 agreed the same day). Details in the
-entries below and in the vault's `Future Features.md`.
+entries below and in the vault's `Future Features.md`. 1, 3, 4 and 5 are done (h #g362); the numbers are kept.
 
-1. The summary sent twice after a `/compact` on opencode 2 (h #g361).
 2. Many images in one chat read as a rewind and drop the Claude session (h #g332); deferred 2026-11-30, needs a live measurement.
-3. A read deny with a comma in its pattern is split by Claude Code and does not hold (h #g331).
-4. The effort Claude really uses shown for Opus 5.6 and Sonnet 5.6 when none is set, `defaultVariant` (h #g351).
-5. Agent files in subfolders get none of the plugin's keys (h #g332).
 6. The resume store rewritten whole after every turn, about 65 ms (h #g357).
 7. Features: a per-agent `autoCompactWindow`, smart approval through Claude's classifier, a second-opinion agent.
 
@@ -140,9 +136,6 @@ Everything else is small, a check, or waits on something outside this repository
   on): `subagent_join` gives `shell` a `persistent` field the proxied `bash` def does not offer (h #g308 adds only
   `background`) and shortens the dispatch answer. Measure it before it becomes a default. `codemode_wait` and
   `idle_compaction`, listed here before, were removed in 2.6.7 (h #g360).
-- 2026-12-23, from h #g351: opencode 2.6 adds `Model.experimental.defaultVariant`, and Claude Code 2.1.354 starts
-  Opus 5.6 and Sonnet 5.6 at `medium` when no effort is set. Declaring `defaultVariant: "medium"` on those two would
-  make opencode's picker show the effort that really runs. Maintainer decision, not yet asked.
 - 2026-12-23, from h #g351: opencode 2.6's `experimental.step` hook (one call per session step) is unused here; a
   candidate for the progress line or the turn history, nothing planned.
 - 2026-12-23, from h #g351, watch: Claude Code 2.1.348 says `claude -p` stops before a Claude plan's chat continues

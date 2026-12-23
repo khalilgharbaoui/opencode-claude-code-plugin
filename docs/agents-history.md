@@ -17167,3 +17167,21 @@ opencode 1 leaves that last pair to the glob's own order.
 - **Read on the way:** opencode 1.19.5 spreads the frontmatter over the file's name (`{ name, ...md.data }`) and keys the
   agent by the result, so a `name:` names the agent there as well, unlike h #g332's reading of 1.19.6. The registry holds
   both names, so nothing depends on it.
+
+**4. `defaultVariant` is not declared.** The idea (h #g351) was that opencode's picker would show the effort that really
+runs. Read at 2.6.7, every reader of the field:
+- The server writes it for its own providers (`models-dev.ts`, `claude-agent/provider.ts`) and never reads it back: the
+  runner uses a variant only when a message, an agent or a dispatch names one. The TUI does not read it either and shows
+  "Default". So declaring it would send the plugin nothing new there, and show nothing.
+- The desktop app does (`opencode-kit/src/model/catalog.rs`, `starting_effort`): `defaultVariant`, or else `medium` when
+  the model lists a `medium` variant, which every model of ours with variants does. It already shows `medium`, and its
+  favourites composer already sends it as a chosen variant. Declaring `medium` changes nothing; any other value would
+  become an explicit effort the plugin has to pass.
+- 2.5.1's schema has `experimental: {speed, promotion}` without the field. 1.19.5's config schema types a model's
+  `experimental` as a boolean, so an object there is a wrong type.
+
+Measured on 2.1.356, the `output_config.effort` of the request: with nothing set, `medium` for Opus 5.6, Sonnet 5.6, Opus
+5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2 and `high` for Opus 4.8 and Sonnet 4.6; with `effortLevel: "high"` in the
+settings, `high` for all eight. So h #g351's "those two models" was too narrow, and a fixed label would be wrong for
+everyone who set `effortLevel`. What was missing is in the docs instead (`docs/guides/compaction-and-thinking.md`).
+Left alone: the desktop's fallback sends `medium` to Opus 4.8 and Sonnet 4.6, which Claude Code itself starts at `high`.

@@ -88,6 +88,8 @@ Each model exposes five picker variants, `low` / `medium` / `high` / `xhigh` / `
 
 Earlier versions injected a thinking keyword such as `(ultrathink)` into the user message instead. Claude Code stopped recognising every keyword except `ultrathink`, so that path is gone and nothing is appended to your messages any more. Compaction skips request and agent effort overrides, but still inherits a shell-level `CLAUDE_CODE_EFFORT_LEVEL` when set.
 
+**With no level picked, Claude Code decides.** The plugin then passes none, so the `effortLevel` in that account's `settings.json` applies, or else Claude Code's own start for the model: `medium` for Opus 5.5 and 5.6, Sonnet 5.5 and 5.6, Haiku 5.5 and Fable 5.2, `high` for Opus 4.8 and Sonnet 4.6 (measured on 2.1.356).
+
 ### Env-var overrides
 
 The plugin respects the standard Claude Code thinking env vars. If you set them in your shell, they pass through to the spawned process untouched, with the one exception in the first row.
