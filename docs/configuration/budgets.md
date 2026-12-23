@@ -63,6 +63,8 @@ Both are `--print` flags, so the [interactive transport](../guides/interactive-t
 
 `maxBackgroundSubagents` caps how many [background subagents](../guides/background-subagents.md) run at once. A `background: true` `task`, or a `task_batch` with background tasks, that would put more to work than the cap allows is refused before it reaches opencode, with a tool result naming the cap and how many are running, and telling Claude to run the work in the foreground or later. A `task_batch` is refused whole, foreground tasks included, so a batch is never half-started. **Foreground dispatch is never capped.**
 
+A follow-up to a background subagent that is still running (a `task` naming its `task_id`, see [steering a running subagent](../guides/background-subagents.md)) is not counted as another one, since it starts nothing new; a follow-up to one that has finished counts, because it runs again.
+
 The running count is the one the doctor and the `Background subagents running now` line use: background dispatches Claude made through this opencode process, asked about with the same test `task_status` uses. When opencode cannot say whether one of them is still running within 2 seconds, the dispatch is refused rather than guessed, because a count that is too low is the harmful direction.
 
 ## Keeping an idle conversation's cache warm: `cacheKeepalive`

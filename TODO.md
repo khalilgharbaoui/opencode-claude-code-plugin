@@ -99,6 +99,14 @@
 
 ## Backlog
 
+- 2026-12-23, from h #g355: on a default opencode 1.x install (no `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS`) a
+  `task` with a `task_id` still reaches opencode unchecked, and opencode 1.x resumes any session it is named (or
+  starts a fresh child for an id it cannot find). The parent check `refuseForeignFollowUp` is registered only where
+  background subagents run; extending it to every 1.x `task` changes a default install, so it is a maintainer call.
+- 2026-12-23, from h #g355: measure whether the `task` description (agent-list overlay plus `TASK_PROXY_NOTE` plus
+  the background note, about 1,650 characters before the overlay) is cut by Claude Code's MCP description limit with a
+  real agent list, and if so whether the background note at the end reaches the model. The system hint carries the
+  same rules and is never cut.
 - 2026-12-23, from h #g346: the subagent dispatch form's preset combos (`src/subagent-dispatch.ts`) and several doc
   examples still name `claude-opus-5-5` and `claude-sonnet-5-5`, while Claude Code 2.1.354 made the 5.6 models the
   default Opus and Sonnet. Moving them is a maintainer decision, not yet asked.

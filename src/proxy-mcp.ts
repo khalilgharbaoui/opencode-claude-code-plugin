@@ -464,7 +464,12 @@ export const TASK_PROXY_NOTE =
  * arriving later as its own turn rather than as this call's result. The
  * "do not poll" line is opencode's own instruction, kept because the
  * notification really is automatic and a polling loop spends Claude turns
- * on nothing.
+ * on nothing. The follow-up sentence was measured on 1.19.4 (h #g355): a
+ * `task` naming a running background child's `task_id` answers at once with
+ * `Additional context sent to the running background task.`, the message is
+ * chained after the child's current run (`BackgroundJob.extend`), and the one
+ * completion message carries only the last run's reply. It is not a mid-run
+ * redirect, which is why the note says so.
  */
 export const TASK_BACKGROUND_NOTE =
   "Fire-and-collect: set `background: true` and the call returns at once" +
@@ -474,7 +479,11 @@ export const TASK_BACKGROUND_NOTE =
   " this conversation on its own as a new message. Do NOT poll, sleep or" +
   " loop waiting for it. The `id` in that envelope is the task_id: pass it" +
   " to task_status to read a result the notification did not deliver, or" +
-  " to task_cancel to stop a background subagent you no longer want. The" +
+  " to task_cancel to stop a background subagent you no longer want. To give" +
+  " one more instructions, call task again with its task_id and the same" +
+  " subagent_type: opencode 1.x queues them, the subagent reads them only after" +
+  " finishing its current work, and its one completion message then carries" +
+  " only its last reply. The" +
   " dispatch result may end with how many background subagents are running" +
   " now: that is for information, never a reason to poll or wait."
 
@@ -487,7 +496,11 @@ export const TASK_BACKGROUND_NOTE =
  * call is wrapped in `<subagent ...>`), and the completion is delivered to the
  * parent session as a synthetic `<subagent sessionID="..." state="completed"
  * description="...">` message. Telling a V2 model to look for `<task id=...>`
- * would leave it with no task_id to pass to either tool.
+ * would leave it with no task_id to pass to either tool. The redirect sentence
+ * is read out of `@opencode/core` 2.2.7 (h #g355): a call naming a child's
+ * sessionID prompts that session without `resume: false`, so a running child
+ * reads it at its next step, and only `background: true` keeps the call from
+ * blocking on the child (`jobs.block`).
  */
 export const TASK_BACKGROUND_NOTE_V2 =
   "Fire-and-collect: set `background: true` and the call returns at once with" +
@@ -498,7 +511,11 @@ export const TASK_BACKGROUND_NOTE_V2 =
   ' `<subagent sessionID="..." state="completed">` message. Do NOT poll,' +
   " sleep or loop waiting for it. That sessionID is the task_id: pass it to" +
   " task_status to read a result the notification did not deliver, or to" +
-  " task_cancel to stop a background subagent you no longer want. The" +
+  " task_cancel to stop a background subagent you no longer want. To redirect" +
+  " one that is still running rather than cancel it, call task again with its" +
+  " task_id, the same subagent_type, `background: true` and the new" +
+  " instructions: it reads them at its next step without stopping (without" +
+  " `background: true` that call waits for it to finish). The" +
   " dispatch result may end with how many background subagents are running" +
   " now: that is for information, never a reason to poll or wait."
 
@@ -597,7 +614,10 @@ export const TASK_PROXY_NOTE_ALWAYS_BACKGROUND =
  * the parent gets a synthetic `<subagent sessionID="..." state="...">` message
  * each time the child goes idle, `state="running"` when it went idle with
  * background work of its own still running (so more will follow), and a call
- * naming a running child's sessionID joins its current run.
+ * naming a running child's sessionID joins its current run. Measured live on
+ * 2.5.1 (h #g355): the follow-up reached the child as a user message right
+ * after its running tool call finished, the child answered it in the same
+ * run, and one report followed.
  */
 export const TASK_BACKGROUND_NOTE_ALWAYS =
   "Every call returns at once with `The subagent is working in the background" +
@@ -607,8 +627,10 @@ export const TASK_BACKGROUND_NOTE_ALWAYS =
   ' `<subagent sessionID="..." state="...">` message to this conversation on' +
   ' its own (`state="running"` means it stopped with background work of its' +
   " own still going and will report again). Do NOT poll, sleep or loop waiting" +
-  " for it. That sessionID is the task_id: pass it as `task_id` to send the" +
-  " same subagent a follow-up, to task_status to read a result the" +
+  " for it. That sessionID is the task_id: pass it as `task_id`, with the same" +
+  " subagent_type, to send the same subagent a follow-up (one still running" +
+  " reads it at its next step without stopping, so redirect it that way rather" +
+  " than cancelling it), to task_status to read a result the" +
   " notification did not deliver, or to task_cancel to stop it. The dispatch" +
   " result may end with how many background subagents are running now: that" +
   " is for information, never a reason to poll or wait."
@@ -943,7 +965,9 @@ export const BACKGROUND_TASK_TOOL_DEFS: ProxyToolDef[] = [
       " `background: true`. Use it when the work is no longer wanted, has" +
       " been superseded, or is running away. A cancelled subagent sends no" +
       " completion notification. This cannot stop a foreground task call:" +
-      " those block this conversation and end on their own.",
+      " those block this conversation and end on their own. To give a" +
+      " subagent new instructions rather than stop it, call task again with" +
+      " its task_id instead.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1583,6 +1607,15 @@ export async function createProxyMcpServer(
      * every `model` exactly as the model wrote it.
      */
     completeTaskModel?: (model: unknown) => unknown
+    /**
+     * Asked about every `task` / `task_batch` call before it is queued, with
+     * the call's own input. A string refuses the whole call and nothing
+     * reaches opencode; null lets it through. Unlike `admit` it fails CLOSED:
+     * a guard that throws refuses. The one user is the parent check on a
+     * follow-up `task_id` on opencode 1.x, whose own `task` tool resumes any
+     * session it is named (h #g355).
+     */
+    taskIdGuard?: (toolName: string, input: Record<string, unknown>) => Promise<string | null>
   } = {},
 ): Promise<ProxyMcpServer> {
   const calls = new EventEmitter()
@@ -1811,6 +1844,27 @@ export async function createProxyMcpServer(
           if (problem) {
             writeToolCallResult(res, requestId, { kind: "error", message: problem })
             return
+          }
+          if (options.taskIdGuard) {
+            let refusal: string | null
+            try {
+              refusal = await options.taskIdGuard(toolName, input)
+            } catch (guardError) {
+              // A parent check that cannot answer refuses: letting the call
+              // through would send work into a session nobody checked.
+              refusal =
+                "The task_id in this call could not be checked against this" +
+                " conversation, so nothing was sent. Try again, or omit task_id" +
+                " to start a fresh subagent."
+              log.warn("proxy-mcp task_id guard failed; refusing the call", {
+                toolName,
+                error: guardError instanceof Error ? guardError.message : String(guardError),
+              })
+            }
+            if (refusal) {
+              writeToolCallResult(res, requestId, { kind: "error", message: refusal })
+              return
+            }
           }
         }
 

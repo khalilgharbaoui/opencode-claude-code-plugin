@@ -29,6 +29,7 @@ import {
   admitBackgroundDispatch,
   cancelBackgroundTask,
   collectBackgroundTask,
+  refuseForeignFollowUp,
   TASK_CANCEL_TOOL_NAME,
   TASK_STATUS_TOOL_NAME,
 } from "./background-tasks.js"
@@ -575,10 +576,20 @@ export async function ensureProxyServer(
     applyAlwaysLoad(tools, config.alwaysLoadProxyTools),
     config.parallelWebfetch !== false,
   )
+  // opencode 1.x resumes any session a `task_id` names, with no parent check
+  // (h #g355), and the background notes tell Claude to send a running child a
+  // follow-up that way. Registered where the collect/cancel pair is, on 1.x
+  // only: opencode 2 refuses a foreign id itself.
+  const taskIdGuard =
+    config.hostApi !== "v2" && tools.some((t) => t.name === TASK_STATUS_TOOL_NAME)
+      ? (toolName: string, input: Record<string, unknown>) =>
+          refuseForeignFollowUp(toolName, input, callerSessionId)
+      : undefined
   const srv = await createProxyMcpServer(served, timeoutOverrides, interceptors, {
     admit,
     taskModelGuard,
     completeTaskModel,
+    taskIdGuard,
   })
   srv.calls.on("call", (call: ProxyToolCall) => {
     // Noted before it is queued, so the record exists before the child's
