@@ -15871,3 +15871,153 @@ merge.
 Shipped as v0.84.0 on 2026-12-23 (PR #227), a minor release: CI green on Linux and Windows on the PR head `31d66c5`,
 on the merge commit `3e63d2b` before the tag and on the release commit `5346db2`, the publish confirmed by the
 `Publish package` step's tail and the version document's shasum (`aa9c8894`), with a GitHub Release.
+
+## Claude Code 2.1.347 to 2.1.356 and opencode 2.6.6, read for plugin impact (2026-12-23)
+
+h #g351. After the 2026-12-23 PRs the maintainer chose "After the PRs (Recommended)", then "ok do it and tend to the
+rest as well but please no long sleeps or waitig times just get it all done": read every Claude Code release after
+h #g339's 2.1.346, measure what the plugin drives, verify the opencode 2 release now on npm, and fix what needs
+fixing. The releases are 2.1.347 to 2.1.356, all ten of them, 2.1.356 the newest on the day; opencode was read at
+2.6.4 and then 2.6.6 when it became npm `latest` the same afternoon. Two fixes, both covered below.
+
+### How it was read
+
+- The CHANGELOG's ten entries (lines 3 to 745 of `main` on 2026-12-23), every line. 2.1.350, 2.1.351, 2.1.355 and
+  2.1.356 say only "Bug fixes and reliability improvements".
+- The binaries are compiled ahead of time (h #g339), so the questions were answered by probes on 2.1.346 and 2.1.356
+  side by side, with the plugin's hygiene variables, against a local fake API (`_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL=1`,
+  a made-up key, a scratch `CLAUDE_CONFIG_DIR`) or logged out, plus three real runs on Haiku 5.5 (below). The probes
+  are the toolbox's (`cc-argv-probe.mjs`, `cc-price-probe.mjs`, `cc-autocompact-probe.mjs`, `cc-resume-flag-probe.mjs`)
+  and one new one, `cc-session-probe.mjs` (side question, `set_model`, `apply_flag_settings` and `--effort`, a
+  two-text-block result, the cut and fork resumes, which instruction files a `CLAUDE_CONFIG_DIR` spawn loads,
+  `ExitPlanMode` in plan mode).
+- opencode: the `@opencode/plugin` and `@opencode/schema` tarballs for 2.5.1, 2.6.4 and 2.6.6 diffed by declaration
+  and `.js` (no Aikido block this time), the runtime strings h #g332 and h #g337 key on counted in all three binaries,
+  and the source read at the `v2.5.1` and `v2.6.6` tags from a blob-less depth-1 fetch. Both 2.6 binaries are under
+  `~/opencode-v2-sandbox/bin/` (checked against the release's `SHA256SUMS`); `~/.opencode/bin/opencode` was not
+  touched.
+
+### Fixed
+
+1. **`~/.claude/rules` is linked into every account's config dir.**
+
+   > Changed (breaking) `CLAUDE_CONFIG_DIR`: when it's set, `~/.claude` instructions stop loading. To keep them, add `@~/.claude/CLAUDE.md` to its `CLAUDE.md` and link its `rules` to `~/.claude/rules` (2.1.347)
+
+   Measured with a scratch `HOME` holding `~/.claude/CLAUDE.md`, `~/.claude/rules/r.md` and a config dir with its
+   own `CLAUDE.md`, each carrying a codeword: 2.1.346 sent all three in the first request, 2.1.356 only the config
+   dir's. Every configured account is a `CLAUDE_CONFIG_DIR` spawn (h #g221), so on 2.1.347+ every account would have
+   lost the operator's `~/.claude` instructions, except that `ensureSharedCapabilities` already links `CLAUDE.md`
+   into the account dir, which is exactly the first half of Claude Code's own advice. `rules` joins
+   `SHARED_CAPABILITY_ITEMS`; with the link the home rules reached the request again on 2.1.356 (measured). An account
+   dir with a real `rules/` of its own keeps it, as every shared item does. The default login gets no
+   `CLAUDE_CONFIG_DIR` from the plugin (h #g196), so it is unaffected unless the operator set one. Windows takes the
+   same junction path as `skills`. `test/account-wrapper.test.ts`; `docs/configuration/accounts.md` and the skill say
+   why the two links matter now.
+
+2. **A turn Claude Code could not start says why.** 2.1.348 adds `CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP` ("with it
+   set, `claude -p` restores a damaged `~/.claude.json` from its newest good backup instead of exiting"). Measured on
+   2.1.356 with a damaged `.claude.json` in a scratch config dir: one `result` with `subtype: "error_during_execution"`,
+   `is_error: true`, an empty `result`, `startup_failure_reason: "config_file_invalid"` and an `errors` array holding
+   Claude Code's own message (the file, where the damaged copy was moved, and, when a backup exists, its path and the
+   `cp -f` that restores it), then exit 1. With the variable set it restored the backup and the turn ran. The plugin
+   showed only `Claude Code ended the turn with error_during_execution`, so an operator had nothing to act on and every
+   turn failed the same way. Now `resultStartupDetail` joins those `errors` (only when a `startup_failure_reason` is
+   present, capped at 1,200 characters) and the failure note reads `... Claude Code said:` followed by them; the
+   existing WARN carries `reason: "config_file_invalid"` (a token, `resultStartupReason`, which the bundle's `SAFE_ENUM`
+   already accepts) and never the text, which names a path. A compaction turn takes the same text into its error part
+   (h #g214). **The variable is deliberately not filled**: restoring replaces the operator's current config with an
+   older copy, which is their decision; `docs/troubleshooting/symptoms.md` names both ways out.
+
+### Checked, unchanged
+
+- **A new frame, ignored.** 2.1.356 writes `{"type":"system","subtype":"ui_invalidate","event":"ui.render",...}`
+  once, before `init`, and only with `--bare` (no turn spawn passes it; the model catalog probe does, and still read
+  all 19 models). The parser logs it at DEBUG and nothing else reads it; a stream test pins that it changes no part
+  and writes nothing to stderr.
+- **Argv.** The plugin's headless argv, logged out, sending `/cost`: exit 0, nothing on stderr, the same 18 tools, the
+  same `init` and `result` keys, the bridged skill as `opencode-skills:probe-skill`. `init` lists two new built-in
+  plugins, `cc-plugin-flag-gate` and `cc-plugin-flag`.
+- **Prices.** All 19 registered base models (Opus 5.6 and Sonnet 5.6 now included) cost exactly what `apiCallCostUsd`
+  computes for input, output, cache read and both cache writes, each sent to the API under its own id with nothing on
+  stderr; Haiku 5.5's long-prompt tier matched at 150,000 input tokens ($0.0775). 2.1.354's "Opus 5.5 and Sonnet 5.5
+  picks saved to your account move to 5.6; model IDs in settings stay" therefore does not reach `--model`.
+- **Control requests.** `side_question` answers on the turn's model; `apply_flag_settings {effortLevel: "low"}` moves
+  the next request to `low`; a spawn with `--effort high` sends `high`; all the same on both versions. `set_model`
+  answers `error` on both against the fake API ("Unable to validate model": its validation call expects a reply the
+  fake does not give), so it was measured live instead (below).
+- **Resumes.** `--resume --resume-session-at --fork-session` cut at the first reply (a new id, the kept turn only),
+  `--resume --fork-session` (a new id, every turn) and a plain `--resume` (the same id) behave identically on both.
+  `--allow-account-switch` is accepted with a plain resume (same id) and a fork (new id).
+- **The 400K compaction (h #g337).** Given a 450,000-token reading, 2.1.356 compacted before the next request on
+  Opus 5.5 and on Opus 5.6 (`compact_boundary` `trigger: "auto"`, `pre_tokens: 450017`, `post_tokens` about 2,630).
+- **Catalogs.** The plugin's own `probeCliCatalog` on 2.1.356: 19 spawns, every model known with its window, none
+  added; on 2.1.346 Opus 5.6 and Sonnet 5.6 read unknown (the 2.1.354 floor, h #g346). The command probe read 196
+  commands (46 built in, 40 plugin colon names) on both.
+- **MCP.** A proxy-shaped HTTP server saw the same method sequence from both versions (`server/discover`,
+  `initialize`, `notifications/initialized`, a GET, `tools/list`, `tools/call`), so 2.1.349's opt-in MCP event
+  subscriptions do not reach the proxy, and 2.1.347's MCP tasks in forks need a server that advertises tasks, which
+  the proxy does not (h #g306).
+- **Plan mode.** `ExitPlanMode` is still not offered under `--print` (h #g91), on both versions.
+- **A plan chat continued on a Console key (2.1.348, "stop before a Claude plan's chat continues on a Console API
+  key").** It did not fire. Forged `api-request-route` records in a fake-API transcript changed nothing on either
+  version; then one real Haiku 5.5 turn on the default login, its transcript copied into a scratch config dir and
+  resumed there with a made-up key against the real API: the plain resume, `--allow-account-switch` and
+  `--fork-session` all sent the request and got a 401. A carried resume passes the flag already (h #g340); the case
+  it does not cover is in the backlog. The scratch dirs and the copied transcript were removed; the default login's
+  `.claude.json` keeps a `projects` entry for the scratch working directory, which is inert.
+- **In the plugin's favour, from the CHANGELOG:** a headless `result` now holds the whole reply rather than its last
+  text block (2.1.352, measured: `PART-A PART-B` against `PART-B`), which the lean generate and title paths read;
+  headless resumes no longer lose earlier conversation (2.1.352); `--input-format stream-json` no longer fails with
+  "assistant message prefill" after a user message with empty `content` (2.1.352); `-p` no longer exits 1 when a
+  usage-limit update arrives after the result, and prompt-cache misses after a restart in `-p` are fixed (2.1.354).
+- **Noted, nothing to do:** from 2.1.354 Opus 5.6 and Sonnet 5.6 start at `medium` effort when none is set (backlog,
+  with opencode's new `defaultVariant`); 2.1.347's `xargs` change to Bash allow rules and the Enterprise sign-in
+  warning on stderr reach no plugin path (Bash is proxied and skip-permissions; the stderr reader keys on specific
+  lines). VS Code, the web, Remote Control, Bedrock, Vertex, Foundry, the self-hosted runner and mods are not
+  plugin-facing.
+
+### opencode 2.6.6
+
+- `@opencode/plugin`: an `experimental.step` hook (`SessionStep`), GUI entry changes, `generate` taking no `speech`
+  model, an integration `notice`; `dist/tui` unchanged. `SessionDomain`'s `Pick` is the same sixteen members plus the
+  experimental `wait` and `instructions`, still without `active` (h #g176).
+- `@opencode/schema`: `session-event` gained only `credentialID` on assistant and compaction messages; job
+  `progress`; shell `persistent` (with `shell-persistent.js`); model `speech`, realtime kinds and
+  `experimental.defaultVariant`; provider discovery; new flags (`session_asset`, `codemode_wait`, `subagent_join`,
+  `codemode_shell_timeout`, `idle_compaction`, `portkey`, `bifrost`, `identity_status`, `no_project`,
+  `sidebar_multi_select`), with `mcp_skills`, `litellm` and `identities` gone from the list. `config/mcp` and the
+  `session` and `job` shapes the plugin reads are 2.5.1's.
+- Binary strings, 2.5.1 to 2.6.4 to 2.6.6: the same counts for `<background-result`, `session.execution.*`,
+  `session.compaction.ended`, the sidebar's click commands, `listBySession`, the title prompt and `<system-update>`.
+  The dispatch answer gained a second form without "and again after each later round of work", used only under
+  `subagent_join`; `backgroundTaskIdsIn` reads the session id off both.
+- Source: `experimental.subagent_depth` defaults to 2 (2.5.1: 1) and the built-in `general` no longer denies
+  `subagent`, so a subagent can dispatch one level down with no config; the sidebar draws that tree since h #g327,
+  and `docs/guides/tool-proxy.md` and `docs/configuration/subagents.md` now say so. `ClaudeContextCapsPlugin` caps
+  every model whose `family` starts with `claude` at 432K; the plugin registers `opus`, `sonnet`, `haiku`, `fable`
+  and `mythos`, so it never applies (the TUI's gauge read a 70,015-token context as 7% of 1M). Session warming `auto`
+  now follows the model's cache TTL.
+- 2.6.4 to 2.6.6 changed only GUI files (the schema's `GuiFile` list and a comment in the GUI declarations); nothing
+  2.6.4 changed was changed back.
+
+### Live
+
+opencode 2.6.6, Claude Code 2.1.356, Haiku 5.5, the worktree's `dist` with both fixes, a private `serve` under scratch
+XDG dirs started with `env -i` and `HOME`, `PATH`, `USER`, `LOGNAME`: a text turn (with the usage and login notes a
+fresh state store writes); a proxied `shell` (`wc -c`) and a CLI-native `read` in one turn, on the same process;
+a live model switch to Haiku 4.5 (`switched the live claude process to the new model or effort instead of
+respawning it`) that kept the conversation; a `general` subagent whose `<background-result kind="subagent" ...
+state="completed">` report reached the parent, with the gate logging `mode: "always", reports: "background-result",
+hostVersion: "2.6.6"`. The only WARN was a bridged MCP server of the operator's that needs a login. In a scratch TUI
+(`--standalone`): the `Main Progress` line, a background `general` row running with its own background `sleep 40`
+nested under it, then ✓ and folded, and the `Accounts` lines with the weekly and login lines. Both were stopped by
+their probe scripts. The two oc2 probes now take `OPENCODE_BIN`, which is how they ran a sandboxed version.
+
+### Spend and what was not run
+
+About $0.15 in all, every call on the default login: about $0.124 for the serve run (about $0.10 of it the first
+Haiku 4.5 turn after the switch, which wrote a cold cache), about $0.022 for the TUI, $0.0056 for the plan-chat probe;
+every other probe ran against the fake API or logged out. Not run: the interactive transport
+(`INTERACTIVE_MEASURED_CLI` stays 2.1.314), the forms, `/btw` and the doctor on 2.6. opencode v2.6.7 is tagged on
+GitHub but was not on npm, and was not read. The upkeep marks are `--mark-read claude-code 2.1.356` and
+`--mark-read opencode2 2.6.6`.

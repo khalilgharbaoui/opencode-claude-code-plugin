@@ -382,7 +382,7 @@ Notes on that example:
 
 - `todowrite: "allow"` is the load-bearing line. Without it you get `⚙ invalid` rows, not a broken run.
 - `todoread` is worth allowing too so the subagent can re-read its own list across turns.
-- `task: "deny"` is explicit rather than implied. Leave it denied unless this subagent should itself delegate, in which case set `"allow"` and raise the top-level `subagent_depth` (opencode defaults it to `1`, so a child cannot spawn a grandchild).
+- `task: "deny"` is explicit rather than implied. Leave it denied unless this subagent should itself delegate, in which case set `"allow"` and raise the top-level `subagent_depth` (opencode 2.5 and earlier default it to `1`, so a child cannot spawn a grandchild; opencode 2.6 and later default `experimental.subagent_depth` to `2`).
 - Provider and agent config are read at startup, so restart opencode fully after editing.
 
 The todos render in the **subagent's own session view**, not the parent's panel. Navigate to it in the TUI with `session.child.next` (and back with `session.parent`); run `opencode --print-logs` or check the keybindings if those actions are unbound in your setup.
