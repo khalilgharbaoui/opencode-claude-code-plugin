@@ -351,9 +351,9 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
     (`ses_d5d800b51ffezV7QZ4ERv5KVnA`).
   - `occ-fixes-b`, branch `fix/images-and-resume-store`, h #g363: items 2 and 6
     (`ses_d5d800b50ffeGBtecO95s8IRwU`).
-  - Research pass 4 (read-only), notes in the vault's `Research pass 4/`: what other agents shipped since
-    2026-11-10 (`ses_d5d800b50ffdnTXYn37j9uFNm2`).
-  Then one release for the two PRs, and the research ranked for the maintainer to pick from.
+  - Research pass 4: done 12:00, eleven candidates in the vault's `Future Features.md` ("Research pass 4: ranked"), waiting for
+    the maintainer to pick.
+  Then one release for the two PRs.
 
 ## Done
 
