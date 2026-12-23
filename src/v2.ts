@@ -883,7 +883,7 @@ export function createV2Setup(deps: V2SetupDeps): (ctx: V2Context) => Promise<V2
           configuredModelEntries(config, providerID),
         )
         // The accounts in opencode-quota, on unless `publishToOpencodeQuota` is
-        // false (h #g346), started before the registration below writes.
+        // false (h #g350), started before the registration below writes.
         configureQuotaSource(
           resolveAccounts(seedSettings.accounts),
           resolvePublishToOpencodeQuota(seedSettings.publishToOpencodeQuota),

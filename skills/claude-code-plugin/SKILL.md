@@ -1471,9 +1471,10 @@ No manual skill copy/update is needed. Do not publish or release as part of conf
 ### Registered model ids
 
 Registered ids: `claude-haiku-4-5`, `claude-haiku-5-5`, `claude-sonnet-4-6`,
-`claude-sonnet-5`, `claude-sonnet-5-5`, `claude-opus-4-5`, `claude-opus-4-6`,
-`claude-opus-4-7`, `claude-opus-4-8`, `claude-opus-5`,
-`claude-opus-5-fast`, `claude-opus-5-5`, `claude-opus-5-5-fast`, `claude-fable-5`,
+`claude-sonnet-5`, `claude-sonnet-5-5`, `claude-sonnet-5-6`, `claude-opus-4-5`,
+`claude-opus-4-6`, `claude-opus-4-7`, `claude-opus-4-8`, `claude-opus-5`,
+`claude-opus-5-fast`, `claude-opus-5-5`, `claude-opus-5-5-fast`, `claude-opus-5-6`,
+`claude-fable-5`,
 `claude-fable-5-1`, `claude-fable-5-2`, `claude-fable-5-2-fast`, `claude-mythos-5`,
 `claude-mythos-5-1`, `claude-mythos-5-2`, `claude-mythos-5-2-fast`. With
 `cliModelCatalog` on (the default), a model the installed CLI's own picker offers that
@@ -1483,7 +1484,7 @@ this list lacks is registered too, named from the CLI, at an unknown (zero) pric
 
 - Display names end in a `(N×)` list-price multiplier anchored on Haiku 4.5: 0.1× haiku 5.5,
   1× haiku 4.5,
-  2× sonnet 5 and 5.5, 3× sonnet 4.6, 4× opus 5.5, 5× other opus, 8× fast-mode opus 5.5
+  2× sonnet 5, 5.5 and 5.6, 3× sonnet 4.6, 4× opus 5.5 and 5.6, 5× other opus, 8× fast-mode opus 5.5
   and fable/mythos 5.2, 10× fable, mythos 5 / 5.1 and fast-mode opus 5, 16× fast-mode
   fable/mythos 5.2. It is display only.
 - Reasoning variants are the effort levels Claude Code accepts for that model, because the
@@ -1541,6 +1542,10 @@ this list lacks is registered too, named from the CLI, at an unknown (zero) pric
   release: below it the CLI refuses them fast mode and the plugin warns. Claude Code
   2.1.314 names `claude-fable-5-2` "Fable" in its model list although it does not know
   it, so the model probe goes by the CHANGELOG release, not that name.
+- `claude-opus-5-6` and `claude-sonnet-5-6` keep the price tables of Opus 5.5 and Sonnet
+  5.5 and need Claude Code 2.1.354+, the release that added them. Opus 5.6 has no `-fast`
+  id: its fast mode is on Google Cloud only, and on the Claude API the CLI keeps a
+  fast-mode session on Opus 5.5.
 - `claude-mythos-5` and `claude-mythos-5-1` are limited availability (Project Glasswing),
   `claude-mythos-5-2` to organizations verified through Anthropic's verification
   programs. Without access `claude --model` errors; use the corresponding `claude-fable-*`.

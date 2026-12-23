@@ -2,6 +2,25 @@
 
 ## Ideas
 
+- 2026-12-23, maintainer: "we need to do 1 but after id like to explore what 3 is capable of and
+  weather its for us". Option 3 was a long-lived `claude setup-token` token per account
+  instead of periodic browser logins. Explore only, nothing decided.
+
+  Why it came up: `~/.claude-appical` was signed out mid-login (renewed 6.5 days earlier, 30-day
+  login, cause unknown) and the Compass renewal waited for a pane that was not running. Option 1
+  (claude-renew in the `chrome-agent-work` browser, run by the Compass watcher itself) is being
+  built in the toolbox and compass repos, not here.
+
+  What to measure before deciding:
+  1. What a `setup-token` token can do in this plugin's spawns: turns, `--resume`, the
+     `rate_limit_event` usage readings, `credential_expires_at`, `/cost`, and the extra-usage
+     read (`api/oauth/usage`), which may need a scope the token lacks.
+  2. How it would reach a spawn: the account wrapper exporting `CLAUDE_CODE_OAUTH_TOKEN` read
+     from the Keychain at spawn time, never written to a file or a log, and what
+     `claude auth status` and the doctor then report.
+  3. Its real lifetime and what happens when it ends or is revoked (the error kind, the
+     account-block note).
+
 - 2026-09-06, maintainer: "maybe someday we still want to align it with plan mode of opencode maybe".
   Deferred, not scheduled. Make `permissionMode: "plan"` follow opencode's own plan/build agent
   instead of being a static provider option.
@@ -79,6 +98,12 @@
 - Dropped 2026-09-06 at the user's request: live observation of `idleProcessTimeoutMs: 900000`. The 15-minute eviction and subsequent resume remain unverified in the user's window; no test is planned.
 
 ## Backlog
+
+- 2026-12-23, from h #g346: the subagent dispatch form's preset combos (`src/subagent-dispatch.ts`) and several doc
+  examples still name `claude-opus-5-5` and `claude-sonnet-5-5`, while Claude Code 2.1.354 made the 5.6 models the
+  default Opus and Sonnet. Moving them is a maintainer decision, not yet asked.
+- 2026-12-23: the maintainer's own Claude Code is 2.1.346, so Opus 5.6 and Sonnet 5.6 need an update to 2.1.354+
+  before they run here; read 2.1.347 to 2.1.354 for plugin impact first (In progress above).
 - 2026-12-12, from h #g343: `apiCredits` counts only calls a transcript holds. Not counted: a `/btw` side question
 - 2026-12-15, from the PR #218 review (h #g345), pre-existing: `buildCompactionHistory` drops a single message
   larger than its 180,000-character limit instead of clipping it, so a compaction of one huge message hands the
@@ -371,9 +396,28 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-Nothing in progress.
+- 2026-12-23: review of contributor PRs [#223](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/223)
+  (fixes issue [#222](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/issues/222)),
+  [#224](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/224) and
+  [#226](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/226) by @army113 (one review lane, read
+  and measure only), then [#225](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/225) by
+  @puzzlemoondev, then reading Claude Code 2.1.347 to 2.1.354 and verifying opencode 2.6.4. Maintainer, verbatim:
+  "The ones adding new models go first then we do the rest", "Review after the others (Recommended)" for #225 and
+  "After the PRs (Recommended)" for the upstream reads. Then, 2026-12-23, verbatim: "ok do it and tend to the rest
+  as well but please no long sleeps or waitig times just get it all done". Claude Code updated 2.1.346 -> 2.1.356
+  the same night. Four lanes run at once: the PR review (#223, #224, #226, worktrees `occ-pr223/224/226`, history
+  h #g347 to h #g349), #225's review (`occ-pr225`, renumbered h #g350), Claude Code 2.1.347 to 2.1.356 plus opencode
+  2.6.4 (`occ-upstream`, branch `compat/claude-code-2-1-356`, h #g351) and the small fixes (`occ-smallfix`, branch
+  `fix/december-backlog`, h #g352: 5.6 dispatch presets, retiring `claude-opus-4-5`, the huge-message compaction
+  clip, the title stub's abort watch). Next wave once those report: the second session copy after a restart, the
+  Future Features (doctor warnings, model aliases, `task_send`, continuing a terminal session), the subagent
+  startup stall in large sessions, and the two #211 quirks.
 
 ## Done
+
+- 2026-12-23: **done** (v0.84.0, PR [#227](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/227)
+  by @army113 with a maintainer follow-up, h #g346): Claude Opus 5.6 and Sonnet 5.6 registered at their published
+  prices, Claude Code 2.1.354 as their floor, no fast twin for Opus 5.6.
 - 2026-12-13: **done** (v0.83.1, PR [#221](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/221), h #g344): extra usage reads no longer trip the
 - 2026-12-15: **done** (v0.83.3, PR [#218](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/218)
   by @army113 with a maintainer follow-up, h #g345): a first turn reports a seeded context reading instead of zeros,

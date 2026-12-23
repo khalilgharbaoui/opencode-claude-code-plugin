@@ -877,7 +877,7 @@ const server: OpenCodePlugin = async (input) => {
       }
 
       // The accounts in opencode-quota, on unless `publishToOpencodeQuota` is
-      // false (h #g346), started before the registration below writes.
+      // false (h #g350), started before the registration below writes.
       configureQuotaSource(
         resolveAccounts(seedOptions?.accounts),
         resolvePublishToOpencodeQuota(seedOptions?.publishToOpencodeQuota),
