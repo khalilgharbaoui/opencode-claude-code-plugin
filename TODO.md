@@ -397,8 +397,9 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 - 2026-12-23: three small fixes in one lane (`occ-small`, branch `fix/small-december-fixes`, h #g361,
   `ses_d5edd1d28ffehHMuLaTissC6xN`): opencode's system prompt out of the `/compact` transcript, one settings file
-  reported once, the oh-my-opencode doctor warning. Maintainer: "ok". Runs on the `api` login (about $8 left); resume
-  that session if it stops. Then one small release.
+  reported once, the oh-my-opencode doctor warning. Maintainer: "ok". The `api` login hit its limit at
+  05:23 (back 2027-01-01) before anything was written; resumed at 05:25 on `appical`. Resume that session if it
+  stops. Then one small release.
 
 ## Done
 
