@@ -24,7 +24,7 @@
  */
 import { existsSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { join, sep } from "node:path"
 import { parse as parseJsonc } from "jsonc-parser"
 import { accountConfigDirPath } from "./accounts.js"
 import { log } from "./logger.js"
@@ -163,7 +163,7 @@ export function findingsFor(
 
 /** A path with the home directory written as `~`. */
 function displayPath(file: string, home: string): string {
-  return home && (file === home || file.startsWith(`${home}/`)) ? `~${file.slice(home.length)}` : file
+  return home && (file === home || file.startsWith(`${home}${sep}`)) ? `~${file.slice(home.length)}` : file
 }
 
 export interface ClaudeSettingsInputs {

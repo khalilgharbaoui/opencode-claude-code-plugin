@@ -169,14 +169,14 @@ test("checkClaudeSettings reads real files, shows home as ~, and reads nothing w
   assert.deepEqual(findings, [
     {
       kind: "hook-matcher",
-      path: "~/.claude/settings.json",
+      path: join("~", ".claude", "settings.json"),
       event: "PreToolUse",
       matcher: "Bash",
       tool: "Bash",
       proxyTool: "mcp__opencode_proxy__bash",
       spelling: "mcp__opencode_proxy__bash",
     },
-    { kind: "sandbox", path: "~/repo/.claude/settings.local.json", proxyTool: "mcp__opencode_proxy__bash" },
+    { kind: "sandbox", path: join("~", "repo", ".claude", "settings.local.json"), proxyTool: "mcp__opencode_proxy__bash" },
   ])
   assert.deepEqual(checkClaudeSettings({ accounts: [], cwd: project, proxyTools: [], home, env: {} }), [])
 })

@@ -16605,6 +16605,10 @@ the newest unverified on undefined, as before. `cliVersionAtLeast`, used by noth
 `test/model-aliases.test.ts`: `cliRunsModel` itself, and the alias and the preset naming the same Opus and Sonnet on
 2.1.346, 2.1.353, 2.1.354 and 2.1.356.
 
+The settings check wrote the home directory as `~` by looking for a `/` after it, so on Windows a finding named the full
+path. It compares with the platform's own separator now. Found by the release's Windows CI run, the one place it could
+show.
+
 ## Steering a running background subagent: no `task_send` (2026-12-23)
 
 h #g355. The Future Features item "Steer a running background subagent": "`task_send` beside `task_status` /
