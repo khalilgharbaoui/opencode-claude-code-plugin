@@ -196,7 +196,7 @@ Defaults below describe normal headless opencode use when the key is absent.
 | `usageWarnThresholds` | number[] | `[50, 75, 90, 95]` | Percent levels of a usage window at which a SERVED turn ends with one `▌ **usage:**` note (its own text part, stripped from rebuilt transcripts): account, window, utilization, reset in local time. Read from every headless `rate_limit_event` (not only a rejected one), whose `utilization` is a FRACTION (`0.9` is 90%) and is ABSENT on an `allowed` event with headroom, which is unknown, never zero, and crosses nothing. The same event's `unifiedWindows` carries every window's own utilization and reset (measured on CLI 2.1.293), and each listed window is recorded, so the 7-day window has readings and notes while the 5-hour one limits. Readings persist per account per window in `$XDG_STATE_HOME/opencode-claude-code-plugin/account-usage.json` (`0600`, names, numbers and times only), and so does the dedup: each threshold is said once per account per window across reused processes, sessions and restarts, again only after the window's reset. A crossing in a `/compact` turn or a child session is not said there and is said by the next ordinary turn on the account. Never on `doGenerate`, never turns a served turn into a failure. `[]` turns the notes off but keeps the readings. The single-account name is `default`. Interactive transport: no event, so only a limit reply is recorded (`limited`). Log: `claude account usage crossed a warning threshold` (NOTICE). |
 | `usageSwitchAt` | number / `false` | `90` | Percent at which work leaves an account BEFORE the wall, when another `failoverCandidates` account (same `accountGroups` group) exists and is not itself at that level per the store. `accountFailover: "auto"`: sets the existing account override (keyed on the account, until the window's reset; in memory, lost on restart) so the NEXT turn spawns on the other account, carried like a limit switch; the note says `New turns move to the "<account>" account until HH:MM`. `"ask"` / `"off"`: nothing moves and no form (the form only ends a FAILED turn); the note names the other account to pick a model from. The turn that crossed finishes as served. Also a threshold in its own right, so the switch is said exactly once per window. `false` or `0` never. Log: `claude account is near its usage limit; new turns move to another account until the window resets` (WARN). |
 | `loginExpiryWarnDays` | number / `false` | `10` | Days before an account's stored claude.ai login ends at which a SERVED turn ends with one `▌ **login:**` note (its own text part, stripped from rebuilt transcripts) naming the account, the date in local time and `loginCommandFor(configDir)` (`claude auth login`, or `CLAUDE_CONFIG_DIR=~/.claude-<account> claude auth login`). Read from `credential_expires_at` on every `result` (CLI 2.1.318+; measured on 2.1.322: an ISO 8601 string on every numbered result, a free `/cost` included, never on `system`/`init`; the end of the login's REFRESH chain, which the CLI's own token refresh does not move; the server's date or a 30-day estimate, up to 3 days late; absent for an API key, an env token, other providers). Kept per account under `logins` in `account-usage.json` (a date, never a token). Said once per login (per date) across processes, sessions and restarts; a re-login is a new date. Not on compaction, `doGenerate`, a child session or a failed turn; the next ordinary turn says it. The sidebar adds `login ends by 11-19 09:39` (warning colour) or `login may have ended` (error colour) under the account from the same day. `false` or `0` turns both off; at most `30`. Interactive transport: no `result` field, nothing. Log: `claude account login ends soon` (NOTICE, `daysLeft`). |
-| `apiCredits` | object | unset (off) | Per configured account (`default` with no `accounts`): `true` or `{grantUsd?, renewalDay?, consoleBalanceUsd?, consoleBalanceAt?}`. Shows what an API-key account has left of its plan's monthly API credit under it in the sidebar (`api · $95.47 of $100 left · resets 12-26`), counted from its own transcripts and priced per call. A missing grant or renewal day is assumed from the one configured Max login (Max 5x: $100; renewal day from `subscriptionCreatedAt`, a guess) and what rests on it carries a `~`; the real ones are on the Console's Billing page. Display only. See "API credit left on an API-key account" below. |
+| `apiCredits` | object | unset (off) | Per configured account (`default` with no `accounts`): `true` or `{grantUsd?, renewalDay?, consoleBalanceUsd?, consoleBalanceAt?}`. What an API-key account spent, and what is left of its plan's monthly API credit, under it in the sidebar (`api · $72.36 of $100 left · resets 01-03`), counted from its own transcripts and priced per call. Nothing is assumed: `left` needs a Console balance, or a grant with its renewal day; otherwise it says what was spent this UTC month. Display only. See "API credit left on an API-key account" below. |
 | `publishToOpencodeQuota` | boolean | `true` | Write every account's usage windows as opencode-quota's external source `claude-code.json` (format version 1) into `<XDG_STATE_HOME, trimmed, or ~/.local/state>/opencode/opencode-quota/sources`, so Quota lists the accounts in its sidebar, status line, `/quota`, Desktop, CLI and export. On by default because installing opencode-quota 6.5+ is the opt-in (maintainer: "i agree having opencode-quota is the opt-in and we integrate if its there"). Rewritten from the merged `account-usage.json` record at startup (`configureQuotaSource`, both majors) and `QUOTA_PUBLISH_DELAY_MS` (250 ms) after a store write, off the turn path; only while that folder exists (Quota creates it; the plugin never creates it or a parent), through `claude-code.json.<pid>.tmp` (`0600`) renamed over, never over a `claude-code.json` it did not write (another provider's account, unparseable, a symlink: kept, and the publish stops until it is gone). Account names, window labels, percentages and times only. `false` writes nothing and deletes the file at the next start when every account in it names a `claude-code` provider (a hand-written `claude-code.json` stays). Quota's own `providers.off: ["ext-claude-code"]` hides the rows without stopping the write. See "Usage before the limit" below. |
 | `showExtraUsage` | boolean / number | `false` | Show each claude.ai account's paid extra usage in the sidebar, under the account (h #g342): `extra €147.29 of €300`, `· in use` (warning colour) while a window is recorded as served on extra usage, `· limit reached` (error colour), `extra usage off`. Read by the server half from `GET https://api.anthropic.com/api/oauth/usage` (`anthropic-beta: oauth-2025-04-20`), the endpoint Claude Code's `/usage` panel reads; `extra_usage` amounts are MINOR units with `decimal_places` and `currency` (measured 2026-12-12: `14729` of `30000` EUR is EUR 147.29 of 300.00). The token is the account's own claude.ai login: macOS Keychain service `Claude Code-credentials` (no `CLAUDE_CONFIG_DIR`) or `Claude Code-credentials-<sha256(exact CLAUDE_CONFIG_DIR).hex[0,8]>`, account `$USER`, else `<configDir>/.credentials.json`; used for one request and dropped, never logged or stored, never refreshed when expired (a refresh would rotate the login under Claude Code). `true` reads every configured account at startup and every 15 minutes (one process-wide watch on `Symbol.for("opencode-claude-code-plugin.extra-usage-watch.v2")`, both majors; a v0.83.0 watch left on `.v1` by a rebuild loaded without a restart is stopped and cleared at the next pass), a number sets the minutes (5 to 60); a `result` on an account on extra usage reads again, at most once a minute. Reads are machine-wide (h #g344): the endpoint rate-limits (measured 2026-12-13: `429` for both logins after three opencode windows restarted together), so before a read a process records its attempt in the store and skips an account any process attempted within 90% of the interval (a turn: within its minute), one inside a recorded backoff, or one a turn's `init` showed on an API key. A refusal that says nothing about the account (`http-408`, `http-429`, `http-5xx`, `timeout`, `request-failed`, `login-expired`) keeps the reading; one that made a request backs off (the interval doubling per refusal in a row, capped at 60 minutes, or `retry-after` in seconds or as an HTTP date, up to 6 hours, when that is longer; the endpoint was measured answering `429` with `retry-after: 0`). `no-oauth-login`, `http-401`, `http-403`, any other HTTP error and `unexpected-shape` delete it; `no-oauth-login` is checked again after 6 hours or when a turn shows `apiKeySource: "oauth"`. A reading not replaced for two intervals (`freshUntil`) is drawn muted with `as of HH:MM` and left out of the `extraUsageAsk` question; one older than 12 hours is dropped; a config pass with the option off forgets every reading and read state. Each refusal is one INFO line per account per change of reason (`could not read the account's extra usage`, with `reason`, `kept`, `retryInMs`). Stored in `account-funds.json` under `$XDG_STATE_HOME` (`0600`, names, numbers, a currency code, reason tokens, times). API-key logins have no `claudeAiOauth` and get no line. The doctor lists every reading, when each account was last read, the last refusal and when the next read may happen. |
 | `extraUsageAsk` | boolean / string[] | `false` | Before a NEW turn (the newest message is the operator's, no proxied call parked) on an account the usage store has on extra usage, end the step on one synthetic `question` before anything is spawned or sent (h #g342): `continue` (consent stored in `account-funds.json` until the window resets, so asked once per account per window across sessions and restarts), each other configured account in the same `accountGroups` group that is not known unavailable (the failover form's switch: an override until the reset, the conversation carried or replayed, but the operator's own message sent rather than a continuation note), or `stop` (a `▌ **extra usage:**` note, `stop` finish, nothing spawned; not remembered). Dismissed or unrecognised is `stop`. `true` asks about every account, a list of names about those. Never on compaction, `doGenerate`, an automatic switch's retry, a child session, or without opencode's `question` tool. The form's ids start `extra_usage_gate_` and are stripped from every rebuilt transcript like the failover form's. The turn that first crosses into extra usage cannot be stopped: its event arrives with its own request. Log: `asking before a turn on paid extra usage` (NOTICE). |
@@ -575,66 +575,66 @@ days, and the login can end up to 3 days sooner. Log in again with
 ### API credit left on an API-key account
 
 `apiCredits` (off unless set, display only, never changes a turn) shows what an account
-that logs in with an API key has left of the monthly API credit a Max ($100), Ultra
-($200) or Team ($20 / $100 per seat, pooled to $500) plan includes, under the account in
-the sidebar: `api · $95.47 of $100 left · resets 12-26` (the row gives up `resets`, then
-`of $100`, then the date before it is cut; on a 36-cell row with an account called `api`
-it reads `api · $95.47 of $100 left · 12-26`). A `~` ahead of the amount or the date
-(`api · ~$95.47 of $100 left · ~12-26`) means it rests on an assumed setting (below).
+that logs in with an API key spent, and what it has left of the monthly API credit a Max
+($100), Ultra ($200) or Team ($20 / $100 per seat, pooled to $500) plan includes, under
+the account in the sidebar.
 
 ```json
-"apiCredits": { "api": { "grantUsd": 100, "renewalDay": 26 } }
+"apiCredits": {
+  "api": { "grantUsd": 100, "renewalDay": 3, "consoleBalanceUsd": 72.36, "consoleBalanceAt": "2026-12-23T03:41:00+01:00" }
+}
 ```
 
+- **Never assume a grant, a balance or a renewal day, and never fill one in for the
+  operator from their plan** (h #g358: the plugin once took the day from the subscription's
+  start, 26, where the Console said 3). Nothing Claude Code stores and no endpoint says
+  them. Ask the operator to read them off the Console's Billing page, for the organization
+  that holds the credit: the remaining balance (`consoleBalanceUsd`, with the time they
+  read it as `consoleBalanceAt`), the total (`grantUsd`), and the day of "Expires on"
+  (`renewalDay`).
+- What the line says:
+  - a balance with a renewal day: `api · $72.36 of $100 left · resets 01-03` (`of $100`
+    only with `grantUsd`), the balance minus the calls after it, until the renewal;
+  - a balance with no renewal day: `api · $72.36 left · balance 3d old`, counted down for as
+    long as it is set, the age in the warning colour from 30 days;
+  - `grantUsd` with `renewalDay` and no balance read since the last renewal:
+    `api · $100.00 left · unconfirmed`, because nothing says the new credit arrived. A newer
+    balance confirms it;
+  - anything else (`true`, `{}`, a grant alone, a day alone):
+    `api · $27.65 spent this month (UTC)`, never `left`. A config that relied on the older
+    prefill lands here, with no error.
 - Keyed by configured account (`default` with no `accounts`); an entry is `true` or an
   object. `grantUsd` positive dollars; `renewalDay` 1 to 31 (past a month's end: its last
-  day); `consoleBalanceUsd` plus `consoleBalanceAt` (ISO 8601 or epoch ms, both or
-  neither, not in the future) start the count from a balance read off the Console. A bad
-  value is dropped with one WARN (`ignoring an apiCredits setting`, `account`, `field`,
-  `reason`), never thrown.
-- Where the real values are: the Console's Billing page (the organization that holds the
-  credit) shows the credit, the date it expires and what is left. `renewalDay` is the day
-  of that expiry date. Tell the operator to set both rather than rely on the prefill.
-- Prefill, only where a setting is missing and only when exactly one configured account is
-  a claude.ai login with `organizationType: "claude_max"`. The grant is $100 only on
-  `default_claude_max_5x` (another Max tier may be Ultra); the renewal day is the local day
-  of `subscriptionCreatedAt`, which is a GUESS (measured: subscription on the 26th, credit
-  expiring on the 3rd; h #g358), and on a wrong day the line jumps back to the whole grant.
-  An assumed day marks the amount and the date with `~`, an assumed grant the amount; a
-  Console balance clears it from the amount until its cycle ends. Team logins do not count.
-  Otherwise no line, one WARN (`the apiCredits line for this account is off`, `reason`
-  `no-grant` / `no-renewal-day`, `source` `no-max-login` / `several-max-logins` /
-  `max-tier-amount-unknown` / `no-subscription-date`), and the doctor says so. Only three
-  `oauthAccount` fields are read (`organizationType`, `organizationRateLimitTier`,
-  `subscriptionCreatedAt`), never the email, uuids or organization name, and no key.
+  day; the renewal is local midnight); `consoleBalanceUsd` plus `consoleBalanceAt` (ISO 8601
+  or epoch ms, both or neither, not in the future), read while nothing runs on the account,
+  or a call in progress can be missed or counted twice. A bad value is dropped with one WARN
+  (`ignoring an apiCredits setting`, `account`, `field`, `reason`), never thrown.
 - The source: the account's own transcripts (`<configDir>/projects/**/*.jsonl`), each
   call counted once per `message.id` across every file (one call is several records; a
   fork copies its parent's), a `<synthetic>` zero record not a call (`isApiCallRecord`),
   priced with `apiCallCostUsd`. What a carried copy of another account's conversation
   brought is left out by the mark the plugin writes when it makes the copy
-  (`carried-transcripts/<hash>.json`: a time, nothing else, kept 45 days). A file with no
+  (`carried-transcripts/<hash>.json`: a time, nothing else, kept 180 days). A file with no
   mark falls back to its birth time, which is right for a fork Claude Code writes itself
   and WRONG for a copy made before v0.86.0 (opencode's Bun clones a file over 128 KiB and
-  a clone keeps the source's birth time): those calls count until the cycle ends or a
-  Console balance is set. Read incrementally (byte offset per file, partial lines held
-  back, a truncated or replaced file re-read), at startup, about every 30 s while a turn
-  runs on the account and 1 s after each `result`, off the turn. No network call, no
-  Keychain.
-- The cycle starts at local midnight on the renewal day. With a Console balance read in
-  the current cycle the line is that balance minus the calls after its time (read it while
-  nothing runs on the account, or a call in progress can be missed or counted twice).
+  a clone keeps the source's birth time): those calls count while they fall in the period
+  counted, or until a newer Console balance is set. Read incrementally (byte offset per
+  file, partial lines held back, a truncated or replaced file re-read), at startup, about
+  every 30 s while a turn runs on the account and 1 s after each `result`, off the turn. No
+  network call, no Keychain, and nothing read from any `.claude.json`.
 - Only an API-key login: an init frame with `apiKeySource` `oauth` or `none` turns the
   line off (remembered across restarts); any other source turns it back on.
-- An unpriced model makes the amount a bound (`≤$95.47`). The Console has the last word
-  (measured 2026-12-23: $27.03 counted, $27.65 on the Billing page). "The sidebar says far
-  less is left than the Console": a conversation switched in from another account before
-  v0.86.0, or by a window still running an older build; set `consoleBalanceUsd` and
-  `consoleBalanceAt`. Not counted: other machines, scripts, the playground, and calls Claude Code writes no
-  transcript for (`/btw`, `leanGenerate`, `titleModel`).
-- Stored in `$XDG_STATE_HOME/opencode-claude-code-plugin/api-credit.json` (`0600`;
-  names, amounts, counts, dates, the login kind). The doctor's `API credit` table: left,
-  cycle, calls (and unpriced), where the grant and renewal day came from, why a line is
-  off. A figure whose cycle ended reads as the whole grant until the next read.
+- An unpriced model makes the amount a bound (`≤$95.47` left, `≥$27.65` spent). The Console
+  has the last word (measured 2026-12-23: $27.03 counted, $27.65 there). "The sidebar says
+  far less is left than the Console": a conversation switched in from another account before
+  v0.86.0, or by a window still running an older build; set a fresh `consoleBalanceUsd` and
+  `consoleBalanceAt`. Not counted: other machines, scripts, the playground, calls Claude
+  Code writes no transcript for (`/btw`, `leanGenerate`, `titleModel`), and transcripts
+  Claude Code has deleted (30 days by default).
+- Stored in `$XDG_STATE_HOME/opencode-claude-code-plugin/api-credit.v2.json` (`0600`;
+  names, amounts, counts, dates, the login kind). The doctor's `API credit` table: the
+  amount, the period and calls counted (and unpriced), what is set, why a line is off, and
+  what to set when it cannot say what is left.
 
 ### When an account runs out of usage
 

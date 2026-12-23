@@ -15634,7 +15634,8 @@ fork either, so on this machine the rule changes nothing today. A filesystem wit
 exactly the change time when libuv has no statx) counts everything, which the docs say. Same-account forks rely on
 the id dedupe as well, since nothing measured says Claude Code keeps a copied record's time.
 
-**Prefill.** Only where a setting is missing and only when unambiguous: exactly one configured account whose
+**Prefill.** (Superseded: removed, nothing is assumed any more; the store is `api-credit.v2.json`; h #g358.) Only where a
+setting is missing and only when unambiguous: exactly one configured account whose
 `.claude.json` says `organizationType: "claude_max"`. Its renewal day is the local day of `subscriptionCreatedAt`;
 its grant is $100 only on `default_claude_max_5x`. Anthropic's page now names Max $100 and Ultra $200 (the CLI's own
 strings say "Max or Ultra"), and no organization type or tier in 2.1.346 names Ultra, so a Max login on another tier
@@ -16725,8 +16726,8 @@ file it makes (`src/carry-marks.ts`), and the ledger counts a record only when i
 
 - One file per mark, `carried-transcripts/<sha256 of the real path>.json` holding `{"until": <ms>}`: no path, account
   or session id. Not a merge-on-write store like the others, because a usage limit makes several opencode processes
-  carry in the same moment and a lost mark is a wrong figure for the rest of the cycle. Swept after 45 days (a cycle
-  is at most 31), once per process.
+  carry in the same moment and a lost mark is a wrong figure for the rest of the cycle. Swept after 180 days (a cycle
+  is at most 31, but a balance with no renewal day is counted down for as long as it is set), once per process.
 - Written before the copy exists, so no process can read the copy without its mark, and again after it.
 - A copy from another config dir is marked with the moment it was made. A copy within one config dir (a session
   opencode moved, h #g317) takes its source's mark, or none: those calls are the account's own, and the `message.id`
@@ -16743,7 +16744,7 @@ in another account's directory was considered and refused: 63f60161 is in all th
 carried conversation. Claude Code writes that as a new file (its birth is true) with the copied records' own times
 (measured on a fork in `~/.claude-api`: same `uuid`s, same `timestamp`s), so everything it brought is before its birth.
 
-**Copies made before this have no mark**, and by birth time they are still counted whole until the cycle ends. No
+**Copies made before this have no mark**, and by birth time they are still counted whole while their calls fall in the period counted. No
 rule tells them apart safely, so nothing guesses: a `consoleBalanceUsd` with `consoleBalanceAt` starts the count clean,
 which is how the maintainer's install was corrected the same night, and the docs say so. An opencode process still
 running an older build carries without a mark too.
@@ -16759,20 +16760,40 @@ Reading mid-turn is safe because a call's first record already carries its final
 several records). A repeat scan costs a `readdir` walk and a `stat` per transcript: 1 ms for `api`'s 16 files, 16 ms
 for the 426 of `default`. An account without `apiCredits` pays one map lookup, as at the init frame.
 
-**3. The assumed renewal day was wrong.** h #g343 took day 26 from the Max login's `subscriptionCreatedAt`; the Console
-shows the credit running from 2026-12-12 (the day it was claimed) to 2027-01-03. Nothing local knows better: the 20
-fields of `oauthAccount` hold no billing day, and `~/.claude.json`'s `apiCreditLinkStatusCache` holds only when Claude
-Code may ask about linking (`eligibleSince`, `nextAskAt`, `asks`). So the day is not a fact the plugin can prefill. It
-is kept as an ESTIMATE, because without a day there is no line at all and `"api": {}` would go dark on upgrade, and
-everything that rests on it says so: `~` on the amount and the date in the sidebar (`api · ~$95.47 of $100 left ·
-~12-26`, 35 of 36 cells) and in the doctor, which also names the Console page and the fields to set. A Console balance
-takes the `~` off the amount until its cycle ends, never off an assumed date. Its harm is real: on a day that comes too
-early the line jumps back to the whole grant. Dropping the assumption altogether is the stricter choice, left to the
-maintainer.
+**3. The assumed renewal day was wrong, and now nothing is assumed.** h #g343 took day 26 from the Max login's
+`subscriptionCreatedAt`; the Console shows the credit running from 2026-12-12 (the day it was claimed) to 2027-01-03.
+Nothing local knows better: the 20 fields of `oauthAccount` hold no billing day, and `~/.claude.json`'s
+`apiCreditLinkStatusCache` holds only when Claude Code may ask about linking (`eligibleSince`, `nextAskAt`, `asks`). A
+first version of this fix kept the guess and marked it with a `~`. The maintainer decided against it the same night,
+verbatim: "dont assume credit i guess do the fixes". So the prefill is gone with everything that fed it
+(`planPrefill`, `readPlanLogin`: no plan field of any `.claude.json` is read for this any more), and a figure says what
+it is counted from (`creditPeriod`):
+
+| basis | when | the line |
+|---|---|---|
+| `balance` | a `consoleBalanceUsd`, until the `renewalDay` the operator named; with none, for good | `$72.36 of $100 left · resets 01-03`; `$72.36 left · balance 3d old` |
+| `grant` | `grantUsd` and `renewalDay`, no balance read since the last renewal | `$100.00 left · unconfirmed` |
+| `spent` | anything less, `true` and `{}` included | `$27.65 spent this month (UTC)` |
+
+- A new credit is never known to have arrived. The grant after a renewal is the operator's own statement, so it is shown,
+  and marked until a newer balance is set. `grant` is marked in the first cycle too: no balance was read in it either.
+- The spent period is the calendar month in UTC, because the Console's Spend limits page uses it ("$27.65 spent, Resets
+  Jan 1, 2027 (UTC)"), so it needs no assumption and the two can be compared. It never says left and names no reset.
+- An old config that relied on the prefill is no error and no WARN: it gets the spent line, and the doctor says in one
+  sentence what to set and that the Console's Billing page has it (remaining balance, total, "Expires on").
+- Every figure carries the UTC month's spend beside its own, so the sidebar, which reads only the store, can roll over by
+  itself when a period ends.
+- The store moved to `api-credit.v2.json`. An opencode process still running an older build writes its miscounted figure
+  to `api-credit.json` after every turn, the newest write wins, and its shape has no basis. The old file is left alone.
+
+The maintainer's own settings (`grantUsd` 100, `renewalDay` 3, a balance of $72.36 read at 2026-12-23T03:41:02+01:00),
+over the real transcripts: `api · $27.47 of $100 left · 01-03` later the same day, the lanes having spent $44.89 since
+the reading, and from 2027-01-03 `$100.00 of $100 left · unconfirmed · resets 02-03`.
 
 Tests: `test/carry-marks.test.ts` (new, portable, 6), five in `test/api-credit-ledger.test.ts` over the real carry (its
 copies get a clone's birth time through `utimes`, which moves the birth back on APFS) and one for the running turn,
-three in `test/account-transcript.test.ts`, one each in `test/api-credit.test.ts`, `test/api-credit-sidebar.test.ts`
-and `test/api-credit-stream.test.ts` (a real `doStream` whose fake CLI holds its `result` back), and the doctor's. With
+three in `test/account-transcript.test.ts`, one in `test/api-credit-stream.test.ts` (a real `doStream` whose fake CLI
+holds its `result` back), and for the third part `test/api-credit.test.ts`, `test/api-credit-sidebar.test.ts`, the
+ledger's settings, the maintainer's own over their renewal on an injected clock, and the doctor's section. With
 the mark lookup switched off the five carry tests fail; with a move marked like a carry the move test fails; without
 the parser's call the stream test fails.
