@@ -15904,3 +15904,40 @@ Measured by the contributor on Windows 11 with opencode 2.5.1 in OpenChamber 2.1
 answered once (444 characters), opencode took the summary, no compaction process started, and the subagent carried
 out its task. Not measured here: a live opencode 2 run, the nudge path (the first answer passes now), and opencode 1.
 Tests: `test/compaction-pending-prompt.test.ts`.
+
+## Every proxy reply closes its connection (2026-12-23)
+
+h #g348. PR #224 by @army113. Proxied calls failed now and then with `ECONNRESET: The socket connection was closed
+unexpectedly` and worked on a retry; the failed call never reached the proxy (no `proxy-mcp tool call received` line,
+no tool part in opencode), so nothing ran and an edit or a write landed only when the model tried again. The likely
+cause is oven-sh/bun#45138: Bun's `fetch`, which the Claude CLI's MCP client runs on, pools keep-alive sockets and can
+send a POST on one the server is closing for idleness, and it retries a GET in that case but not a POST. The Bun fix,
+oven-sh/bun#45497, was closed unmerged. The PR sends `Connection: close` on every reply, from the top of the handler,
+and `openEventStream` sends `close` instead of `keep-alive`, which had undone it for SSE.
+
+Measured by the contributor on Windows 11 with opencode 2 in OpenChamber: 43 of 439 proxied calls in three sessions
+failed this way without the header, none of about 21,700 over ten days with it.
+
+Measured in review on this Mac. The mechanism, with Bun 1.4.4's `fetch` posting to a minimal `node:http` server whose
+idle close was cut to 200 ms (`keepAliveTimeout` 200, `keepAliveTimeoutBuffer` 0; the defaults are 5,000 and 1,000 on
+Node 24.22.2, and Bun's `node:http` reports the same) and a gap of 185 to 215 ms between POSTs: under Node, 3 of 200
+POSTs failed with `ECONNRESET ... The socket connection was closed unexpectedly` over 101 connections; under Bun as the
+server, 3 of 200 over 95. With `Connection: close`, 0 of 200 on both, one connection per request. With the timeout
+left at its default and only the buffer in play (gaps of about 200 ms), nothing ever closed and 200 POSTs shared one
+socket, so the race needs a gap near the server's idle close (6 s by default).
+
+The real client, Claude Code 2.1.346 and again 2.1.356 (the same counts) with `--bare` and no message sent (so no model call), against the plugin's own
+proxy server: after `initialize`, `mcp_status`, then `mcp_reconnect` twice after 7 s of idle each, the server was
+connected with its 8 tools every time, 12 replies on 12 sockets with the header; with the header stripped (master's
+behaviour) the same 12 replies used 3 sockets, a new one after each idle because the server had closed the old one.
+The race itself did not occur in that run, as expected of a timing race.
+
+What it does not change, read and tested: the header ends the socket after the reply, never during it. Both streamed
+replies stay chunked, so a call held past the server's idle close still gets its keepalive comments (SSE) or
+whitespace (JSON) and its envelope; hang-up detection is `res` `close` before `writableFinished`, so a client that drops
+a held call still flips its channel closed and the late-result recovery (h #g119, `pendingProxyCompletions`) is
+unchanged; the guards run before `readBody` as before, and `reject` always sent `close` and destroys the socket on
+`finish`. The cost is one loopback TCP connection per request (not timed). Review added a test with a keep-alive
+client agent: a call held 150 ms with a 20 ms keepalive keeps its socket and its comments until the result, and the
+next call on the same agent gets a new socket (on master the agent reuses it). Not measured: a live opencode run on
+this Mac, Windows.
