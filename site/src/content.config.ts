@@ -41,6 +41,7 @@ export const collections = {
       pattern: [
         'docs/**/[^_]*.md',
         '!docs/agents-history.md',
+        '!docs/agents/**',
         `${LANDING_PAGE}.mdx`,
         `${NOT_FOUND_PAGE}.mdx`,
       ],
