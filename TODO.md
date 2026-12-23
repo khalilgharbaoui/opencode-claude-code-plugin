@@ -99,13 +99,6 @@
 
 ## Backlog
 
-- 2026-12-23: the sidebar's API credit figure stands still during a long turn. It is read again only after a turn's
-  `result` (`noteApiCreditResult`), so one turn of 46 calls plus two subagents left it 9 minutes and $10 behind
-  ($1.45 left shown, $8.96 over by the transcripts). Maintainer, verbatim: "why is sidebar API not showing right
-  remaining credits?". Read it again while a turn runs too (per API call, at most every 30 s or so; the read is
-  incremental), and show when the figure is from. Also: say in the line or the docs that the grant is assumed ($100
-  off the Max 5x login) until `consoleBalanceUsd` is set.
-
 - 2026-12-23, found at the release merge, low, not measured: `claudeSettingsFiles` (h #g354) de-duplicates by path
   string only, while every account's `settings.json` is a link to `~/.claude/settings.json`
   (`SHARED_CAPABILITY_ITEMS`), so with `accounts` set one hook matcher or `sandbox.enabled` is reported once per
@@ -394,14 +387,21 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-- 2026-12-23: the last two items of the December wave, each in its own lane, for v0.86.0 (maintainer, verbatim "yes
-  do it please once the dust is settled"): continuing a terminal `claude` session in opencode (`occ-terminal`, branch
-  `feat/terminal-sessions`, h #g356) and the subagent startup stall in large sessions (`occ-stall`, branch
-  `perf/subagent-startup-stall`, h #g357). Started and
-  paused within minutes the same night, nothing written yet: they ran on the `api` login, whose monthly credit was
-  used up by our own count. Resume `ses_d5f44b2b0ffeeZKZnJ1BfdSkJL` (terminal) and `ses_d5f44b2afffeyZ53Gm7auC9jnr`
-  (stall) on the login the maintainer names. The rest of the wave shipped in v0.85.0 (see Done). Still open from it: the
-  oh-my-opencode doctor warning, and opencode v2.6.7, tagged but not read.
+- 2026-12-23: three lanes for v0.86.0, all on the `api` login (maintainer, verbatim: "i want to finish api credits will
+  get new ones soon"; the Console read $72.36 of $100 left at 03:41, expiring 2027-01-03, no payment method):
+  - continuing a terminal `claude` session in opencode (`occ-terminal`, branch `feat/terminal-sessions`, h #g356,
+    `ses_d5f44b2b0ffeeZKZnJ1BfdSkJL`) and the subagent startup stall in large sessions (`occ-stall`, branch
+    `perf/subagent-startup-stall`, h #g357, `ses_d5f44b2afffeyZ53Gm7auC9jnr`); maintainer, verbatim "yes do it please
+    once the dust is settled". Paused for a few minutes the same night because our own count said the credit was gone.
+  - the sidebar's API credit figure is wrong (`occ-credit`, branch `fix/api-credit-carried`, h #g358). Maintainer,
+    verbatim: "why is sidebar API not showing right remaining credits?". Measured against the Console ($27.65 spent):
+    the ledger said $113.63. (a) A conversation carried in from another login (h #g218) is counted from its first
+    call: h #g343 trusted the copy's birth time to be the carry's time, but the copies opencode really made keep the
+    SOURCE's birth time (three of three), so $90 of `default` calls were billed to `api`. (b) The figure is read
+    again only after a turn's `result`, so a long turn left it 9 minutes and $10 behind. (c) The assumed renewal day
+    (26, off the Max login's subscription date) was wrong: the grant runs 2026-12-12 to 2027-01-03.
+  Still open from the wave shipped in v0.85.0: the oh-my-opencode doctor warning, and opencode v2.6.7, tagged but not
+  read.
 
 ## Done
 
