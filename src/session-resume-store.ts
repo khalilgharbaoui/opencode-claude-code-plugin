@@ -8,6 +8,7 @@ import {
   DIGEST_VERSION,
   continuesRecordedConversation,
   conversationDigests,
+  digestOfChain,
   shapeOfChain,
   forkSiblingSignature,
   modelSiblingSignature,
@@ -109,7 +110,8 @@ function isDigest(value: unknown): value is ForkMessageDigest {
   return (
     !!entry &&
     (entry.role === "user" || entry.role === "assistant" || entry.role === "tool") &&
-    typeof entry.digest === "string"
+    typeof entry.digest === "string" &&
+    (entry.images === undefined || typeof entry.images === "string")
   )
 }
 
@@ -239,7 +241,7 @@ export function recordResumePoint(
     (current.carried === true) === carried &&
     current.version === DIGEST_VERSION &&
     current.chain.length === chain.length &&
-    current.chain.every((entry, i) => entry.digest === chain[i].digest)
+    current.chain.every((entry, i) => entry.digest === chain[i].digest && entry.images === chain[i].images)
   ) {
     return
   }
@@ -369,7 +371,7 @@ export function findResumePoint(opts: {
   } else if (record.cliPath !== opts.cliPath) {
     return refuse("another-claude-binary")
   }
-  if (!continuesRecordedConversation(record.chain, opts.prompt, { version: record.version ?? 1 })) {
+  if (!continuesRecordedConversation(digestOfChain(record.chain), opts.prompt, { version: record.version ?? 1 })) {
     return refuse("conversation-changed")
   }
   if (!existsSync(opts.transcriptPath(record.claudeSessionId, foreign?.configDir ?? opts.configDir))) {
@@ -454,7 +456,7 @@ export function findForkResumePoint(opts: {
     }
     if (best && (record.chain.length < best.matched ||
       (record.chain.length === best.matched && record.updatedAt <= best.updatedAt))) continue
-    if (!continuesRecordedConversation(record.chain, opts.prompt, { version: record.version ?? 1 })) {
+    if (!continuesRecordedConversation(digestOfChain(record.chain), opts.prompt, { version: record.version ?? 1 })) {
       refusal = "conversation-changed"
       continue
     }
@@ -628,7 +630,7 @@ export function findSiblingResumePoint(opts: {
 
     if (
       !record.shape ||
-      !continuesRecordedConversation(record.shape, opts.prompt, {
+      !continuesRecordedConversation(digestOfChain(record.shape), opts.prompt, {
         assistantContent: false,
         version: record.version ?? 1,
       })

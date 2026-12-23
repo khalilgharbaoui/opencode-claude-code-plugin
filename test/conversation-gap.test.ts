@@ -17,6 +17,7 @@ import {
   _resetServedConversations,
   classifyConversationChange,
   CONVERSATION_REWOUND_MARKER,
+  findForkCheckpoint,
   findMissedMessages,
   forgetServedConversation,
   MAX_SERVED_CONVERSATIONS,
@@ -26,6 +27,7 @@ import {
 import { createClaudeCode } from "../src/index.js"
 import { configureLogger, _resetLoggerForTests } from "../src/logger.js"
 import { getPendingProxyCalls, resolvePendingProxyCallById } from "../src/proxy-broker.js"
+import { IMAGE_REMOVED_TEXT } from "../src/session-fork.js"
 import {
   deleteActiveProcessAndWait,
   deleteClaudeSessionId,
@@ -286,6 +288,98 @@ test("opencode's own system-reminder is part of the message and still catches an
   assert.equal(change?.kind, "rewound", "an opencode reminder is never stripped")
 })
 
+// Past 25 MiB of images in one request opencode replaces the oldest with a
+// note, so messages already in the history change under a live session.
+const image = (data: string) => ({ type: "file" as const, mediaType: "image/jpeg", data })
+const removed = { type: "text" as const, text: IMAGE_REMOVED_TEXT }
+const shows = (text: string, ...parts: unknown[]) => ({
+  role: "user" as const,
+  content: [{ type: "text" as const, text }, ...parts],
+})
+
+test("images opencode took out of the request are not a rewind (h #g363)", () => {
+  _resetServedConversations()
+  const served = p([u("one"), a("A1"), shows("two", image("AAAA"), image("BBBB")), a("A2"), shows("three", image("CCCC"))])
+  recordServedConversation("k", served)
+  const after = (two: unknown, ...more: unknown[]) =>
+    p([u("one"), a("A1"), two, a("A2"), shows("three", image("CCCC")), a("A3"), ...more, u("four")])
+  assert.equal(classifyConversationChange("k", after(shows("two", removed, removed))), null)
+  assert.equal(classifyConversationChange("k", after(shows("two", removed, image("BBBB")))), null)
+
+  // A real change under a cut is still one.
+  for (const two of [
+    shows("two, edited", removed, removed),
+    shows("two", removed),
+    shows("two", removed, removed, removed),
+    shows("two", removed, image("DDDD")),
+  ]) {
+    const change = classifyConversationChange("k", after(two))
+    assert.equal(change?.kind, "rewound", JSON.stringify(two))
+    assert.equal((change as any).sharedMessages, 2)
+  }
+})
+
+test("a tool image's own message leaving at a cut is neither a rewind nor missed (h #g363)", () => {
+  _resetServedConversations()
+  const call = {
+    role: "assistant",
+    content: [{ type: "tool-call", toolCallId: "c", toolName: "shot", input: {} }],
+  }
+  const result = (...value: unknown[]) => ({
+    role: "tool",
+    content: [{ type: "tool-result", toolCallId: "c", toolName: "shot", output: { type: "content", value } }],
+  })
+  const said = { type: "text", text: "shot 1" }
+  const media = shows("Attached media from tool result:", image("AAAA"))
+  recordServedConversation("k", p([u("one"), call, result(said), media, a("A1"), u("two")]))
+  assert.equal(
+    classifyConversationChange("k", p([u("one"), call, result(said, removed), a("A1"), u("two"), a("A2"), u("three")])),
+    null,
+  )
+
+  // The session's own reply to "one" ran the tool. The message carrying its
+  // image is a user message nobody typed, so it is no missed one either.
+  recordServedConversation("k", p([u("one")]))
+  assert.equal(classifyConversationChange("k", p([u("one"), call, result(said), media, a("A1"), u("two")])), null)
+
+  // And the missed stretch is still cut out of the prompt in the right place.
+  const missed = findMissedMessages(
+    "k",
+    p([u("one"), call, result(said), media, a("A1"), u("two"), a("A2"), u("three")]),
+  )
+  assert.deepEqual(missed?.messages.map((m: any) => m.content[0].text), ["two", "A2"])
+})
+
+test("a checkpoint is still found after a cut (h #g363)", () => {
+  _resetServedConversations()
+  const parent = `/w::m::tools::ses_a::context=["claude-code",null]`
+  const fork = `/w::m::tools::ses_b::context=["claude-code",null]`
+  const served = (one: unknown) => p([u("zero"), a("A0"), shows("one", one)])
+  recordServedConversation(parent, served(image("AAAA")), {
+    claudeSessionId: "claude-1",
+    messageUuid: "uuid-1",
+    cliPath: "/opt/claude",
+    replyText: "A1",
+  })
+  recordServedConversation(parent, p([...served(image("AAAA")), a("A1"), u("two")]))
+
+  // "two" is undone in a thread whose first image has been removed by now.
+  const change = classifyConversationChange(parent, p([...served(removed), a("A1"), u("two, again")]))
+  assert.equal(change?.kind, "rewound")
+  assert.equal((change as any).checkpoint?.messageUuid, "uuid-1")
+
+  // And so is the turn another opencode session was forked from.
+  const found = (one: unknown) =>
+    findForkCheckpoint({
+      sessionKey: fork,
+      prompt: p([...served(one), a("A1"), u("elsewhere")]),
+      cliPath: "/opt/claude",
+      replyText: "A1",
+      isBusy: () => false,
+    })
+  assert.equal(found(removed)?.checkpoint.messageUuid, "uuid-1")
+  assert.equal(found(image("BBBB")), null, "another image is another conversation")
+})
 test("a removed stretch with no user message in it is never a rewind", () => {
   _resetServedConversations()
   // The chain a tool-result turn records: the call, then its result.
@@ -692,6 +786,30 @@ test("a dcp warning moving onto an earlier message keeps the process and writes 
   }
 })
 
+test("an image removed from the request keeps the process and writes no note (h #g363)", async () => {
+  _resetServedConversations()
+  const f = fixture()
+  try {
+    const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    const picture = { type: "file", mediaType: "image/png", data: PNG }
+    await f.turn("build", [u("first message")])
+    await f.turn("build", [u("first message"), a("A1"), shows("what is this", picture)])
+    const third = await f.turn("build", [
+      u("first message"), a("A1"), shows("what is this", removed), a("A2"), shows("and this", picture),
+    ])
+
+    const sent = f.envelopes()
+    assert.equal(sent.length, 3)
+    const [one, two, three] = sent
+    assert.equal(two.pid, one.pid, "the first two turns share a process")
+    assert.equal(three.pid, one.pid, "the cut kept the same claude process")
+    assert.equal(historyBlock(three.stdin), null, "nothing was replayed as text")
+    assert.equal(missedBlock(three.stdin), null)
+    assert.equal(countNotes(third.text), 0, third.text)
+  } finally {
+    await f.cleanup()
+  }
+})
 test("a compacted thread keeps its process: a shared prefix of zero is not a rewind", async () => {
   _resetServedConversations()
   const f = fixture()

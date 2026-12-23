@@ -103,7 +103,6 @@
 entries below and in the vault's `Future Features.md`.
 
 1. The summary sent twice after a `/compact` on opencode 2 (h #g361).
-2. Many images in one chat read as a rewind and drop the Claude session (h #g332); deferred 2026-11-30, needs a live measurement.
 3. A read deny with a comma in its pattern is split by Claude Code and does not hold (h #g331).
 4. The effort Claude really uses shown for Opus 5.6 and Sonnet 5.6 when none is set, `defaultVariant` (h #g351).
 5. Agent files in subfolders get none of the plugin's keys (h #g332).
@@ -208,15 +207,6 @@ Everything else is small, a check, or waits on something outside this repository
   with Enter); the managed-settings question that now opens on "No, exit Claude Code" (2.1.339, only where an
   organization pushes managed settings); and 2.1.345's startup notice that fast mode draws from usage credits.
   The dialogs' key hints are lower case since 2.1.341, which the case-insensitive classifier already covers.
-- 2026-11-30, from h #g332 (opencode 2.4.3 and 1.19.6): deferred by the maintainer, 2026-11-30, verbatim: "Later (Recommended)", to be fixed after a live measurement. opencode bounds the images a request carries. Past
-  25 MiB of inline images the oldest are replaced with one text part ("[This image was removed to reduce the
-  request size ...]") until the rest fit 15 MiB; opencode 2 since 2026-07-31 (#39929, cut made stable in #56983),
-  opencode 1 from 1.19.6. That rewrites a message already in the history, and the plugin's message digest holds an
-  image's bytes, so `classifyConversationChange` reads `rewound` (checked: `sharedMessages: 2, removedMessages: 4,
-  removedUserMessages: 2` when the first image was replaced), ends a healthy `claude`, drops its session and
-  replays, again at each later cut; a restart's resume (strict chain) is refused the same way. Proposed: digest an
-  image part and that exact placeholder alike in the shape chain (and the checkpoint anchor), a `DIGEST_VERSION`
-  bump with old records compared as before. Needs the maintainer's call, then a live session past 25 MiB.
 - 2026-11-30, from h #g332: opencode 2.4.3's `session.generate` takes `history: false`, `system`, `model` and a
   forced `output` tool (`respond`, by `toolChoice`), for Code Mode's `agent()` and `llm()` behind the
   `codemode_agents` flag. Such a request still arrives as `kind: "generate"` with the session's affinity, so the

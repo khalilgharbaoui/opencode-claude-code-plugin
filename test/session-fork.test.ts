@@ -25,9 +25,13 @@ import type {
 import {
   _resetForkFingerprints,
   conversationDigests,
+  digestOfChain,
   findForkParent,
   forkSiblingSignature,
+  IMAGE_REMOVED_TEXT,
   recordForkFingerprint,
+  sameChain,
+  shapeOfChain,
   splitForkHistory,
 } from "../src/session-fork.js"
 import {
@@ -351,6 +355,125 @@ test("version 2 hashes dcp's context-limit warning as text, so a version 2 recor
   assert.deepEqual(conversationDigests(plain, { version: 2 }), conversationDigests(plain))
 })
 
+// ---------------------------------------------------------------------------
+// Images opencode takes out of a long request (h #g363). The shapes are the
+// ones opencode 2.5.1 and 2.6.7 handed this provider before and after a cut.
+// ---------------------------------------------------------------------------
+
+const image = (data: string) => ({ type: "file", mediaType: "image/jpeg", data })
+const removed = { type: "text", text: IMAGE_REMOVED_TEXT }
+const userParts = (...content: unknown[]) => ({ role: "user", content }) as any
+const resultItems = (...value: unknown[]) =>
+  ({
+    role: "tool",
+    content: [{ type: "tool-result", toolCallId: "c", toolName: "shot", output: { type: "content", value } }],
+  }) as any
+const toolMedia = (...images: unknown[]) =>
+  userParts({ type: "text", text: "Attached media from tool result:" }, ...images)
+const same = (a: any[], b: any[]) =>
+  sameChain(digestOfChain(conversationDigests(a as any)), digestOfChain(conversationDigests(b as any)))
+
+test("an image and the note opencode leaves for it are the same message (h #g363)", () => {
+  assert.equal(
+    IMAGE_REMOVED_TEXT,
+    "[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]",
+  )
+  const text = { type: "text", text: "Compare these." }
+  const whole = [userParts(text, image("AAAA"), image("BBBB"))]
+  assert.ok(same(whole, [userParts(text, removed, image("BBBB"))]), "one of two removed")
+  assert.ok(same(whole, [userParts(text, removed, removed)]), "both removed")
+  assert.ok(same([userParts(text, removed, image("BBBB"))], whole), "and an image that came back")
+
+  // What is not a cut stays a difference.
+  assert.ok(!same(whole, [userParts(text, image("AAAA"))]), "an image taken out by hand")
+  assert.ok(!same(whole, [userParts(text, image("AAAA"), image("BBBB"), image("CCCC"))]), "an image added")
+  assert.ok(!same(whole, [userParts(text, image("AAAA"), image("CCCC"))]), "an image swapped")
+  assert.ok(!same(whole, [userParts(text, removed, image("CCCC"))]), "an image swapped beside a removed one")
+  assert.ok(!same(whole, [userParts(text, image("BBBB"), image("AAAA"))]), "two images in the other order")
+  assert.ok(!same(whole, [userParts({ type: "text", text: "Describe these." }, removed, removed)]), "an edited text")
+  assert.ok(!same(whole, [userParts(removed, removed, text)]), "images moved within the message")
+
+  // Only opencode's exact words stand for an image.
+  const otherWords = { type: "text", text: IMAGE_REMOVED_TEXT.replace("no longer visible", "gone") }
+  assert.ok(!same(whole, [userParts(text, otherWords, image("BBBB"))]))
+  // And a PDF is not one: opencode words that note differently.
+  const pdf = { type: "file", mediaType: "application/pdf", data: "AAAA" }
+  assert.ok(!same([userParts(text, pdf)], [userParts(text, removed)]))
+})
+
+test("a cut that moves a tool image's note into its result keeps the chain (h #g363)", () => {
+  const ask = userText("Take a shot.")
+  const call = { role: "assistant", content: [{ type: "tool-call", toolCallId: "c", toolName: "shot", input: {} }] }
+  const said = (text: string) => ({ type: "text", text })
+  const thread = (...middle: unknown[]) => [ask, call, ...middle, assistantText("Done."), userText("Next.")]
+
+  // opencode 2: the image arrives in a user message of its own, which a cut
+  // takes away while the tool result gains the note.
+  const before = thread(resultItems(said("shot 1")), toolMedia(image("AAAA")))
+  assert.ok(same(before, thread(resultItems(said("shot 1"), removed))))
+  // opencode 1.19.6 leaves the note in that user message.
+  assert.ok(same(before, thread(resultItems(said("shot 1")), toolMedia(removed))))
+  assert.equal(conversationDigests(before as any).length, 5, "nobody typed that message, so it is no entry")
+
+  // Two images from one result, one of them removed.
+  const two = thread(resultItems(said("shots")), toolMedia(image("AAAA"), image("BBBB")))
+  assert.ok(same(two, thread(resultItems(said("shots"), removed), toolMedia(image("BBBB")))))
+  assert.ok(same(two, thread(resultItems(said("shots"), removed, removed))))
+
+  // Two results in a row share one such message; each note goes to its own.
+  const run = thread(
+    resultItems(said("shot 1")),
+    resultItems(said("shot 2")),
+    toolMedia(image("AAAA"), image("BBBB")),
+  )
+  assert.ok(same(run, thread(resultItems(said("shot 1"), removed), resultItems(said("shot 2")), toolMedia(image("BBBB")))))
+  assert.ok(same(run, thread(resultItems(said("shot 1"), removed), resultItems(said("shot 2"), removed))))
+
+  // A result that was nothing but the image.
+  const only = {
+    role: "tool",
+    content: [
+      {
+        type: "tool-result",
+        toolCallId: "c",
+        toolName: "shot",
+        output: { type: "text", value: "Media attached in the following user message." },
+      },
+    ],
+  }
+  assert.ok(same(thread(only, toolMedia(image("AAAA"))), thread(resultItems(removed))))
+
+  // Still a comparison of content.
+  assert.ok(!same(before, thread(resultItems(said("shot 2"), removed))), "another result")
+  assert.ok(!same(before, thread(resultItems(said("shot 1")), toolMedia(image("BBBB")))), "another image")
+  assert.ok(!same(before, thread(resultItems(said("shot 1")))), "no image and no note")
+  const typed = [...before.slice(0, 3), userParts(...toolMedia(image("AAAA")).content, said("and mine")), ...before.slice(4)]
+  assert.equal(conversationDigests(typed as any).length, 6, "a message with anything else in it was typed")
+})
+
+test("the shape chain holds images the way the strict one does (h #g363)", () => {
+  const prompt = [
+    userParts({ type: "text", text: "Look." }, image("AAAA")),
+    { role: "assistant", content: [{ type: "tool-call", toolCallId: "c", toolName: "shot", input: {} }] },
+    resultItems({ type: "text", text: "shot 1" }),
+    toolMedia(image("BBBB")),
+    { role: "assistant", content: [{ type: "text", text: "Here." }, image("CCCC")] },
+    userText("Thanks."),
+  ] as any
+  const strict = conversationDigests(prompt)
+  assert.deepEqual(shapeOfChain(strict), conversationDigests(prompt, { assistantContent: false }))
+  assert.equal(strict.filter((entry) => entry.images).length, 3)
+})
+
+test("version 3 hashes image bytes, and a conversation without images reads the same in version 4 (h #g363)", () => {
+  const text = { type: "text", text: "Look." }
+  const v3 = (prompt: any) => conversationDigests(prompt, { version: 3 })
+  assert.notDeepEqual(v3([userParts(text, image("AAAA"))]), v3([userParts(text, removed)]))
+  assert.equal(v3([toolResult("shot 1"), toolMedia(image("AAAA"))]).length, 2, "the media message was an entry")
+  assert.ok(v3([userParts(text, image("AAAA"))]).every((entry) => entry.images === undefined))
+  const plain = [userText("Explain the cache."), assistantText("It stores the prefix."), toolResult("total 0")] as any
+  assert.deepEqual(v3(plain), conversationDigests(plain), "so its resume record survives the upgrade")
+})
 test("findForkParent matches a fork taken at the parent's end", () => {
   _resetForkFingerprints()
   recordForkFingerprint(keyFor("ses_parent"), PARENT_PROMPT, CLI_A)

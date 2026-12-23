@@ -17095,3 +17095,51 @@ was the model. The settings file with a finding was reported once with two accou
 
 **Not run.** oh-my-opencode beside the plugin in a live opencode 1 (`opencode1` ignores scratch XDG directories, and
 its code was not to be run), a live compaction on opencode 1, and the hard link on Windows outside the CI job.
+
+## Many images in one chat, and the resume store (2026-12-23)
+
+h #g363. Two backlog items the maintainer approved the same day ("yes all fixes above seem nice and good"): the image
+bound of h #g332 and the store of h #g357. No model was called and nothing was spent: a fake `claude`, or the real one
+against a fake API on 127.0.0.1 with a made-up key.
+
+**1. An image opencode removed read as a rewind.** Measured first, as the maintainer had asked: opencode 2.6.7 and
+2.5.1, each a private `serve` in scratch XDG directories, plugin 0.86.1 from a build that also logged the structure of
+every prompt, images of 4.2 MB base64 each.
+
+What a cut looks like (the same on both versions):
+- Past 25 MiB (26,214,400 characters) of inline images in one request, the oldest are replaced until the rest fit
+  15 MiB. One text part per image, in the image's place: two images in one message leave two. The text is word for word
+  the same in the sources of 1.19.6, 2.5.1 and 2.6.7 and in both live runs.
+- Images from tool results reach this provider in a user message of their own, `Attached media from tool result:` and
+  the files, after the results. On opencode 2 the note goes into the tool result the image came from (one more text item
+  in its `content`), and that user message gets shorter or disappears. So the chain of messages gets shorter too, and
+  counting an image and its note alike, the fix the backlog proposed, would not have been enough. 1.19.6 leaves the
+  note in the user message (read in its source; not installed here).
+- A result that was nothing but media reads `Media attached in the following user message.` before a cut.
+- opencode 2 has notes for PDFs, audio and video as well, in other words. Not covered: they read as an edit, as before.
+
+What the plugin did, four chats (images by hand; by hand with a restart before the cut; tool images; tool images with a
+restart before the cut):
+
+| | 0.86.1 | with the fix |
+|---|---|---|
+| images opencode removed, over all requests | 52 | 52 |
+| `claude` processes started | 8 | 6 (four chats, two restarts) |
+| thread replayed as text | 4 (two cuts, two restarts) | 0 |
+| restarts that resumed | 0 of 2 | 2 of 2 |
+
+A replay held none of the earlier images. The tool images were cut in the middle of a turn, on a step that answers the
+session's own call, where the rewind check does not run, so that chat showed the bug only after its restart.
+
+What Claude still holds: Claude Code 2.1.356, 60 turns with one 4.4 MB image each, sent all 60 images on the last
+request. It shrinks an image to about 0.6 MB, so that request was 38 MB where opencode would have counted 264 MB. Its
+session keeps what opencode has long removed, which is why keeping the session is right. Not measured: what it does when
+the real API refuses a request that size (the binary names a retry with media stripped, `tengu_media_block_strip_retry`).
+
+The fix, `DIGEST_VERSION` 4: images sit beside a message's digest, in order, and two lists match when each pair is the
+same image or either side is a removed one. The backlog's version (image and note digested alike) would have hidden one
+image swapped for another; this one still sees it, and an image added, taken out or moved. What it cannot see is a swap
+where one side is already a note. An edit makes its message the newest and opencode removes the oldest first, so that
+takes an edit of an old message in a thread that is over the bound again right after it. Records of versions 1 to 3 are
+compared as they were written, so a chat with images that was recorded by an older build replays once if its first cut
+falls on the restart that installs this one. Nothing else in `src/` compares image bytes.

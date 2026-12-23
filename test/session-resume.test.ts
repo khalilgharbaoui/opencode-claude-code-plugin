@@ -23,7 +23,7 @@ import {
   recordResumePoint,
   resumeStorePath,
 } from "../src/session-resume-store.js"
-import { DIGEST_VERSION, conversationDigests } from "../src/session-fork.js"
+import { DIGEST_VERSION, IMAGE_REMOVED_TEXT, conversationDigests } from "../src/session-fork.js"
 import { encodeCwd } from "../src/claude-session-bun.js"
 import {
   _forgetClaudeSessionIdInMemory,
@@ -209,6 +209,60 @@ test("a record written before the digest version is compared the way it was buil
   }
 })
 
+/** A conversation with an image in it, whole and as opencode sends it after a cut. */
+const look = (part: unknown) =>
+  ({ role: "user", content: [{ type: "text", text: "What is this?" }, part] }) as any
+const IMAGE = { type: "file", mediaType: "image/jpeg", data: "AAAA" }
+const REMOVED = { type: "text", text: IMAGE_REMOVED_TEXT }
+const imageBefore = (part: unknown) => [...BEFORE.slice(0, 3), look(part)] as any
+const imageAfter = (part: unknown) =>
+  [...imageBefore(part), assistantText("A cat."), userText("Sure?")] as any
+
+test("an image opencode took out of the request is not a changed conversation (h #g363)", () => {
+  const { dir, transcript } = scratchStore()
+  try {
+    recordResumePoint("key-image", "claude-image", imageBefore(IMAGE), CLI)
+    writeFileSync(transcript("claude-image"), "")
+    _setResumeStorePath(resumeStorePath())
+    assert.deepEqual(find("key-image", imageAfter(REMOVED), transcript), { claudeSessionId: "claude-image", matched: 3 })
+    assert.deepEqual(find("key-image", imageAfter(IMAGE), transcript), { claudeSessionId: "claude-image", matched: 3 })
+    assert.equal(find("key-image", imageAfter({ ...IMAGE, data: "BBBB" }), transcript), undefined, "a swapped image")
+    assert.equal(find("key-image", [...BEFORE.slice(0, 3), userText("What is this?"), ...imageAfter(IMAGE).slice(4)], transcript), undefined, "an image taken out by hand")
+  } finally {
+    _setResumeStorePath(null)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("a version 3 record with an image in it is still compared as version 3 (h #g363)", () => {
+  const { dir, transcript } = scratchStore()
+  try {
+    mkdirSync(join(dir, "state"), { recursive: true })
+    writeFileSync(
+      resumeStorePath(),
+      JSON.stringify({
+        version: 1,
+        sessions: {
+          "key-image": {
+            claudeSessionId: "claude-image",
+            cliPath: CLI,
+            chain: conversationDigests(imageBefore(IMAGE), { version: 3 }),
+            shape: conversationDigests(imageBefore(IMAGE), { assistantContent: false, version: 3 }),
+            version: 3,
+            updatedAt: Date.now(),
+          },
+        },
+      }),
+    )
+    writeFileSync(transcript("claude-image"), "")
+    _setResumeStorePath(resumeStorePath())
+    assert.deepEqual(find("key-image", imageAfter(IMAGE), transcript), { claudeSessionId: "claude-image", matched: 3 })
+    assert.equal(find("key-image", imageAfter(REMOVED), transcript), undefined, "it hashed the bytes")
+  } finally {
+    _setResumeStorePath(null)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 test("every mismatch falls back to the replay", () => {
   const { dir, transcript } = scratchStore()
   try {
