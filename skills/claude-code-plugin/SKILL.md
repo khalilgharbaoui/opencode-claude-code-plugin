@@ -1903,8 +1903,9 @@ Claude Code stream events the plugin now surfaces without debug logging: a rate-
 rejection, a context compaction the CLI did on its own, a `result` subtype other than
 `success` (which now finishes the turn as an error, not a clean stop; so does a
 `success` result with `is_error`, an API error such as a 529 the CLI gave up on after
-its own retries, its sentence shown once), and a failed
-CLI-executed tool (forwarded with the error flag, so the row renders as failed). A
+its own retries, its sentence shown once), a reply that stopped on
+`schema_enforcement_failed` (an error too, under a `▌ **claude code error:**` note), and a
+failed CLI-executed tool (forwarded with the error flag, so the row renders as failed). A
 failed MCP server at session start, an `--mcp-config` entry the CLI skipped, and an
 `apiKeySource` that means API-key billing each warn once per identity per process.
 None of these are actions the plugin may take on the user's behalf; enabling paid
@@ -1987,6 +1988,7 @@ Prefer the doctor: it needs no logging change and no restart.
 | `AGENTS.md` (or a `CLAUDE.md` copying it) reaches Claude twice, once in the system prompt and once as Claude Code's own memory | Claude Code 2.1.277+ reads `AGENTS.md` itself; an older plugin did not tell it to skip its copy | Upgrade. The plugin now passes `claudeMdExcludes` for any file whose whole text the system prompt holds (INFO `claude code skips its own copy of instruction files the system prompt holds`), never for a file with an `@` import, and on a resume only while the conversation already holds that text. Not on the interactive transport or Windows |
 | "What does the plugin actually think is going on?" | Startup diagnostics go to a log that is off by default | Run `/claude-code-doctor` in the session; paste that instead of the log |
 | A turn ended with no answer and nothing said why | The CLI's `result` carried a failure subtype, or a rate limit was rejected | Both are now written into the transcript as `▌` lines; read the subtype or the limit reason there |
+| `▌ **claude code error:** Claude's reply ended with schema_enforcement_failed` | The API stopped the reply because it did not match its JSON schema (structured outputs or strict tools, on models after Claude 5.5, rare). The text above the note may be cut off or empty | Send the message again. The plugin does not resend it, because tools may already have run in that turn. Older plugins finished such a turn as an ordinary reply |
 | The reply is empty and there is no error either | Claude finished the turn without writing anything or calling a tool | A `▌ **no reply:**` note says so, and says whether it thought first. Nothing failed and nothing is pending: send the message again. There is no automatic retry, and `"autoContinueIncompleteTurns": false` removes the note too |
 | A CLI tool row looks successful but its output is an error | Plugin older than 0.19.0 forwarded `is_error` results as successes | Upgrade; failed CLI tools now render as failed |
 | `Provider did not return a tool result` on a tool row (opencode 2), or a row that never leaves pending (opencode 1) | An older plugin lost the result of a tool Claude Code ran itself when the step had to end first: Claude Code answers a batch of tool calls in one message and withholds its own results while one of them is proxied, and a refused tool's refusal arrives a frame ahead of the call's registration | Upgrade. The model always had the real output; only opencode's row was unanswered. The row now carries a result, and a deferred one says plainly that Claude Code kept the output in its own context |

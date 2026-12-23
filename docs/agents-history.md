@@ -17294,3 +17294,34 @@ this build, replayed once after a restart back onto 0.86.1, and resumed again af
 
 **Not run**: opencode 1 live (1.19.6 is not installed, and `opencode1` ignores scratch XDG directories), Windows outside
 the CI job, a real model, the interactive transport.
+
+## A reply that did not match its schema (2026-12-23)
+
+h #g364. The maintainer asked whether Opus 5.6 no longer having to return valid JSON hits us, and approved a guard
+("probebly a good one the indeed", then "yes"). No model was called: Anthropic's documentation, the 2.1.356 binary, the
+local transcripts and a fake `claude`.
+
+What the API says (the pages "Handling stop reasons" and the Opus 5.6 migration guide, read 2026-12-23): with
+structured outputs or strict tools, models after Claude 5.5 can end a reply with
+`stop_reason: "schema_enforcement_failed"` when it does not match the schema. Discard the reply, do not run its tool
+calls, retry a limited number of times. Amazon Bedrock returns an error instead.
+
+What is known here:
+
+- 1,267 tool calls by Opus 5.6 in the local transcripts of the last 30 days: none with a known JSON error, and no
+  record with this stop reason from any model.
+- The name occurs 0 times in the Claude Code 2.1.356 binary (`pause_turn` 2, `model_context_window_exceeded` 1).
+- Whether Claude Code sends strict tools was **not** established.
+
+The gap: `shouldAutoContinueIncompleteTurn` takes every stop reason but truncation as the model having finished, which
+is right for the nudge, and nothing else looked at the reason, so a `success` result after such a reply finished `stop`
+and a cut-off answer read as complete.
+
+The fix is `describeSchemaFailure`, beside `describeResultFailure` in the parser's `result` branch: a note, an error
+finish named for the reason, no footer, no checkpoint. The existing `▌ **claude code error:**` marker is reused, so it
+is already stripped from a rebuilt transcript. It reads `lastStopReason`, the last reply's, so a reply the CLI itself
+retried and finished stays a `stop`. No resend, because tools may have run in the turn. `max_tokens` keeps its nudge.
+
+**Not covered**: that reply's own tool calls are run or refused by Claude Code before the plugin sees a result. On the
+interactive transport the reason is not a terminal stop there, so the turn ends on the existing "no terminal
+stop_reason" error; read from the code, not run.

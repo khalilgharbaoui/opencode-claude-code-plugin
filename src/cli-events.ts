@@ -1086,6 +1086,30 @@ export function formatResultFailureNote(message: string): string {
   return `\n${RESULT_ERROR_MARKER} ${message}\n`
 }
 
+/** The API's `stop_reason` for a reply that does not match its JSON schema. */
+export const SCHEMA_FAILURE_STOP_REASON = "schema_enforcement_failed"
+
+/**
+ * A served `result` whose last reply the API stopped because it did not match
+ * its JSON schema, or null. Models after Claude 5.5 can end a reply this way
+ * with structured outputs or strict tools, and Anthropic's instruction is to
+ * discard it: the text can be cut off or empty. No Claude Code frame of it has
+ * been measured (2.1.356 does not know the reason), so this reads only the
+ * API's documented field, and leaves a result that already failed to the notes
+ * that name that failure. (h #g364)
+ */
+export function describeSchemaFailure(
+  msg: ClaudeStreamMessage,
+  stopReason: string | null,
+): string | null {
+  if (msg.type !== "result" || msg.is_error === true) return null
+  if (stopReason !== SCHEMA_FAILURE_STOP_REASON) return null
+  return (
+    `Claude's reply ended with \`${SCHEMA_FAILURE_STOP_REASON}\`: it did not match the JSON ` +
+    "schema it had to follow, so it may be cut off or empty. Send the message again to retry."
+  )
+}
+
 /** The most of the CLI's own startup error a note quotes. */
 const STARTUP_DETAIL_MAX = 1200
 

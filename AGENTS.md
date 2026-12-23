@@ -233,7 +233,7 @@ An npm package that gives opencode a provider by wrapping the Claude Code CLI (`
 - WARN is for what the operator must act on, once per identity per process, with a constant text: inside opencode it becomes a toast. In opencode 1's TUI nothing may go to stderr.
 - After changing a NOTICE, WARN or ERROR message, run `npm run generate:log-messages`; a new safe `data` key joins the bundle's allowlist.
 - The doctor calls no model, prints recorded state rather than recomputing it, and never consumes a note. Text the plugin did not write is withheld from a bundle.
-- Any `is_error` result finishes as an error, and the CLI's error sentence is shown once.
+- Any `is_error` result finishes as an error, and the CLI's error sentence is shown once. So does a served one whose last reply stopped on `schema_enforcement_failed`, with a note and no resend.
 - Read a CLI event's shape out of the binary or a live run before writing a parser. `tombstone`, `tool_use_summary`, `prompt_suggestion`, `command_lifecycle` and `/advisor` are deliberately ignored.
 
 ### `/btw`
