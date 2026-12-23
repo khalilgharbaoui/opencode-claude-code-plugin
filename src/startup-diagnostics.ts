@@ -5,15 +5,23 @@ import { promisify } from "node:util"
 import { fileURLToPath } from "node:url"
 
 import { describeAccountGroups, resolveAccountGroups } from "./account-groups.js"
+import {
+  checkClaudeSettings,
+  reportClaudeSettingsFindings,
+  type ClaudeSettingsInputs,
+} from "./claude-settings-check.js"
 import { detectCliVersion } from "./cli-version.js"
 import { requestedTransport } from "./transport.js"
 import { log } from "./logger.js"
 import { detectWorktree, mergeOpencodeMcp, opencodeConfigLayers } from "./mcp-bridge.js"
 import { resolveReadRuleMapping } from "./read-rules.js"
 import {
+  isUnknownPreset,
+  resolvePermissionPreset,
   summarizePermissionPreset,
   type PermissionPresetSummary,
 } from "./permission-presets.js"
+import { DEFAULT_PROXY_TOOL_NAMES, type ClaudeCodeProviderSettings } from "./types.js"
 import { getOpencodeProjectDirectory, isUsableDirectory } from "./runtime-status.js"
 
 /**
@@ -203,6 +211,37 @@ function firstOption(
   return undefined
 }
 
+/**
+ * The proxy tools one provider serves: a read-only preset's filtered list,
+ * else `proxyTools`, else the default. The same order `createClaudeCode`
+ * resolves, recomputed so nothing here depends on a model having been built.
+ */
+function resolvedProxyTools(options: Record<string, unknown> | undefined): string[] {
+  const settings = (options ?? {}) as ClaudeCodeProviderSettings
+  const preset = resolvePermissionPreset(settings, DEFAULT_PROXY_TOOL_NAMES)
+  if (preset && !isUnknownPreset(preset)) return [...preset.proxyTools]
+  return Array.isArray(settings.proxyTools) ? stringList(settings.proxyTools) : [...DEFAULT_PROXY_TOOL_NAMES]
+}
+
+/**
+ * What the Claude settings check (h #g354) reads for these providers: every
+ * account, the spawn cwd, and the union of the proxy tools any provider serves.
+ */
+export function claudeSettingsInputsFor(
+  providers: Record<string, DiagnosticsProviderEntry>,
+): ClaudeSettingsInputs {
+  const accounts: string[] = []
+  const proxyTools: string[] = []
+  for (const entry of Object.values(providers)) {
+    const account = entry?.options?.account
+    if (typeof account === "string" && account.length > 0 && !accounts.includes(account)) accounts.push(account)
+    for (const tool of resolvedProxyTools(entry?.options)) {
+      if (!proxyTools.includes(tool)) proxyTools.push(tool)
+    }
+  }
+  return { accounts, proxyTools, cwd: describeSpawnCwd(firstOption(providers, "cwd")).resolved }
+}
+
 export function collectStartupDiagnostics(
   providers: Record<string, DiagnosticsProviderEntry>,
   opencodeVersion?: string,
@@ -328,6 +367,16 @@ export function logStartupDiagnostics(
   // that one rather than the pre-expansion view.
   lastProviders = providers
   if (opencodeVersion) lastOpencodeVersion = opencodeVersion
+  // Before the once-per-process guard, so the pass after the account
+  // expansion reads the accounts' own settings too; each finding is reported
+  // once per process however often this runs (h #g354).
+  try {
+    reportClaudeSettingsFindings(checkClaudeSettings(claudeSettingsInputsFor(providers)))
+  } catch (err) {
+    log.debug("could not check the claude settings files", {
+      error: err instanceof Error ? err.message : String(err),
+    })
+  }
   if (logged) return
   logged = true
   void (async () => {

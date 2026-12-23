@@ -89,12 +89,14 @@ import {
   type StaleBuildStatus,
 } from "./stale-build.js"
 import {
+  claudeSettingsInputsFor,
   collectStartupDiagnostics,
   detectOpencodeVersion,
   lastDiagnosticsProviders,
   lastKnownOpencodeVersion,
   type CwdSource,
 } from "./startup-diagnostics.js"
+import { checkClaudeSettings, type ClaudeSettingsFinding } from "./claude-settings-check.js"
 
 /**
  * `/claude-code-doctor`: what the plugin thinks is happening, in the chat,
@@ -246,6 +248,12 @@ export interface DoctorReport {
   pluginLoadFailures: PluginLoadFailure[]
   /** Hooks the user configured that failed on a spawn this process made. */
   hookFailures: HookFailure[]
+  /**
+   * Claude Code settings that do nothing on a proxied tool: a hook matcher
+   * naming the Claude tool, and `sandbox.enabled` beside a proxied bash
+   * (h #g354). Read fresh per report. Optional so a hand-built report needs none.
+   */
+  claudeSettings?: ClaudeSettingsFinding[]
   /** The CLI's own plan-usage report, only when `usage` was asked for. */
   planUsage: PlanUsage
   /**
@@ -570,6 +578,14 @@ export function formatDoctorReport(report: DoctorReport): string {
     )
   }
 
+  const settingsFindings = report.claudeSettings ?? []
+  if (settingsFindings.length > 0) {
+    lines.push("")
+    lines.push("**Claude Code settings the proxy bypasses**")
+    lines.push("")
+    lines.push(...formatClaudeSettingsFindings(settingsFindings))
+  }
+
   lines.push("")
   lines.push("**opencode read rules on Claude's own Read**")
   lines.push("")
@@ -698,6 +714,42 @@ export function formatDoctorReport(report: DoctorReport): string {
  * The limits the operator set under `provider.claude-code.models`, as the last
  * registration applied them. Model ids and numbers only, so a bundle keeps it.
  */
+/**
+ * The Claude settings check's findings (h #g354). Only the matcher, the event,
+ * the file and the tool names are printed: nothing else is read from a
+ * settings file.
+ */
+export function formatClaudeSettingsFindings(findings: readonly ClaudeSettingsFinding[]): string[] {
+  const lines: string[] = []
+  const hooks = findings.filter((finding) => finding.kind === "hook-matcher")
+  const sandboxes = findings.filter((finding) => finding.kind === "sandbox")
+  if (hooks.length > 0) {
+    lines.push("| file | event | matcher | names | match instead |")
+    lines.push("|---|---|---|---|---|")
+    for (const finding of hooks) {
+      lines.push(
+        `| \`${finding.path}\` | ${finding.event} | \`${tableCell(finding.matcher)}\` | ${finding.tool} | \`${tableCell(finding.spelling)}\` |`,
+      )
+    }
+    lines.push("")
+    lines.push(
+      "Each tool above is proxied: Claude Code's own tool is disallowed and the call runs in opencode under the " +
+        "`mcp__opencode_proxy__` name, so a hook matching only the Claude name never runs. Add the name on the " +
+        "right to the matcher (`Bash|mcp__opencode_proxy__bash`), or take the tool out of `proxyTools`.",
+    )
+  }
+  if (sandboxes.length > 0) {
+    if (lines.length > 0) lines.push("")
+    lines.push(
+      `\`sandbox.enabled\` is set in ${sandboxes.map((finding) => `\`${finding.path}\``).join(", ")}. ` +
+        "It sandboxes Claude Code's own Bash, which this install does not use: the proxied bash " +
+        "(`mcp__opencode_proxy__bash`) runs in opencode, outside the sandbox, under opencode's permissions. " +
+        "To keep Claude Code's sandbox, take `Bash` out of `proxyTools`.",
+    )
+  }
+  return lines
+}
+
 export function formatUserModelLimits(limits: ReadonlyMap<string, UserModelLimit>): string[] {
   const cell = (value: number | undefined) => (value === undefined ? "built-in" : String(value))
   const lines = [
@@ -1501,6 +1553,13 @@ export async function gatherDoctorReport(
     unconnectedConnectors: snapshotUnconnectedConnectors(),
     pluginLoadFailures: snapshotPluginLoadFailures(),
     hookFailures: snapshotHookFailures(),
+    claudeSettings: (() => {
+      try {
+        return checkClaudeSettings({ ...claudeSettingsInputsFor(providers), cwd: base.cwd.resolved })
+      } catch {
+        return []
+      }
+    })(),
     planUsage,
     accountUsage: snapshotAccountUsage(),
     loginExpiry: snapshotLoginExpiries(),
@@ -1583,6 +1642,10 @@ export function withholdFreeText(report: DoctorReport): DoctorReport {
       ...failure,
       stderr: withhold(failure.stderr),
     })),
+    // A hook matcher is the operator's own text, like a read rule's pattern.
+    claudeSettings: report.claudeSettings?.map((finding) =>
+      finding.kind === "hook-matcher" ? { ...finding, matcher: withhold(finding.matcher) } : finding,
+    ),
     // The reset phrase the TUI printed is Claude Code's text, not the plugin's.
     accountUsage:
       report.accountUsage &&
