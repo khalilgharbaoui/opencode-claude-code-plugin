@@ -24,6 +24,8 @@ import type { LanguageModelV3CallOptions, LanguageModelV3StreamPart } from "@ai-
 import {
   continuesRecordedConversation,
   conversationDigests,
+  digestOfChain,
+  IMAGE_REMOVED_TEXT,
   modelSiblingSignature,
 } from "../src/session-fork.js"
 import {
@@ -336,7 +338,7 @@ test("a sibling survives opencode handing the same reply in two shapes", () => {
     // The strict chain still does not, which is why the weaker one is scoped
     // to this lookup and `findResumePoint` keeps comparing the strict one.
     assert.equal(
-      continuesRecordedConversation(conversationDigests(recordedUnder), askedUnder),
+      continuesRecordedConversation(digestOfChain(conversationDigests(recordedUnder)), askedUnder),
       false,
     )
     // And the shape is still an identity: a changed USER message is refused.
@@ -349,6 +351,26 @@ test("a sibling survives opencode handing the same reply in two shapes", () => {
   }
 })
 
+test("a sibling survives opencode taking an old image out of the request (h #g363)", () => {
+  const { dir, transcript } = scratchStore()
+  const look = (part: unknown) =>
+    ({ role: "user", content: [{ type: "text", text: "What is this?" }, part] }) as any
+  const image = (data: string) => ({ type: "file", mediaType: "image/jpeg", data })
+  const after = (part: unknown) => [...BEFORE, assistantText("OK"), look(part), assistantText("A cat."), userText("Sure?")] as any
+  try {
+    recordResumePoint(keyFor("claude-haiku-4-5"), "claude-1", [...BEFORE, assistantText("OK"), look(image("AAAA"))] as any, CLI)
+    writeFileSync(transcript("claude-1"), "")
+    const to = keyFor("claude-sonnet-4-5")
+    assert.equal(
+      findSibling(to, after({ type: "text", text: IMAGE_REMOVED_TEXT }), transcript)?.claudeSessionId,
+      "claude-1",
+    )
+    assert.equal(findSibling(to, after(image("BBBB")), transcript), undefined, "another image is an edit")
+  } finally {
+    _setResumeStorePath(null)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 test("a record written before the shape existed is no sibling candidate", () => {
   const { dir, transcript } = scratchStore()
   try {
@@ -357,7 +379,7 @@ test("a record written before the shape existed is no sibling candidate", () => 
     const file = resumeStorePath()
     const onDisk = JSON.parse(readFileSync(file, "utf8"))
     for (const record of Object.values(onDisk.sessions as Record<string, any>)) {
-      delete record.shape
+      delete record.shapeDigest
     }
     writeFileSync(file, JSON.stringify(onDisk))
     _setResumeStorePath(file)

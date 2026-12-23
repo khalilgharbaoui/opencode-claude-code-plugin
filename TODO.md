@@ -103,11 +103,9 @@
 entries below and in the vault's `Future Features.md`.
 
 1. The summary sent twice after a `/compact` on opencode 2 (h #g361).
-2. Many images in one chat read as a rewind and drop the Claude session (h #g332); deferred 2026-11-30, needs a live measurement.
 3. A read deny with a comma in its pattern is split by Claude Code and does not hold (h #g331).
 4. The effort Claude really uses shown for Opus 5.6 and Sonnet 5.6 when none is set, `defaultVariant` (h #g351).
 5. Agent files in subfolders get none of the plugin's keys (h #g332).
-6. The resume store rewritten whole after every turn, about 65 ms (h #g357).
 7. Features: a per-agent `autoCompactWindow`, smart approval through Claude's classifier, a second-opinion agent.
 
 Everything else is small, a check, or waits on something outside this repository.
@@ -123,10 +121,10 @@ Everything else is small, a check, or waits on something outside this repository
   is the compaction agent's prompt; on opencode 2 the instruction is whole in the last user message. Left alone in
   h #g361, whose scope was the transcript. Fix: leave it out on `hostApi: "v2"`, after one live TUI compaction.
 
-- 2026-12-23, found in h #g357, low: the resume store (`claude-sessions.json`) is read, merged and rewritten whole
-  after every finished turn, and grows to 11.3 MB on a busy machine (256 records, one digest per message, in two
-  chains): about 65 ms of opencode's thread per turn. `shape` differs from `chain` only in the assistant entries, so
-  it need not be stored, but an older plugin sharing the file reads a record without it as no candidate.
+- 2026-12-23, found in h #g363, low: the end of a turn hashes the whole prompt twice, in `recordResumePoint` and in
+  `recordServedConversation` (about 27 ms each at 10 MB of prompt, 89 ms each at 34 MB), and a new message hashes it
+  once more (`classifyConversationChange`). The two are given different prompts (`options.prompt` and the
+  `filterSideQuestionHistory` thread), so one pass cannot simply serve both.
 - 2026-12-23, from h #g355: on a default opencode 1.x install (no `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS`) a
   `task` with a `task_id` still reaches opencode unchecked, and opencode 1.x resumes any session it is named (or
   starts a fresh child for an id it cannot find). The parent check `refuseForeignFollowUp` is registered only where
@@ -208,15 +206,6 @@ Everything else is small, a check, or waits on something outside this repository
   with Enter); the managed-settings question that now opens on "No, exit Claude Code" (2.1.339, only where an
   organization pushes managed settings); and 2.1.345's startup notice that fast mode draws from usage credits.
   The dialogs' key hints are lower case since 2.1.341, which the case-insensitive classifier already covers.
-- 2026-11-30, from h #g332 (opencode 2.4.3 and 1.19.6): deferred by the maintainer, 2026-11-30, verbatim: "Later (Recommended)", to be fixed after a live measurement. opencode bounds the images a request carries. Past
-  25 MiB of inline images the oldest are replaced with one text part ("[This image was removed to reduce the
-  request size ...]") until the rest fit 15 MiB; opencode 2 since 2026-07-31 (#39929, cut made stable in #56983),
-  opencode 1 from 1.19.6. That rewrites a message already in the history, and the plugin's message digest holds an
-  image's bytes, so `classifyConversationChange` reads `rewound` (checked: `sharedMessages: 2, removedMessages: 4,
-  removedUserMessages: 2` when the first image was replaced), ends a healthy `claude`, drops its session and
-  replays, again at each later cut; a restart's resume (strict chain) is refused the same way. Proposed: digest an
-  image part and that exact placeholder alike in the shape chain (and the checkpoint anchor), a `DIGEST_VERSION`
-  bump with old records compared as before. Needs the maintainer's call, then a live session past 25 MiB.
 - 2026-11-30, from h #g332: opencode 2.4.3's `session.generate` takes `history: false`, `system`, `model` and a
   forced `output` tool (`respond`, by `toolChoice`), for Code Mode's `agent()` and `llm()` behind the
   `codemode_agents` flag. Such a request still arrives as `kind: "generate"` with the session's affinity, so the

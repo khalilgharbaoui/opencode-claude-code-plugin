@@ -158,7 +158,8 @@ An npm package that gives opencode a provider by wrapping the Claude Code CLI (`
 - A session that was away gets what it missed. One that holds removed turns must go: it is replaced by a copy cut at the last kept turn, or a replay. A shared prefix of zero, or a removed stretch with no user message, is never a rewind.
 - An agent switch never carries the Claude session: a resumed conversation answers under the system prompt of its first request.
 - Resume after a restart, across a model, effort, account or directory change, and from a fork is on by default. Every refusal exists for a reason; one Claude conversation has one owner, so move an id, never share it.
-- Digests leave out dcp's message references and reminders. A change to them needs a new `DIGEST_VERSION`.
+- Digests leave out dcp's message references and reminders, and count an image opencode removed as the image it was. A change to them needs a new `DIGEST_VERSION`.
+- Every opencode process rewrites the resume store after every turn, older plugin versions included: a record holds one digest per chain, and its `chain` stays an empty array, or those versions drop it.
 - `/claude-code-terminal <id>` binds a new session to a terminal conversation through the opencode history, always works on a fork, and passes `--system-prompt-snapshot off` on every spawn.
 - Every note the plugin writes starts with a `▌` marker listed in `PLUGIN_NOTE_MARKERS` and sits in its own text part.
 - A finish reports the context of the last API call, never the turn's sum. A step before its `result` repeats the last reading, never the live context.

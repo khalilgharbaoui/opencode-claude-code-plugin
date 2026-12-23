@@ -42,6 +42,14 @@ type Prompt = Parameters<LanguageModelV3["doGenerate"]>[0]["prompt"]
 export interface ForkMessageDigest {
   role: "user" | "assistant" | "tool"
   digest: string
+  /**
+   * The images the message holds, in order, `IMAGE_DIGEST_LENGTH` characters
+   * each, `REMOVED_IMAGE` for one opencode took out. Kept beside `digest`
+   * rather than in it, because an image and its removal must compare alike
+   * while two different images must not (`sameImages`). Absent without images,
+   * and in a chain built before version 4.
+   */
+  images?: string
 }
 
 interface ForkFingerprint {
@@ -74,6 +82,8 @@ export const MAX_FORK_FINGERPRINTS = 64
  * 1. Every text and tool output hashed as it arrived.
  * 2. The same, with opencode-dcp's message references taken out first.
  * 3. The same, with dcp's context-limit reminder taken out as well.
+ * 4. The same, with every image kept beside the digest instead of in it, and
+ *    an image opencode removed counted as the image it was.
  *
  * Version 2 exists because dcp numbers messages in memory: it hands every
  * message it sends a provider a `<dcp-message-id>m0004</dcp-message-id>` tag
@@ -102,8 +112,107 @@ export const MAX_FORK_FINGERPRINTS = 64
  * STORED with the message (1,982 parts in the operator's own database carry
  * one), so they are content rather than a per-request injection, and dropping
  * them would blind the digest to a real edit.
+ *
+ * Version 4 is that mistake once more, made by opencode itself (h #g363). Past
+ * 25 MiB of inline images in one request (opencode 2 since 2026-07-31,
+ * opencode 1 from 1.19.6) it replaces the oldest with `IMAGE_REMOVED_TEXT`
+ * until the rest fit 15 MiB, so messages already in the history change under a
+ * live session. Measured on 2.5.1 and 2.6.7: every cut read as `rewound`,
+ * ended a healthy `claude` that still had all the images, and replayed the
+ * thread as text without any of them; a restart's resume was refused too. See
+ * `imageSlot` for what is compared instead, and `carriesToolImages` for the
+ * message opencode 2 drops at a cut. A conversation without images hashes the
+ * same under versions 3 and 4.
  */
-export const DIGEST_VERSION = 3
+export const DIGEST_VERSION = 4
+
+/**
+ * What opencode puts in an image's place, one text part per image, word for
+ * word the same in 1.19.6, 2.5.1 and 2.6.7 (`IMAGE_REMOVED` in 1.x
+ * `session/message-v2.ts` and 2.x `session/model-request.ts`). Compared whole:
+ * any other wording is ordinary text, and a cut then reads as an edit, as it
+ * did before version 4. The notes for a PDF, audio or video are other texts and
+ * are not covered: opencode writes those only past limits this provider does
+ * not reach.
+ */
+export const IMAGE_REMOVED_TEXT =
+  "[This image was removed to reduce the request size and is no longer visible. " +
+  "Do not make claims about its contents from memory. If needed, retrieve it again " +
+  "with an available tool or ask the user to attach it again.]"
+
+/** The text opencode opens the user message with that carries tool results' media. */
+const TOOL_MEDIA_TEXT = "Attached media from tool result:"
+/** What opencode 2 leaves in a tool result whose whole content was media. */
+const TOOL_MEDIA_FOLLOWS_TEXT = "Media attached in the following user message."
+
+const IMAGE_DIGEST_LENGTH = 16
+const REMOVED_IMAGE = "-".repeat(IMAGE_DIGEST_LENGTH)
+
+/** Whether a content part, or an item of a tool result's content, is an image. */
+function isImage(part: unknown): boolean {
+  const p = part as { type?: unknown; mediaType?: unknown } | null
+  return (
+    typeof p?.type === "string" &&
+    (p.type.startsWith("image") || /^image\//i.test(String(p.mediaType ?? "")))
+  )
+}
+
+/** Whether a content part stands for an image: the image, or the note opencode left for it. */
+function isImageSlot(part: unknown): boolean {
+  const p = part as { type?: unknown; text?: unknown } | null
+  return isImage(part) || (p?.type === "text" && p.text === IMAGE_REMOVED_TEXT)
+}
+
+/** What an image slot is compared by: its bytes, or `REMOVED_IMAGE`. */
+function imageSlot(part: unknown): string {
+  if (!isImage(part)) return REMOVED_IMAGE
+  const p = part as { mediaType?: unknown; data?: unknown; image?: unknown; url?: unknown }
+  const hash = createHash("sha256").update(String(p.mediaType ?? "")).update("\u0000")
+  hashData(hash, p.data ?? p.image ?? p.url)
+  return hash.digest("hex").slice(0, IMAGE_DIGEST_LENGTH)
+}
+
+/**
+ * Whether two lists of images can be the same one: as long as each other, and
+ * in every place the same image, or one opencode has removed on either side. A
+ * removed image can come back (an undo takes later images out, so fewer have to
+ * go), so it counts for both. An image swapped for another is still a
+ * difference; the one swap this cannot see is of an image removed by then, and
+ * opencode removes the oldest first, while an edit always makes its message
+ * the newest.
+ */
+function sameImages(a = "", b = ""): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i += IMAGE_DIGEST_LENGTH) {
+    const x = a.slice(i, i + IMAGE_DIGEST_LENGTH)
+    const y = b.slice(i, i + IMAGE_DIGEST_LENGTH)
+    if (x !== y && x !== REMOVED_IMAGE && y !== REMOVED_IMAGE) return false
+  }
+  return true
+}
+
+/** Whether two chain entries are the same message. */
+export function sameMessage(a: ForkMessageDigest, b: ForkMessageDigest): boolean {
+  return a.role === b.role && a.digest === b.digest && sameImages(a.images, b.images)
+}
+
+/**
+ * Whether this is the user message opencode adds after tool results that held
+ * images, for a provider like this one whose tool results are text: a fixed
+ * text and the images, nothing else. Nobody typed it.
+ *
+ * It is no entry of a version 4 chain; its images count for the entry before
+ * it. On opencode 2 a removed image's note goes into the tool result the image
+ * came from, so a cut shortens this message or takes it away, and a chain that
+ * counted it lost a message at every cut (measured on 2.5.1 and 2.6.7). A
+ * message with a PDF or anything else in it stays an entry, compared as it is.
+ */
+function carriesToolImages(msg: { role: string; content: unknown }): boolean {
+  if (msg.role !== "user" || !Array.isArray(msg.content) || msg.content.length < 2) return false
+  const [first, ...rest] = msg.content as Array<{ type?: unknown; text?: unknown } | null>
+  return first?.type === "text" && first.text === TOOL_MEDIA_TEXT && rest.every(isImageSlot)
+}
 
 // dcp's message reference in its XML form (opencode 1), anywhere in a text,
 // and in its `compact` form (opencode 2) as a text's last line, are
@@ -149,10 +258,18 @@ function withoutDcpRefs(text: string, version: number): string {
   return out.replace(/\n{3,}/g, "\n\n").trim()
 }
 
+/** Feed an attachment's bytes, or whatever stands for them, into a hash. */
+function hashData(hash: ReturnType<typeof createHash>, data: unknown): void {
+  if (typeof data === "string" || data instanceof Uint8Array) hash.update(data)
+  else if (data instanceof URL) hash.update(data.href)
+  else hash.update(stableJson(data))
+}
+
 /**
  * Feed one message's content into a hash. Only the parts that carry the
  * conversation are included: text, a tool call's name and input, a tool
- * result's name and output, and the kind plus media type of an attachment.
+ * result's name and output, and an attachment's media type and bytes. An image
+ * is only counted here from version 4 on; what it is goes beside the digest.
  *
  * Ids are deliberately left out. opencode's fork re-keys every message and
  * part it copies, so a digest over ids would never match anything. Reasoning
@@ -200,11 +317,7 @@ function hashPart(
       hash.update("\u0000")
       hash.update(String(p?.mediaType ?? ""))
       hash.update("\u0000")
-      const data = p?.data ?? p?.image
-      if (typeof data === "string") hash.update(data)
-      else if (data instanceof Uint8Array) hash.update(data)
-      else if (data instanceof URL) hash.update(data.href)
-      else hash.update(stableJson(data))
+      hashData(hash, p?.data ?? p?.image)
       break
     }
     default:
@@ -242,8 +355,30 @@ function stableJson(value: unknown, text?: (value: string) => string): string {
   }
 }
 
-function messageDigest(msg: { role: string; content: unknown }, version: number): string {
+/**
+ * A tool result with its images taken out, so it reads the same before a cut
+ * (opencode 2 has moved the images to the message `carriesToolImages`
+ * describes) and after it (a note among the content). Any other part, and a
+ * result with no image, comes back as it is.
+ */
+function withoutResultImages(part: unknown): { part: unknown; images: string } {
+  const p = part as { type?: unknown; output?: { type?: unknown; value?: unknown } } | null
+  const value = p?.type === "tool-result" && p.output?.type === "content" ? p.output.value : undefined
+  if (!Array.isArray(value) || !value.some(isImageSlot)) return { part, images: "" }
+  const rest = value.filter((item) => !isImageSlot(item))
+  const output =
+    rest.length > 0
+      ? { ...p?.output, value: rest }
+      : { type: "text", value: TOOL_MEDIA_FOLLOWS_TEXT }
+  return { part: { ...p, output }, images: value.filter(isImageSlot).map(imageSlot).join("") }
+}
+
+function messageDigest(
+  msg: { role: string; content: unknown },
+  version: number,
+): { digest: string; images: string } {
   const hash = createHash("sha256")
+  let images = ""
   hash.update(msg.role)
   hash.update("\u0000")
   if (typeof msg.content === "string") {
@@ -251,9 +386,18 @@ function messageDigest(msg: { role: string; content: unknown }, version: number)
     hash.update(version >= 2 ? withoutDcpRefs(msg.content, version) : msg.content)
     hash.update("\u001e")
   } else if (Array.isArray(msg.content)) {
-    for (const part of msg.content) hashPart(hash, part, version)
+    for (const part of msg.content) {
+      if (version >= 4 && isImageSlot(part)) {
+        images += imageSlot(part)
+        hash.update("image\u0000\u001e")
+        continue
+      }
+      const result = version >= 4 ? withoutResultImages(part) : { part, images: "" }
+      images += result.images
+      hashPart(hash, result.part, version)
+    }
   }
-  return hash.digest("hex").slice(0, 32)
+  return { digest: hash.digest("hex").slice(0, 32), images }
 }
 
 /**
@@ -311,20 +455,80 @@ export function conversationDigests(
   prompt: Prompt,
   opts?: ConversationDigestOptions,
 ): ForkMessageDigest[] {
-  const out: ForkMessageDigest[] = []
-  for (const msg of prompt as Array<{ role: string; content: unknown }>) {
-    if (msg.role !== "user" && msg.role !== "assistant" && msg.role !== "tool") {
+  return indexedConversationDigests(prompt, opts).map(({ index: _, ...entry }) => entry)
+}
+
+/**
+ * The same chain with the prompt index of the message each entry came from:
+ * not every message is an entry, so a chain position is not a prompt position.
+ */
+export function indexedConversationDigests(
+  prompt: Prompt,
+  opts?: ConversationDigestOptions,
+): Array<ForkMessageDigest & { index: number }> {
+  const version = opts?.version ?? DIGEST_VERSION
+  const byPosition = (role: string) => opts?.assistantContent === false && role === "assistant"
+  const out: Array<ForkMessageDigest & { index: number }> = []
+  const messages = prompt as Array<{ role: string; content: unknown }>
+  for (let index = 0; index < messages.length; index++) {
+    const msg = messages[index]
+    if (msg.role !== "user" && msg.role !== "assistant" && msg.role !== "tool") continue
+    const last = out[out.length - 1]
+    if (version >= 4 && last && carriesToolImages(msg)) {
+      if (!byPosition(last.role)) {
+        last.images = (last.images ?? "") + messageDigest(msg, version).images
+      }
       continue
     }
-    out.push({
-      role: msg.role as ForkMessageDigest["role"],
-      digest:
-        opts?.assistantContent === false && msg.role === "assistant"
-          ? ASSISTANT_TURN_DIGEST
-          : messageDigest(msg, opts?.version ?? DIGEST_VERSION),
-    })
+    if (byPosition(msg.role)) {
+      out.push({ index, role: "assistant", digest: ASSISTANT_TURN_DIGEST })
+      continue
+    }
+    const { digest, images } = messageDigest(msg, version)
+    let held = images
+    // One message carries the images of a whole run of tool results, while
+    // each note goes into its own result, so a run's images sit on its last.
+    if (msg.role === "tool" && last?.role === "tool" && last.images) {
+      held = last.images + images
+      delete last.images
+    }
+    out.push({ index, role: msg.role, digest, ...(held ? { images: held } : {}) })
   }
   return out
+}
+
+/**
+ * The first `length` entries of a chain as one value: what a checkpoint and a
+ * resume record keep instead of the entries. Compared with `sameChain`.
+ */
+export interface ChainDigest {
+  /** How many entries it stands for. */
+  length: number
+  digest: string
+  /** Every entry's `images`, in order. Absent without any. */
+  images?: string
+}
+
+export function digestOfChain(
+  entries: readonly ForkMessageDigest[],
+  length = entries.length,
+): ChainDigest {
+  let text = ""
+  let images = ""
+  for (let i = 0; i < length; i++) {
+    const entry = entries[i]
+    text += `${entry.role}\u0000${entry.digest}\u0001`
+    if (entry.images) images += entry.images
+  }
+  return {
+    length,
+    digest: createHash("sha256").update(text).digest("hex"),
+    ...(images ? { images } : {}),
+  }
+}
+
+export function sameChain(a: ChainDigest, b: ChainDigest): boolean {
+  return a.length === b.length && a.digest === b.digest && sameImages(a.images, b.images)
 }
 
 /**
@@ -640,13 +844,16 @@ export function findForkParent(opts: {
  * `findForkParent` applies to a sibling, used for one key's own past.
  */
 export function continuesRecordedConversation(
-  recorded: ForkMessageDigest[],
+  recorded: ChainDigest,
   prompt: Prompt,
   opts?: ConversationDigestOptions,
 ): boolean {
   const { history, forkable } = splitForkHistory(prompt, opts)
   if (!forkable || recorded.length === 0 || recorded.length > history.length) return false
-  return isPrefix(recorded, history) && tailIsReplyOnly(history, recorded.length)
+  return (
+    sameChain(recorded, digestOfChain(history, recorded.length)) &&
+    tailIsReplyOnly(history, recorded.length)
+  )
 }
 
 function isPrefix(
@@ -654,8 +861,7 @@ function isPrefix(
   history: ForkMessageDigest[],
 ): boolean {
   for (let i = 0; i < recorded.length; i++) {
-    if (recorded[i].role !== history[i].role) return false
-    if (recorded[i].digest !== history[i].digest) return false
+    if (!sameMessage(recorded[i], history[i])) return false
   }
   return true
 }

@@ -3,9 +3,14 @@ import type { LanguageModelV3 } from "@ai-sdk/provider"
 import {
   continuesRecordedConversation,
   conversationDigests,
+  digestOfChain,
   forkSiblingSignature,
+  indexedConversationDigests,
+  sameChain,
+  sameMessage,
   shapeOfChain,
   splitForkHistory,
+  type ChainDigest,
   type ForkMessageDigest,
 } from "./session-fork.js"
 import { log } from "./logger.js"
@@ -67,7 +72,7 @@ export interface ConversationCheckpoint {
    * replies it already holds; another opencode session sharing only the
    * user messages must never match, so a fork compares this (h #g305).
    */
-  strictPrefix: string
+  strictPrefix: ChainDigest
   /** The binary that served the turn: `--resume` never crosses accounts (h #g98). */
   cliPath?: string
   /**
@@ -86,7 +91,7 @@ export interface ConversationCheckpoint {
    */
   anchor: number
   /** A digest of those `anchor` entries, compared against a later history. */
-  prefix: string
+  prefix: ChainDigest
   /** The Claude session the turn ran in. */
   claudeSessionId: string
   /** The transcript entry the reply ended on: the kept turn's last entry. */
@@ -117,15 +122,6 @@ export const MAX_SERVED_CONVERSATIONS = 64
  * did before checkpoints existed.
  */
 export const MAX_CONVERSATION_CHECKPOINTS = 64
-
-/** One digest over a chain prefix, so a checkpoint is a number and a string. */
-function prefixDigest(entries: ReadonlyArray<{ role: string; digest: string }>, length: number): string {
-  const hash = createHash("sha256")
-  for (let i = 0; i < length; i++) {
-    hash.update(entries[i].role).update("\u0000").update(entries[i].digest).update("\u0001")
-  }
-  return hash.digest("hex")
-}
 
 /** The digest a reply's last text block is compared by, trimmed both sides. */
 function replyTailDigest(text: string): string {
@@ -169,8 +165,8 @@ export function recordServedConversation(
     const { replyText, cliPath, ...where } = checkpoint
     checkpoints.push({
       anchor,
-      prefix: prefixDigest(chain, anchor),
-      strictPrefix: prefixDigest(strict, anchor),
+      prefix: digestOfChain(chain, anchor),
+      strictPrefix: digestOfChain(strict, anchor),
       ...(cliPath ? { cliPath } : {}),
       ...(replyText && replyText.trim() ? { replyTail: replyTailDigest(replyText) } : {}),
       ...where,
@@ -237,7 +233,7 @@ export function findServedConversation(
   const keys = [...served.entries()].sort((a, b) => b[1].seq - a[1].seq)
   for (const [key, record] of keys) {
     if (!accept(key)) continue
-    if (continuesRecordedConversation(record.chain, prompt, { assistantContent: false })) return key
+    if (continuesRecordedConversation(digestOfChain(record.chain), prompt, { assistantContent: false })) return key
   }
   return undefined
 }
@@ -285,7 +281,7 @@ export function findForkCheckpoint(opts: {
   const anchor = anchorOf(history)
   // A reply has to follow the anchor: a cut keeps the turn's whole reply.
   if (anchor === 0 || anchor >= history.length) return null
-  const strictPrefix = prefixDigest(history, anchor)
+  const strictPrefix = digestOfChain(history, anchor)
   const replyTail = replyTailDigest(opts.replyText)
 
   const records = [...served.entries()].sort((a, b) => b[1].seq - a[1].seq)
@@ -295,7 +291,7 @@ export function findForkCheckpoint(opts: {
     for (let i = record.checkpoints.length - 1; i >= 0; i--) {
       const checkpoint = record.checkpoints[i]
       if (checkpoint.anchor !== anchor) continue
-      if (checkpoint.strictPrefix !== strictPrefix || checkpoint.replyTail !== replyTail) continue
+      if (!sameChain(checkpoint.strictPrefix, strictPrefix) || checkpoint.replyTail !== replyTail) continue
       if (checkpoint.cliPath !== opts.cliPath) continue
       if (opts.isBusy(key)) break
       log.info("found the turn this forked conversation was cut from", {
@@ -407,16 +403,16 @@ export interface RewindCheckpoint {
  */
 function checkpointFor(
   record: ServedConversation,
-  history: ReadonlyArray<{ role: string; digest: string }>,
+  history: readonly ForkMessageDigest[],
 ): RewindCheckpoint | undefined {
   if (record.checkpoints.length === 0) return undefined
   const anchor = anchorOf(history)
   // A reply has to follow the anchor: a cut keeps the turn's whole reply.
   if (anchor === 0 || anchor >= history.length) return undefined
-  const prefix = prefixDigest(history, anchor)
+  const prefix = digestOfChain(history, anchor)
   for (let i = record.checkpoints.length - 1; i >= 0; i--) {
     const checkpoint = record.checkpoints[i]
-    if (checkpoint.anchor !== anchor || checkpoint.prefix !== prefix) continue
+    if (checkpoint.anchor !== anchor || !sameChain(checkpoint.prefix, prefix)) continue
     return {
       claudeSessionId: checkpoint.claudeSessionId,
       messageUuid: checkpoint.messageUuid,
@@ -484,23 +480,17 @@ export function classifyConversationChange(
   }
   if (lastAssistant < 0) return null
 
-  // Each conversation message up to the last reply, with the prompt index it
-  // came from: `conversationDigests` skips system messages, so its positions
-  // are not prompt positions.
-  const history: Array<{ index: number; role: string; digest: string }> = []
-  for (let i = 0; i <= lastAssistant; i++) {
-    const msg = messages[i]
-    if (msg.role !== "user" && msg.role !== "assistant" && msg.role !== "tool") continue
-    const [entry] = conversationDigests([msg] as Prompt, { assistantContent: false })
-    history.push({ index: i, role: entry.role, digest: entry.digest })
-  }
+  // The conversation up to the last reply, with the prompt index each entry
+  // came from: the missed stretch below is cut out of the prompt.
+  const history = indexedConversationDigests(messages.slice(0, lastAssistant + 1) as Prompt, {
+    assistantContent: false,
+  })
 
   let shared = 0
   while (
     shared < recorded.length &&
     shared < history.length &&
-    recorded[shared].role === history[shared].role &&
-    recorded[shared].digest === history[shared].digest
+    sameMessage(recorded[shared], history[shared])
   ) {
     shared++
   }

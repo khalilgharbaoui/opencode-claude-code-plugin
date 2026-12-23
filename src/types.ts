@@ -981,7 +981,7 @@ export interface ClaudeCodeProviderSettings {
    * whole history (up to 981,109 characters in the maintainer's log). After
    * every successful turn the session id is written to
    * `$XDG_STATE_HOME/opencode-claude-code-plugin/claude-sessions.json` with a
-   * digest chain of the conversation it answered, and the next process
+   * digest of the conversation it answered, and the next process
    * resumes only when the same binary served it, its transcript is still on
    * disk, and this turn's history is that exact conversation plus Claude's
    * own reply. An edited, reverted or compacted conversation replays as

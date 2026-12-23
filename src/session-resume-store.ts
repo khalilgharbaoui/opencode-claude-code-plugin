@@ -8,10 +8,12 @@ import {
   DIGEST_VERSION,
   continuesRecordedConversation,
   conversationDigests,
+  digestOfChain,
   shapeOfChain,
   forkSiblingSignature,
   modelSiblingSignature,
   sessionKeyCwd,
+  type ChainDigest,
   type ForkMessageDigest,
 } from "./session-fork.js"
 
@@ -27,9 +29,9 @@ type Prompt = Parameters<LanguageModelV3["doGenerate"]>[0]["prompt"]
  * 981,109. The id is enough for `--resume`; what makes it safe is knowing the
  * conversation in front of us is still the one that id answered.
  *
- * So a record is the session id plus the digest chain of what that turn was
- * asked to continue (`src/session-fork.ts`, which matches conversations on
- * content because neither opencode major hands a provider anything better).
+ * So a record is the session id plus a digest of the chain that turn was asked
+ * to continue (`src/session-fork.ts`, which matches conversations on content
+ * because neither opencode major hands a provider anything better).
  * It is used only when every one of these holds, and anything else replays
  * exactly as before:
  *
@@ -51,14 +53,29 @@ type Prompt = Parameters<LanguageModelV3["doGenerate"]>[0]["prompt"]
 interface ResumeRecord {
   claudeSessionId: string
   cliPath: string
-  chain: ForkMessageDigest[]
+  /**
+   * The conversation the turn was asked to continue, as one digest. Every
+   * lookup asks only whether that whole conversation is how this prompt starts,
+   * so the messages' own digests are not kept: with them the file, rewritten
+   * after every turn by every opencode process, had grown to 10 MB (h #g363).
+   */
+  chainDigest?: ChainDigest
   /**
    * The same conversation with every assistant message reduced to "a turn
    * happened here" (`assistantContent: false`). Only `findSiblingResumePoint`
    * reads it, because only a cross-model lookup needs an identity that opencode
-   * does not rewrite per target model (h #g215). Absent on a record an older
-   * version wrote, which simply makes that record no sibling candidate.
+   * does not rewrite per target model (h #g215). A record without it, or
+   * `shape`, is no sibling candidate.
    */
+  shapeDigest?: ChainDigest
+  /**
+   * The two chains entry by entry, as versions before h #g363 wrote them and
+   * still do where one runs beside this one. This version writes `chain` empty
+   * and no `shape`, and `chain` must stay an array: an older version drops a
+   * record without one from the file, while an empty one matches nothing and is
+   * written back whole, unknown fields included (true since v0.39.0).
+   */
+  chain: ForkMessageDigest[]
   shape?: ForkMessageDigest[]
   /**
    * The `CLAUDE_CONFIG_DIR` the transcript was written under, and the account
@@ -95,6 +112,14 @@ export const MAX_RESUME_RECORDS = 256
 /** A conversation untouched this long is not worth a lookup. */
 export const RESUME_RECORD_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 
+/**
+ * How long a record an older version wrote keeps its entries, which are all
+ * that version can read. An opencode process still running it looks its own
+ * record up when the operator changes account or model, minutes to a night
+ * after the turn; past this, such a lookup replays the thread once (h #g363).
+ */
+export const FULL_RECORD_MAX_AGE_MS = 24 * 60 * 60 * 1000
+
 let records: Map<string, ResumeRecord> | null = null
 let pathOverride: string | null = null
 
@@ -109,7 +134,18 @@ function isDigest(value: unknown): value is ForkMessageDigest {
   return (
     !!entry &&
     (entry.role === "user" || entry.role === "assistant" || entry.role === "tool") &&
-    typeof entry.digest === "string"
+    typeof entry.digest === "string" &&
+    (entry.images === undefined || typeof entry.images === "string")
+  )
+}
+
+function isChainDigest(value: unknown): value is ChainDigest {
+  const chain = value as ChainDigest | null
+  return (
+    !!chain &&
+    typeof chain.length === "number" &&
+    typeof chain.digest === "string" &&
+    (chain.images === undefined || typeof chain.images === "string")
   )
 }
 
@@ -124,6 +160,8 @@ function isRecord(value: unknown): value is ResumeRecord {
     record.chain.every(isDigest) &&
     (record.shape === undefined ||
       (Array.isArray(record.shape) && record.shape.every(isDigest))) &&
+    (record.chainDigest === undefined || isChainDigest(record.chainDigest)) &&
+    (record.shapeDigest === undefined || isChainDigest(record.shapeDigest)) &&
     (record.configDir === undefined || typeof record.configDir === "string") &&
     (record.account === undefined || typeof record.account === "string") &&
     (record.carried === undefined || typeof record.carried === "boolean") &&
@@ -131,28 +169,56 @@ function isRecord(value: unknown): value is ResumeRecord {
   )
 }
 
+/** The conversation a record was made for, whichever version wrote it. */
+function chainOf(record: ResumeRecord): ChainDigest {
+  return record.chainDigest ?? digestOfChain(record.chain)
+}
+
+function shapeOf(record: ResumeRecord): ChainDigest | undefined {
+  return record.shapeDigest ?? (record.shape && digestOfChain(record.shape))
+}
+
+/** An older version's record as this one would have written it. */
+function withoutEntries(record: ResumeRecord): ResumeRecord {
+  const { shape: _, ...rest } = record
+  const shapeDigest = shapeOf(record)
+  return { ...rest, chain: [], chainDigest: chainOf(record), ...(shapeDigest ? { shapeDigest } : {}) }
+}
+
 /**
- * Read the file once per process. A missing, unreadable or malformed file is
- * an empty store, never an error: the worst it can cost is the replay that
- * would have happened anyway.
+ * Every well-formed record in the file. A missing, unreadable or malformed
+ * file is an empty store, never an error: the worst it can cost is the replay
+ * that would have happened anyway.
  */
-function load(): Map<string, ResumeRecord> {
-  if (records) return records
-  records = new Map()
+function readRecords(): Map<string, ResumeRecord> {
+  const found = new Map<string, ResumeRecord>()
   try {
-    const parsed = JSON.parse(readFileSync(resumeStorePath(), "utf8"))
-    const entries = parsed && typeof parsed === "object" ? parsed.sessions : null
-    if (entries && typeof entries === "object") {
-      const cutoff = Date.now() - RESUME_RECORD_MAX_AGE_MS
-      const valid = Object.entries(entries as Record<string, unknown>)
-        .filter((entry): entry is [string, ResumeRecord] => isRecord(entry[1]))
-        .filter(([, record]) => record.updatedAt >= cutoff)
-        .sort((a, b) => a[1].updatedAt - b[1].updatedAt)
-      for (const [key, record] of valid) records.set(key, record)
+    const sessions = JSON.parse(readFileSync(resumeStorePath(), "utf8"))?.sessions
+    if (sessions && typeof sessions === "object") {
+      for (const [key, record] of Object.entries(sessions as Record<string, unknown>)) {
+        if (isRecord(record)) found.set(key, record)
+      }
     }
   } catch {
     // ENOENT on a first run, or a file another version wrote: start empty.
   }
+  return found
+}
+
+/** The records worth keeping, oldest first. */
+function bounded(all: Map<string, ResumeRecord>): Map<string, ResumeRecord> {
+  const cutoff = Date.now() - RESUME_RECORD_MAX_AGE_MS
+  return new Map(
+    [...all]
+      .filter(([, record]) => record.updatedAt >= cutoff)
+      .sort((a, b) => a[1].updatedAt - b[1].updatedAt)
+      .slice(-MAX_RESUME_RECORDS),
+  )
+}
+
+/** The store, read once per process. */
+function load(): Map<string, ResumeRecord> {
+  records ??= bounded(readRecords())
   return records
 }
 
@@ -168,31 +234,22 @@ export function reloadResumeStore(): void {
 
 /**
  * Write the whole store. Read back first, so two opencode processes writing
- * different conversations keep each other's records; the file is small and
- * this runs once per finished turn. Atomic by rename, and the file is `0600`
- * because the keys carry working directories (the directory is shared with
- * `cleanup-stale.json`, which may have created it first).
+ * different conversations keep each other's records; it runs once per finished
+ * turn, so a record stays a few hundred bytes however long its conversation is.
+ * Atomic by rename, and the file is `0600` because the keys carry working
+ * directories (the directory is shared with `cleanup-stale.json`, which may
+ * have created it first).
  */
 function save(update: (merged: Map<string, ResumeRecord>) => void): void {
   const file = resumeStorePath()
-  const merged = new Map<string, ResumeRecord>()
-  try {
-    const onDisk = JSON.parse(readFileSync(file, "utf8"))?.sessions
-    if (onDisk && typeof onDisk === "object") {
-      for (const [key, record] of Object.entries(onDisk as Record<string, unknown>)) {
-        if (isRecord(record)) merged.set(key, record)
-      }
-    }
-  } catch {
-    // Nothing on disk yet.
-  }
+  const merged = readRecords()
   update(merged)
-  const cutoff = Date.now() - RESUME_RECORD_MAX_AGE_MS
-  const kept = [...merged.entries()]
-    .filter(([, record]) => record.updatedAt >= cutoff)
-    .sort((a, b) => a[1].updatedAt - b[1].updatedAt)
-    .slice(-MAX_RESUME_RECORDS)
-  records = new Map(kept)
+  const kept = bounded(merged)
+  const cutoff = Date.now() - FULL_RECORD_MAX_AGE_MS
+  for (const [key, record] of kept) {
+    if (record.chain.length > 0 && record.updatedAt < cutoff) kept.set(key, withoutEntries(record))
+  }
+  records = kept
   try {
     mkdirSync(join(file, ".."), { recursive: true, mode: 0o700 })
     const tmp = `${file}.${process.pid}.tmp`
@@ -224,7 +281,8 @@ export function recordResumePoint(
   // Derived, not hashed again: user and tool messages digest the same in both
   // chains, and on a long thread the second pass cost as much as the first
   // (h #g357).
-  const shape = shapeOfChain(chain)
+  const shapeDigest = digestOfChain(shapeOfChain(chain))
+  const chainDigest = digestOfChain(chain)
   const configDir = where?.configDir
   const account = where?.account
   const carried = where?.carried === true
@@ -233,13 +291,13 @@ export function recordResumePoint(
     current &&
     current.claudeSessionId === claudeSessionId &&
     current.cliPath === cliPath &&
-    current.shape !== undefined &&
+    current.shapeDigest !== undefined &&
     current.configDir === configDir &&
     current.account === account &&
     (current.carried === true) === carried &&
     current.version === DIGEST_VERSION &&
-    current.chain.length === chain.length &&
-    current.chain.every((entry, i) => entry.digest === chain[i].digest)
+    current.chainDigest?.digest === chainDigest.digest &&
+    current.chainDigest.images === chainDigest.images
   ) {
     return
   }
@@ -248,8 +306,9 @@ export function recordResumePoint(
     merged.set(sessionKey, {
       claudeSessionId,
       cliPath,
-      chain,
-      shape,
+      chain: [],
+      chainDigest,
+      shapeDigest,
       ...(configDir === undefined ? {} : { configDir }),
       ...(account === undefined ? {} : { account }),
       ...(carried ? { carried: true } : {}),
@@ -369,7 +428,8 @@ export function findResumePoint(opts: {
   } else if (record.cliPath !== opts.cliPath) {
     return refuse("another-claude-binary")
   }
-  if (!continuesRecordedConversation(record.chain, opts.prompt, { version: record.version ?? 1 })) {
+  const recorded = chainOf(record)
+  if (!continuesRecordedConversation(recorded, opts.prompt, { version: record.version ?? 1 })) {
     return refuse("conversation-changed")
   }
   if (!existsSync(opts.transcriptPath(record.claudeSessionId, foreign?.configDir ?? opts.configDir))) {
@@ -377,7 +437,7 @@ export function findResumePoint(opts: {
   }
   return {
     claudeSessionId: record.claudeSessionId,
-    matched: record.chain.length,
+    matched: recorded.length,
     // A carried copy in the OTHER account's directory says nothing about the
     // copy this turn will resume, which the caller's carry decides.
     ...(foreign
@@ -452,9 +512,10 @@ export function findForkResumePoint(opts: {
       refusal = "another-claude-binary"
       continue
     }
-    if (best && (record.chain.length < best.matched ||
-      (record.chain.length === best.matched && record.updatedAt <= best.updatedAt))) continue
-    if (!continuesRecordedConversation(record.chain, opts.prompt, { version: record.version ?? 1 })) {
+    const recorded = chainOf(record)
+    if (best && (recorded.length < best.matched ||
+      (recorded.length === best.matched && record.updatedAt <= best.updatedAt))) continue
+    if (!continuesRecordedConversation(recorded, opts.prompt, { version: record.version ?? 1 })) {
       refusal = "conversation-changed"
       continue
     }
@@ -469,7 +530,7 @@ export function findForkResumePoint(opts: {
     best = {
       claudeSessionId: record.claudeSessionId,
       parentKey: key,
-      matched: record.chain.length,
+      matched: recorded.length,
       updatedAt: record.updatedAt,
     }
   }
@@ -626,9 +687,10 @@ export function findSiblingResumePoint(opts: {
       continue
     }
 
+    const recorded = shapeOf(record)
     if (
-      !record.shape ||
-      !continuesRecordedConversation(record.shape, opts.prompt, {
+      !recorded ||
+      !continuesRecordedConversation(recorded, opts.prompt, {
         assistantContent: false,
         version: record.version ?? 1,
       })
@@ -659,7 +721,7 @@ export function findSiblingResumePoint(opts: {
       best = {
         claudeSessionId: record.claudeSessionId,
         siblingKey: key,
-        matched: record.chain.length,
+        matched: recorded.length,
         ...(crossAccount
           ? { siblingAccount, siblingConfigDir: record.configDir }
           : {}),

@@ -17095,3 +17095,92 @@ was the model. The settings file with a finding was reported once with two accou
 
 **Not run.** oh-my-opencode beside the plugin in a live opencode 1 (`opencode1` ignores scratch XDG directories, and
 its code was not to be run), a live compaction on opencode 1, and the hard link on Windows outside the CI job.
+
+## Many images in one chat, and the resume store (2026-12-23)
+
+h #g363. Two backlog items the maintainer approved the same day ("yes all fixes above seem nice and good"): the image
+bound of h #g332 and the store of h #g357. No model was called and nothing was spent: a fake `claude`, or the real one
+against a fake API on 127.0.0.1 with a made-up key.
+
+**1. An image opencode removed read as a rewind.** Measured first, as the maintainer had asked: opencode 2.6.7 and
+2.5.1, each a private `serve` in scratch XDG directories, plugin 0.86.1 from a build that also logged the structure of
+every prompt, images of 4.2 MB base64 each.
+
+What a cut looks like (the same on both versions):
+- Past 25 MiB (26,214,400 characters) of inline images in one request, the oldest are replaced until the rest fit
+  15 MiB. One text part per image, in the image's place: two images in one message leave two. The text is word for word
+  the same in the sources of 1.19.6, 2.5.1 and 2.6.7 and in both live runs.
+- Images from tool results reach this provider in a user message of their own, `Attached media from tool result:` and
+  the files, after the results. On opencode 2 the note goes into the tool result the image came from (one more text item
+  in its `content`), and that user message gets shorter or disappears. So the chain of messages gets shorter too, and
+  counting an image and its note alike, the fix the backlog proposed, would not have been enough. 1.19.6 leaves the
+  note in the user message (read in its source; not installed here).
+- A result that was nothing but media reads `Media attached in the following user message.` before a cut.
+- opencode 2 has notes for PDFs, audio and video as well, in other words. Not covered: they read as an edit, as before.
+
+What the plugin did, four chats (images by hand; by hand with a restart before the cut; tool images; tool images with a
+restart before the cut):
+
+| | 0.86.1 | with the fix |
+|---|---|---|
+| images opencode removed, over all requests | 52 | 52 |
+| `claude` processes started | 8 | 6 (four chats, two restarts) |
+| thread replayed as text | 4 (two cuts, two restarts) | 0 |
+| restarts that resumed | 0 of 2 | 2 of 2 |
+
+A replay held none of the earlier images. The tool images were cut in the middle of a turn, on a step that answers the
+session's own call, where the rewind check does not run, so that chat showed the bug only after its restart.
+
+What Claude still holds: Claude Code 2.1.356, 60 turns with one 4.4 MB image each, sent all 60 images on the last
+request. It shrinks an image to about 0.6 MB, so that request was 38 MB where opencode would have counted 264 MB. Its
+session keeps what opencode has long removed, which is why keeping the session is right. Not measured: what it does when
+the real API refuses a request that size (the binary names a retry with media stripped, `tengu_media_block_strip_retry`).
+
+The fix, `DIGEST_VERSION` 4: images sit beside a message's digest, in order, and two lists match when each pair is the
+same image or either side is a removed one. The backlog's version (image and note digested alike) would have hidden one
+image swapped for another; this one still sees it, and an image added, taken out or moved. What it cannot see is a swap
+where one side is already a note. An edit makes its message the newest and opencode removes the oldest first, so that
+takes an edit of an old message in a thread that is over the bound again right after it. Records of versions 1 to 3 are
+compared as they were written, so a chat with images that was recorded by an older build replays once if its first cut
+falls on the restart that installs this one. Nothing else in `src/` compares image bytes.
+
+**2. The resume store was rewritten whole after every turn.** `claude-sessions.json` held one digest per message, in two
+chains, for up to 256 conversations. The live file, sizes and counts only: 10.1 MB, 171,988 digests, two conversations
+of about 6,000 messages, 50 records from the last day holding 4.1 MB of it.
+
+What changed: a record holds one digest per chain (`chainDigest`, `shapeDigest`: length, hash, images) in place of the
+messages' own. Every lookup asks one thing, whether the whole recorded conversation is how this prompt starts and only
+a reply follows, and one hash over that prefix answers it. A record is then a few hundred bytes for any conversation.
+
+Measured on a synthetic file with the live one's size, record count and ages, one finished turn (read, merge, write), a
+two-message prompt so that hashing it costs nothing, median of 41, three runs:
+
+| | file | per turn | a process's first |
+|---|---|---|---|
+| 0.86.1 | 10.2 MB | 28 to 31 ms | 58 to 77 ms |
+| this build, older ones still writing (50 records under a day) | 4.3 MB | 12 to 13 ms | |
+| this build alone for a day | 0.15 MB | 0.7 to 0.8 ms | 1.7 to 2.1 ms |
+
+The first write that shortens the file takes about 50 ms, once. `scripts/bench-prompt-passes.ts --records 256` at 10 MB
+of prompt: `recordResumePoint` 90 ms before, 27 after; what is left is hashing the prompt itself (backlog).
+
+Why the same file, and not one per session or a second one beside it. About 40 opencode processes share it here, on
+several plugin versions until each restarts. Read at the tags v0.39.0 (the first with a store), v0.55.0, v0.60.0,
+v0.70.0 and v0.86.1: an empty `chain` never matches, and v0.39.0's and v0.86.1's readers drop a record whose `chain` is
+not a list of digests and write the others back with every field they do not know. So `chain: []` beside the new fields
+passes through an older version unharmed. Its moves and forgets reach our records, ours reach its, and its
+`accountGroups` guard still sees every key; a second file would have cost all three.
+
+Side by side, the real v0.39.0 and v0.86.1 modules and this one on one file: each found its own records, this build
+found all of them (same key and sibling), neither older one ever matched one of ours, and a move and a forget held in
+both directions. Twelve processes writing 60 times each within 40 ms of each other, own record gone after the write:
+371 of 720 with 0.86.1 alone, 271 mixed, 127 with this build alone. There is no lock, before or after; the window is
+shorter.
+
+An older version can read only the entries, so its records keep them for a day after their last turn: an account or
+model switch in a window not yet restarted looks its own record up, and shortening it at once would have replayed that
+conversation. Through opencode 2.6.7 with a fake `claude`: a chat recorded by 0.86.1 was resumed after a restart onto
+this build, replayed once after a restart back onto 0.86.1, and resumed again after the next restart onto this one.
+
+**Not run**: opencode 1 live (1.19.6 is not installed, and `opencode1` ignores scratch XDG directories), Windows outside
+the CI job, a real model, the interactive transport.

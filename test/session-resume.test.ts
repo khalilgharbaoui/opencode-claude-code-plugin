@@ -17,13 +17,18 @@ import type { LanguageModelV3CallOptions, LanguageModelV3StreamPart } from "@ai-
 
 import {
   _setResumeStorePath,
+  findForkResumePoint,
   findResumePoint,
+  findSiblingResumePoint,
   forgetResumePoint,
+  FULL_RECORD_MAX_AGE_MS,
   MAX_RESUME_RECORDS,
+  moveResumePoint,
   recordResumePoint,
+  RESUME_RECORD_MAX_AGE_MS,
   resumeStorePath,
 } from "../src/session-resume-store.js"
-import { DIGEST_VERSION, conversationDigests } from "../src/session-fork.js"
+import { DIGEST_VERSION, IMAGE_REMOVED_TEXT, conversationDigests, digestOfChain } from "../src/session-fork.js"
 import { encodeCwd } from "../src/claude-session-bun.js"
 import {
   _forgetClaudeSessionIdInMemory,
@@ -105,9 +110,9 @@ test("a record's shape chain is the one hashing the prompt would give", () => {
     ] as any
     recordResumePoint("key-shape", "claude-shape", prompt, CLI)
     const record = JSON.parse(readFileSync(resumeStorePath(), "utf8")).sessions["key-shape"]
-    assert.deepEqual(record.chain, conversationDigests(prompt))
-    assert.deepEqual(record.shape, conversationDigests(prompt, { assistantContent: false }))
-    assert.notDeepEqual(record.shape, record.chain)
+    assert.deepEqual(record.chainDigest, digestOfChain(conversationDigests(prompt)))
+    assert.deepEqual(record.shapeDigest, digestOfChain(conversationDigests(prompt, { assistantContent: false })))
+    assert.notDeepEqual(record.shapeDigest, record.chainDigest)
   } finally {
     _setResumeStorePath(null)
     rmSync(dir, { recursive: true, force: true })
@@ -209,6 +214,228 @@ test("a record written before the digest version is compared the way it was buil
   }
 })
 
+/** A conversation with an image in it, whole and as opencode sends it after a cut. */
+const look = (part: unknown) =>
+  ({ role: "user", content: [{ type: "text", text: "What is this?" }, part] }) as any
+const IMAGE = { type: "file", mediaType: "image/jpeg", data: "AAAA" }
+const REMOVED = { type: "text", text: IMAGE_REMOVED_TEXT }
+const imageBefore = (part: unknown) => [...BEFORE.slice(0, 3), look(part)] as any
+const imageAfter = (part: unknown) =>
+  [...imageBefore(part), assistantText("A cat."), userText("Sure?")] as any
+
+test("an image opencode took out of the request is not a changed conversation (h #g363)", () => {
+  const { dir, transcript } = scratchStore()
+  try {
+    recordResumePoint("key-image", "claude-image", imageBefore(IMAGE), CLI)
+    writeFileSync(transcript("claude-image"), "")
+    _setResumeStorePath(resumeStorePath())
+    assert.deepEqual(find("key-image", imageAfter(REMOVED), transcript), { claudeSessionId: "claude-image", matched: 3 })
+    assert.deepEqual(find("key-image", imageAfter(IMAGE), transcript), { claudeSessionId: "claude-image", matched: 3 })
+    assert.equal(find("key-image", imageAfter({ ...IMAGE, data: "BBBB" }), transcript), undefined, "a swapped image")
+    assert.equal(find("key-image", [...BEFORE.slice(0, 3), userText("What is this?"), ...imageAfter(IMAGE).slice(4)], transcript), undefined, "an image taken out by hand")
+  } finally {
+    _setResumeStorePath(null)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("a version 3 record with an image in it is still compared as version 3 (h #g363)", () => {
+  const { dir, transcript } = scratchStore()
+  try {
+    mkdirSync(join(dir, "state"), { recursive: true })
+    writeFileSync(
+      resumeStorePath(),
+      JSON.stringify({
+        version: 1,
+        sessions: {
+          "key-image": {
+            claudeSessionId: "claude-image",
+            cliPath: CLI,
+            chain: conversationDigests(imageBefore(IMAGE), { version: 3 }),
+            shape: conversationDigests(imageBefore(IMAGE), { assistantContent: false, version: 3 }),
+            version: 3,
+            updatedAt: Date.now(),
+          },
+        },
+      }),
+    )
+    writeFileSync(transcript("claude-image"), "")
+    _setResumeStorePath(resumeStorePath())
+    assert.deepEqual(find("key-image", imageAfter(IMAGE), transcript), { claudeSessionId: "claude-image", matched: 3 })
+    assert.equal(find("key-image", imageAfter(REMOVED), transcript), undefined, "it hashed the bytes")
+  } finally {
+    _setResumeStorePath(null)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+// ---------------------------------------------------------------------------
+// The size of the file, and the older versions that share it (h #g363).
+// ---------------------------------------------------------------------------
+
+const affinityKey = (session: string, model = "claude-opus-5-6") =>
+  `/work::${model}::tools::${session}::context=["claude-code","build"]`
+
+/** A record as versions up to 0.86.1 wrote it: every message's digest, twice. */
+const olderRecord = (claudeSessionId: string, prompt: any, age: number) => ({
+  claudeSessionId,
+  cliPath: CLI,
+  chain: conversationDigests(prompt, { version: 3 }),
+  shape: conversationDigests(prompt, { assistantContent: false, version: 3 }),
+  version: 3,
+  updatedAt: Date.now() - age,
+})
+
+const readSessions = () => JSON.parse(readFileSync(resumeStorePath(), "utf8")).sessions as Record<string, any>
+const writeSessions = (sessions: Record<string, unknown>) => {
+  mkdirSync(join(resumeStorePath(), ".."), { recursive: true })
+  writeFileSync(resumeStorePath(), JSON.stringify({ version: 1, sessions }))
+  _setResumeStorePath(resumeStorePath())
+}
+
+/**
+ * What an opencode process on an older plugin does to the shared file at the
+ * end of each of its turns, the rule every version since 0.39.0 has: records
+ * whose `chain` is not a list of digests are dropped, the rest go back whole.
+ */
+function olderVersionWrites(key: string, record: unknown) {
+  const kept = Object.entries(readSessions()).filter(
+    ([, value]) =>
+      typeof value.claudeSessionId === "string" &&
+      typeof value.cliPath === "string" &&
+      typeof value.updatedAt === "number" &&
+      Array.isArray(value.chain) &&
+      value.chain.every((entry: any) => typeof entry.role === "string" && typeof entry.digest === "string"),
+  )
+  writeSessions({ ...Object.fromEntries(kept), [key]: record })
+}
+
+test("a record is as small for a long conversation as for a short one (h #g363)", () => {
+  const { dir, transcript } = scratchStore()
+  try {
+    const long = Array.from({ length: 3000 }, (_, i) =>
+      i % 2 === 0 ? userText(`question ${i}`) : assistantText(`answer ${i}`),
+    ).slice(0, -1) as any
+    recordResumePoint("key-long", "claude-long", long, CLI)
+    assert.ok(statSync(resumeStorePath()).size < 1000, `${statSync(resumeStorePath()).size} bytes`)
+    writeFileSync(transcript("claude-long"), "")
+    _setResumeStorePath(resumeStorePath())
+    const next = [...long, assistantText("the reply"), userText("go on")] as any
+    assert.deepEqual(find("key-long", next, transcript), { claudeSessionId: "claude-long", matched: 2999 })
+    const edited = [...next]
+    edited[1500] = userText("question 1500, edited")
+    assert.equal(find("key-long", edited, transcript), undefined, "one changed message of 2,999")
+  } finally {
+    _setResumeStorePath(null)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("an older version's records are found, and shortened once a day old (h #g363)", () => {
+  const { dir, transcript } = scratchStore()
+  const fresh = affinityKey("ses_fresh")
+  const old = affinityKey("ses_old")
+  const lookups = (session: string) => ({
+    same: find(affinityKey(session), AFTER, transcript)?.claudeSessionId,
+    sibling: findSiblingResumePoint({
+      sessionKey: affinityKey(session, "claude-haiku-5-5"),
+      prompt: AFTER,
+      cliPath: CLI,
+      transcriptPath: transcript,
+      isBusy: () => false,
+    })?.claudeSessionId,
+    edited: find(affinityKey(session), [userText("Something else."), ...AFTER.slice(2)], transcript),
+  })
+  try {
+    const records = {
+      [old]: olderRecord("claude-old", BEFORE, FULL_RECORD_MAX_AGE_MS + 60_000),
+      [fresh]: olderRecord("claude-fresh", BEFORE, 60_000),
+      "key-stale": olderRecord("claude-stale", BEFORE, RESUME_RECORD_MAX_AGE_MS + 60_000),
+    }
+    for (const id of ["claude-old", "claude-fresh"]) writeFileSync(transcript(id), "")
+    writeSessions(records)
+    assert.deepEqual(lookups("ses_old"), { same: "claude-old", sibling: "claude-old", edited: undefined })
+    assert.deepEqual(lookups("ses_fresh"), { same: "claude-fresh", sibling: "claude-fresh", edited: undefined })
+
+    recordResumePoint("key-a", "claude-a", BEFORE, CLI)
+    const onDisk = readSessions()
+    assert.deepEqual(Object.keys(onDisk).sort(), [fresh, old, "key-a"].sort(), "and one past the age limit is gone")
+    // Its own version may still need it: nothing of it changed.
+    assert.deepEqual(onDisk[fresh], records[fresh])
+    assert.deepEqual(onDisk[old].chain, [])
+    assert.equal(onDisk[old].shape, undefined)
+    assert.equal(onDisk[old].version, 3, "still compared the way it was built")
+    assert.equal(onDisk[old].updatedAt, records[old].updatedAt)
+
+    _setResumeStorePath(resumeStorePath())
+    assert.deepEqual(lookups("ses_old"), { same: "claude-old", sibling: "claude-old", edited: undefined })
+    assert.deepEqual(lookups("ses_fresh"), { same: "claude-fresh", sibling: "claude-fresh", edited: undefined })
+    // A new opencode session forked from the whole conversation finds it too.
+    rmSync(transcript("claude-fresh"))
+    assert.deepEqual(
+      findForkResumePoint({
+        sessionKey: affinityKey("ses_fork"),
+        prompt: AFTER,
+        cliPath: CLI,
+        transcriptPath: transcript,
+        isBusy: () => false,
+      }),
+      { claudeSessionId: "claude-old", parentKey: old, matched: 3 },
+    )
+  } finally {
+    _setResumeStorePath(null)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("an older version sharing the file keeps this version's records (h #g363)", () => {
+  const { dir, transcript } = scratchStore()
+  try {
+    recordResumePoint("key-new", "claude-new", BEFORE, CLI)
+    writeFileSync(transcript("claude-new"), "")
+    const written = readSessions()["key-new"]
+    olderVersionWrites("key-older", olderRecord("claude-older", BEFORE, 0))
+    assert.deepEqual(readSessions()["key-new"], written, "nothing of it is lost")
+    // The one thing that version sees in it: a conversation of no messages,
+    // which it never takes for this one.
+    assert.deepEqual(written.chain, [])
+    assert.equal(written.shape, undefined)
+    assert.equal(find("key-new", AFTER, transcript)?.claudeSessionId, "claude-new")
+
+    moveResumePoint("key-new", "key-moved")
+    _setResumeStorePath(resumeStorePath())
+    assert.equal(find("key-moved", AFTER, transcript)?.claudeSessionId, "claude-new")
+    assert.equal(find("key-new", AFTER, transcript), undefined)
+    forgetResumePoint("key-moved")
+    forgetResumePoint("key-older")
+    assert.deepEqual(readSessions(), {}, "a deleted session leaves nothing, whoever wrote it")
+  } finally {
+    _setResumeStorePath(null)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("a record with a damaged digest is dropped and the others stay (h #g363)", () => {
+  const { dir, transcript } = scratchStore()
+  try {
+    recordResumePoint("key-good", "claude-good", BEFORE, CLI)
+    writeFileSync(transcript("claude-good"), "")
+    const good = readSessions()["key-good"]
+    writeSessions({
+      "key-good": good,
+      "key-bad": { ...good, chainDigest: "not a digest" },
+      "key-bad-shape": { ...good, shapeDigest: { length: "3", digest: 7 } },
+      "key-none": { ...good, chainDigest: undefined, shapeDigest: undefined },
+    })
+    assert.equal(find("key-bad", AFTER, transcript), undefined)
+    assert.equal(find("key-none", AFTER, transcript), undefined, "a record that names no conversation matches none")
+    recordResumePoint("key-other", "claude-other", BEFORE, CLI)
+    assert.deepEqual(Object.keys(readSessions()).sort(), ["key-good", "key-none", "key-other"])
+    assert.equal(find("key-good", AFTER, transcript)?.claudeSessionId, "claude-good")
+  } finally {
+    _setResumeStorePath(null)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 test("every mismatch falls back to the replay", () => {
   const { dir, transcript } = scratchStore()
   try {
