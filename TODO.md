@@ -99,12 +99,7 @@
 
 ## Backlog
 
-- 2026-12-23: shrink `AGENTS.md`, agreed for right after v0.86.0 (every lane edits it). It is 515 KB (57 KB on 2026-09-01)
-  and every session loads all of it. Proposal: the tests list (84 KB) and the per-area detail (about 380 KB) move to
-  files under `docs/agents/`, read when that area is edited; the opencode and fork-sweep logs move too (the weekly
-  upkeep report reads `Sweep state, DATE` there, so repoint it); each rule stays as one or two sentences with a
-  pointer. Nothing deleted, target about 50 KB. Maintainer asked what would move ("what in agents do you want to move
-  out?"), then: "2 yes".
+- 2026-12-23, left over from the December wave: an oh-my-opencode doctor warning, and reading opencode v2.6.7.
 
 - 2026-12-23, found in h #g357, low: the resume store (`claude-sessions.json`) is read, merged and rewritten whole
   after every finished turn, and grows to 11.3 MB on a busy machine (256 records, one digest per message, in two
@@ -350,7 +345,10 @@ raised, so they survive context compaction; removed when answered, done or dropp
   Deferred again by the maintainer, 2026-11-15 and 2026-11-23 ("later", also for the subagent startup
   stall below). Answered 2026-12-23 ("ok do it and tend to the rest as well"): model aliases and the
   doctor warnings (a) and (b) are built in h #g354 (see Done); `task_send` and continuing a terminal
-  session are still open.
+  session shipped in v0.85.0 (as a guard and notes, no new tool) and v0.86.0.
+
+- 2026-12-23: delete two stray test sessions a lane made in the real opencode 1 store (`ses_d5f25a332ffesMqFkTJidgc6Wo`,
+  `ses_d5f22adf6ffeW12VAyYgG7MvtQ`, both in its removed scratch folder)?
 
 ## Owed checks
 
@@ -393,26 +391,13 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-- 2026-12-23: three lanes for v0.86.0, all on the `api` login (maintainer, verbatim: "i want to finish api credits will
-  get new ones soon"; the Console read $72.36 of $100 left at 03:41, expiring 2027-01-03, no payment method):
-  - continuing a terminal `claude` session in opencode (`occ-terminal`, branch `feat/terminal-sessions`, h #g356,
-    `ses_d5f44b2b0ffeeZKZnJ1BfdSkJL`) and the subagent startup stall in large sessions (`occ-stall`, branch
-    `perf/subagent-startup-stall`, h #g357, `ses_d5f44b2afffeyZ53Gm7auC9jnr`); maintainer, verbatim "yes do it please
-    once the dust is settled". Paused for a few minutes the same night because our own count said the credit was gone.
-  - the sidebar's API credit figure is wrong (`occ-credit`, branch `fix/api-credit-carried`, h #g358). Maintainer,
-    verbatim: "why is sidebar API not showing right remaining credits?". Measured against the Console ($27.65 spent):
-    the ledger said $113.63. (a) A conversation carried in from another login (h #g218) is counted from its first
-    call: h #g343 trusted the copy's birth time to be the carry's time, but the copies opencode really made keep the
-    SOURCE's birth time (three of three), so $90 of `default` calls were billed to `api`. (b) The figure is read
-    again only after a turn's `result`, so a long turn left it 9 minutes and $10 behind. (c) The assumed renewal day
-    (26, off the Max login's subscription date) was wrong: the grant runs 2026-12-12 to 2027-01-03.
-    Decided, verbatim: "dont assume credit i guess do the fixes": no prefilled grant or renewal day, "left" only from
-    what the operator set, otherwise what was spent this calendar month (UTC).
-  Still open from the wave shipped in v0.85.0: the oh-my-opencode doctor warning, and opencode v2.6.7, tagged but not
-  read.
-
 ## Done
 
+- 2026-12-23: **done** (h #g359): `AGENTS.md` split into short rules (42 KB, was 526 KB) and `docs/agents/<area>.md`,
+  word for word. Maintainer, verbatim: "do the shrinking you mentioned now". A test keeps it under 60 KB.
+
+- 2026-12-23: **done** (v0.86.0, h #g356 to h #g358): [#233](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/233), [#234](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/234)
+  and [#235](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/235), entries below. Decided, verbatim: "dont assume credit i guess do the fixes".
 - 2026-12-23: **done** (branch `perf/subagent-startup-stall`, h #g357): the subagent startup stall in large sessions.
   opencode-dcp's token count, not opencode and not this plugin: about 2 s per step at 5,000 messages on opencode
   2.5.1, 8 ms after `/compact`. October's 30 s did not come back and stays unexplained. Ours was one digest pass too
