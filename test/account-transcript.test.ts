@@ -8,7 +8,8 @@
  * implies. What this file pins is the half that is ours: that the copy lands
  * where the target account's own spawn will look for it, that nothing is ever
  * overwritten or followed through a symlink, and that the stale copy an
- * earlier switch left behind can never be resumed in place of the live one.
+ * earlier switch left behind can never be resumed in place of the live one,
+ * and that every copy leaves a mark saying what it brought (h #g358).
  *
  * Usage: npx tsx --test test/account-transcript.test.ts
  */
@@ -30,6 +31,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
 import { carryTranscriptToAccount } from "../src/account-transcript.js"
+import { readCarryMark, recordCarryMark } from "../src/carry-marks.js"
 import { encodeCwd, interactiveTranscriptPath } from "../src/claude-session-bun.js"
 
 const SESSION = "11111111-2222-3333-4444-555555555555"
@@ -358,6 +360,88 @@ test("a moved session's transcript is copied from the old directory into the new
     assert.equal(back.renamed, true, "the stale original is never overwritten")
     assert.equal(back.sessionId, "renamed-after-move")
   } finally {
+    s.cleanup()
+  }
+})
+
+test("a copy from another account is marked with the moment it was made, and nothing else is (h #g358)", async () => {
+  const s = scratch()
+  try {
+    const source = s.write(s.source, '{"type":"user"}\n')
+    const options = { sessionId: SESSION, cwd: s.cwd, targetConfigDir: s.target, accountConfigDirs: [s.source, s.target] }
+
+    const started = Date.now()
+    const carry = await carryTranscriptToAccount(options)
+    assert.equal(carry.kind, "carried")
+    if (carry.kind !== "carried") return
+    const until = await readCarryMark(carry.to)
+    assert.ok(until !== undefined && until >= started && until <= Date.now(), `${until}`)
+    assert.equal(await readCarryMark(source), undefined, "the source keeps its own calls")
+
+    // Already there: no copy, so the mark stays where it was.
+    const again = await carryTranscriptToAccount(options)
+    assert.equal(again.kind, "already-there")
+    assert.equal(await readCarryMark(carry.to), until)
+
+    // The way back takes a fresh id, and it is the new file that is marked:
+    // the original it could not overwrite still holds this account's own calls.
+    writeFileSync(carry.to, readFileSync(carry.to, "utf8") + '{"type":"assistant"}\n')
+    const back = await carryTranscriptToAccount({ ...options, targetConfigDir: s.source })
+    assert.equal(back.kind, "carried")
+    if (back.kind !== "carried") return
+    assert.equal(back.renamed, true)
+    assert.ok((await readCarryMark(back.to))! >= until)
+    assert.equal(await readCarryMark(source), undefined)
+  } finally {
+    s.cleanup()
+  }
+})
+
+test("a copy within one account keeps the mark of the file it was made from (h #g358)", async () => {
+  const s = scratch()
+  try {
+    const oldCwd = join(s.root, "old")
+    mkdirSync(oldCwd)
+    const move = (sessionId: string) =>
+      carryTranscriptToAccount({
+        sessionId,
+        cwd: s.cwd,
+        targetConfigDir: s.target,
+        accountConfigDirs: [s.target],
+        sourceCwds: [oldCwd],
+      })
+    const file = (sessionId: string) => interactiveTranscriptPath({ configDir: s.target, cwd: oldCwd, sessionId })
+    mkdirSync(dirname(file("native")), { recursive: true })
+    writeFileSync(file("native"), '{"type":"user"}\n')
+    writeFileSync(file("carried-in"), '{"type":"user"}\n')
+    await recordCarryMark(file("carried-in"), 1234)
+
+    const native = await move("native")
+    const carriedIn = await move("carried-in")
+    assert.ok(native.kind === "carried" && carriedIn.kind === "carried")
+    assert.equal(await readCarryMark(native.to), undefined)
+    assert.equal(await readCarryMark(carriedIn.to), 1234)
+  } finally {
+    s.cleanup()
+  }
+})
+
+test("a mark that cannot be written never stops the carry (h #g358)", async () => {
+  const s = scratch()
+  const state = process.env.XDG_STATE_HOME
+  try {
+    s.write(s.source, '{"type":"user"}\n')
+    process.env.XDG_STATE_HOME = join(s.root, "a-file")
+    writeFileSync(join(s.root, "a-file"), "")
+    const carry = await carryTranscriptToAccount({
+      sessionId: SESSION,
+      cwd: s.cwd,
+      targetConfigDir: s.target,
+      accountConfigDirs: [s.source, s.target],
+    })
+    assert.equal(carry.kind, "carried")
+  } finally {
+    process.env.XDG_STATE_HOME = state
     s.cleanup()
   }
 })

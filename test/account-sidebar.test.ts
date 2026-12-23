@@ -718,14 +718,16 @@ test("the extra-usage line sits above the login line, and gives up indentation b
 
 test("an API-key account's credit and a claude.ai account's extra usage show side by side", () => {
   const credit: ApiCreditFigure = {
-    grantUsd: 100,
+    basis: "balance",
     leftUsd: 95.4679,
     spentUsd: 4.5321,
     calls: 24,
     unpriced: 0,
+    since: NOW - DAY,
+    until: new Date(2026, 9, 26).getTime(),
+    month: { start: Date.UTC(2026, 9, 1), spentUsd: 4.5321, calls: 24, unpriced: 0 },
+    grantUsd: 100,
     renewalDay: 26,
-    cycleStart: new Date(2026, 8, 26).getTime(),
-    resetsAt: new Date(2026, 9, 26).getTime(),
     computedAt: NOW,
   }
   const lines = accountUsageLines(

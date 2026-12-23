@@ -1,43 +1,52 @@
 /**
- * What an API-key account has left of the monthly API credit that comes with
- * a Claude plan (`apiCredits`, h #g343): the figure the server half computes
- * from the account's own transcripts (`src/api-credit-ledger.ts`) and the
- * sidebar's `Accounts` section draws (`src/api-credit-sidebar.ts`).
+ * What an API-key account has left of its API credit, or what it spent
+ * (`apiCredits`, h #g343, h #g358): the figure the server half computes from
+ * the account's own transcripts (`src/api-credit-ledger.ts`) and the sidebar's
+ * `Accounts` section draws (`src/api-credit-sidebar.ts`).
  *
  * ## Why the plugin counts it itself
  *
  * Max, Ultra and Team plans include monthly Claude API credits (Max $100,
  * Ultra $200, Team $20 or $100 per seat pooled up to $500), claimed into one
- * Console organization, arriving each billing cycle shortly after the plan
- * payment, spent before purchased credits, and expiring at the cycle's end
- * with no rollover (Anthropic's "API credits for Max, Ultra, and Team plans").
- * No endpoint returns that balance: measured 2026-12-12, the docs and the
- * Admin API reference have none, no response header carries one, and Claude
- * Code's own `prepaid/credits` route answers only for a claude.ai token's own
- * organization, which an API-key login does not keep. So the figure is what
- * the login spent this cycle, priced per call at list price, taken off the
- * grant the operator configures (or a Console balance they read off the
- * billing page).
+ * Console organization, spent before purchased credits, and expiring at the
+ * cycle's end with no rollover (Anthropic's "API credits for Max, Ultra, and
+ * Team plans"). No endpoint returns that balance: measured 2026-12-12, the
+ * docs and the Admin API reference have none, no response header carries one,
+ * and Claude Code's own `prepaid/credits` route answers only for a claude.ai
+ * token's own organization, which an API-key login does not keep. So the
+ * plugin counts what the login spent, priced per call at list price.
  *
- * ## The cycle
+ * ## What it may say is left
  *
- * A cycle starts at local midnight on the renewal day and ends at local
- * midnight on the next month's. A renewal day past a month's end is that
- * month's last day, so a plan bought on the 31st renews on 30 April and 28 or
- * 29 February. Anthropic grants the credit shortly after the plan payment that
- * day, so calls made on the renewal day before the grant arrives count against
- * the new cycle; a Console balance (`consoleBalanceUsd`) corrects anything the
- * approximation gets wrong.
+ * Never an assumption (the maintainer, 2026-12-23: "dont assume credit i
+ * guess"). The plugin knows what was spent; how much credit there was, when it
+ * arrived and when it goes are the operator's to say, off the Console's
+ * Billing page. `creditPeriod` picks, in this order:
+ *
+ *  - **`balance`**: a balance they read (`consoleBalanceUsd` at
+ *    `consoleBalanceAt`), minus the calls after it. It holds until the renewal
+ *    they named (`renewalDay`), and with no renewal day it is counted down for
+ *    good and shown with its age.
+ *  - **`grant`**: `grantUsd` minus the calls since the last `renewalDay`. Both
+ *    are theirs, but nobody saw this cycle's credit arrive, so it is shown as
+ *    unconfirmed until a newer balance is set.
+ *  - **`spent`**: neither, so no `left` at all: what was spent this calendar
+ *    month in UTC, the period the Console's own Spend limits page uses.
+ *
+ * A renewal is local midnight on the renewal day; a day past a month's end is
+ * that month's last day.
  *
  * ## File and failure
  *
- * `$XDG_STATE_HOME/opencode-claude-code-plugin/api-credit.json`, with the
+ * `$XDG_STATE_HOME/opencode-claude-code-plugin/api-credit.v2.json`, with the
  * other stores' discipline (h #g197, h #g234, h #g244): merge-on-write so two
  * opencode processes do not erase each other, atomic rename, `0600` in a
  * `0700` directory, bounded, and an unreadable or half-written file is an
  * empty store. It holds account NAMES, dollar amounts, counts, a day of the
  * month, times and whether the account's login is an API key. Never a key,
- * never a path, never a model's output.
+ * never a path, never a model's output. `v2`, because a process still running
+ * a build before h #g358 writes `api-credit.json` after every turn, in another
+ * shape and with the figures that entry corrects, and the newest write wins.
  *
  * Imports nothing that logs, because the TUI bundle reads it on the
  * terminal's own thread (h #g193): every function here is silent and never
@@ -47,32 +56,32 @@ import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "no
 import { homedir } from "node:os"
 import { join } from "node:path"
 
-/** One account's figure, as the server half last computed it. */
-export interface ApiCreditFigure {
-  /** The monthly grant, in dollars: what the line says `of`. */
-  grantUsd: number
-  /** What is left, in dollars; below zero once the cycle spent more than it had. */
-  leftUsd: number
-  /** What this login's priced calls cost this cycle, in dollars. */
+/** What a figure is counted from: a Console balance, the operator's grant, or nothing (spent only). */
+export type ApiCreditBasis = "balance" | "grant" | "spent"
+
+/** Calls summed over one period. */
+export interface ApiCreditTally {
+  /** What the priced ones cost, in dollars. */
   spentUsd: number
-  /** Distinct API calls this cycle. */
   calls: number
-  /**
-   * Calls the price table could not price (a model the plugin does not know),
-   * among the ones `leftUsd` depends on. Non-zero means `leftUsd` is an upper
-   * bound.
-   */
+  /** Calls the price table could not price (a model the plugin does not know): the cost is at least `spentUsd`. */
   unpriced: number
-  /** Day of the month the cycle renews on, 1 to 31. */
-  renewalDay: number
-  /** Epoch ms the cycle started. */
-  cycleStart: number
-  /** Epoch ms the cycle ends and the grant renews. */
-  resetsAt: number
-  /** Epoch ms of the Console balance `leftUsd` was counted down from, when one applied. */
-  calibratedAt?: number
-  /** Which settings were filled in from the operator's Max login rather than configured. */
-  prefilled?: Array<"grantUsd" | "renewalDay">
+}
+
+/** One account's figure, as the server half last computed it. The tally is of the calls since `since`. */
+export interface ApiCreditFigure extends ApiCreditTally {
+  basis: ApiCreditBasis
+  /** What is left, in dollars, below zero once more was spent than there was. Never set for `spent`. */
+  leftUsd?: number
+  /** Epoch ms the count starts at: the balance's reading, the last renewal, or the UTC month. */
+  since: number
+  /** Epoch ms it ends at: the next renewal, or the UTC month's end. A balance with no renewal day has none. */
+  until?: number
+  /** The calendar month in UTC, what `spent` shows once a balance has ended. */
+  month: ApiCreditTally & { start: number }
+  /** The operator's own settings, when they set them. */
+  grantUsd?: number
+  renewalDay?: number
   /** Epoch ms this figure was computed. */
   computedAt: number
 }
@@ -121,7 +130,7 @@ let pathOverride: string | null = null
 export function apiCreditStorePath(): string {
   if (pathOverride) return pathOverride
   const stateRoot = process.env.XDG_STATE_HOME || join(homedir(), ".local", "state")
-  return join(stateRoot, "opencode-claude-code-plugin", "api-credit.json")
+  return join(stateRoot, "opencode-claude-code-plugin", "api-credit.v2.json")
 }
 
 function finite(value: unknown): value is number {
@@ -158,114 +167,147 @@ export function creditCycle(renewalDay: number, now: number): { start: number; e
   return { start: renewalIn(today.getFullYear(), today.getMonth(), -1, day), end: thisMonth }
 }
 
-/** What the figure needs from a plan: the grant, the renewal day and a calibration, if any. */
+/** The calendar month `now` falls in, in UTC: the Console's spend limits reset with it. */
+export function utcMonth(now: number): { start: number; end: number } {
+  const when = new Date(now)
+  return {
+    start: Date.UTC(when.getUTCFullYear(), when.getUTCMonth(), 1),
+    end: Date.UTC(when.getUTCFullYear(), when.getUTCMonth() + 1, 1),
+  }
+}
+
+/** What the operator said about an account's credit. Every part is theirs, and none is filled in. */
 export interface ApiCreditTerms {
-  grantUsd: number
-  renewalDay: number
+  grantUsd?: number
+  renewalDay?: number
   calibration?: ApiCreditCalibration
-  prefilled?: Array<"grantUsd" | "renewalDay">
 }
 
 /**
- * The figure for the cycle `now` falls in, from the calls the ledger kept.
- * Without a calibration: the grant minus every call in the cycle. With a
- * Console balance read inside the cycle (and not in the future): that balance
- * minus the calls made after it. The Console lags behind the calls (measured:
- * a $0.0025 turn showed up minutes later, after $2.40 of earlier calls), so a
- * balance read shortly after some calls may already be missing them, and they
- * are then counted twice, once in the balance's lag and once here.
+ * What the figure is counted from at `now`, and over which period. A balance
+ * read in the future is not used yet; one whose named renewal has passed is
+ * over, because the credit it was read from has expired.
  */
-export function figureFromCalls(
-  calls: Iterable<ApiCreditCall>,
-  terms: ApiCreditTerms,
-  now: number,
-): ApiCreditFigure {
-  const cycle = creditCycle(terms.renewalDay, now)
-  const calibration =
-    terms.calibration && terms.calibration.at >= cycle.start && terms.calibration.at <= now
-      ? terms.calibration
-      : undefined
-  let spentUsd = 0
-  let count = 0
-  let unpricedInCycle = 0
-  let afterCalibration = 0
-  let unpricedAfterCalibration = 0
-  for (const call of calls) {
-    if (call.at < cycle.start || call.at >= cycle.end) continue
-    count += 1
-    if (call.cost === null) unpricedInCycle += 1
-    else spentUsd += call.cost
-    if (calibration && call.at > calibration.at) {
-      if (call.cost === null) unpricedAfterCalibration += 1
-      else afterCalibration += call.cost
-    }
+export function creditPeriod(terms: ApiCreditTerms, now: number): { basis: ApiCreditBasis; since: number; until?: number } {
+  const { grantUsd, renewalDay, calibration } = terms
+  if (calibration && calibration.at <= now) {
+    if (renewalDay === undefined) return { basis: "balance", since: calibration.at }
+    const until = creditCycle(renewalDay, calibration.at).end
+    if (now < until) return { basis: "balance", since: calibration.at, until }
   }
+  if (grantUsd !== undefined && renewalDay !== undefined) {
+    const cycle = creditCycle(renewalDay, now)
+    return { basis: "grant", since: cycle.start, until: cycle.end }
+  }
+  const month = utcMonth(now)
+  return { basis: "spent", since: month.start, until: month.end }
+}
+
+/** The oldest call a figure at `now` can need: its period's start, or the UTC month's. */
+export function countingSince(terms: ApiCreditTerms, now: number): number {
+  return Math.min(creditPeriod(terms, now).since, utcMonth(now).start)
+}
+
+const emptyTally = (): ApiCreditTally => ({ spentUsd: 0, calls: 0, unpriced: 0 })
+
+function count(tally: ApiCreditTally, call: ApiCreditCall): void {
+  tally.calls += 1
+  if (call.cost === null) tally.unpriced += 1
+  else tally.spentUsd += call.cost
+}
+
+const settingsOf = (terms: { grantUsd?: number; renewalDay?: number }) => ({
+  ...(terms.grantUsd !== undefined ? { grantUsd: terms.grantUsd } : {}),
+  ...(terms.renewalDay !== undefined ? { renewalDay: terms.renewalDay } : {}),
+})
+
+/**
+ * The figure at `now`, from the calls the ledger kept. A balance is counted
+ * down by the calls made after it was read. A call in progress at that moment
+ * may be in neither or in both, so it is best read while nothing runs.
+ */
+export function figureFromCalls(calls: Iterable<ApiCreditCall>, terms: ApiCreditTerms, now: number): ApiCreditFigure {
+  const period = creditPeriod(terms, now)
+  const month = utcMonth(now)
+  const inPeriod = emptyTally()
+  const inMonth = emptyTally()
+  for (const call of calls) {
+    if (call.at >= month.start && call.at < month.end) count(inMonth, call)
+    const begun = period.basis === "balance" ? call.at > period.since : call.at >= period.since
+    if (begun && (period.until === undefined || call.at < period.until)) count(inPeriod, call)
+  }
+  const from = period.basis === "balance" ? terms.calibration?.balanceUsd : period.basis === "grant" ? terms.grantUsd : undefined
   return {
-    grantUsd: terms.grantUsd,
-    leftUsd: calibration ? calibration.balanceUsd - afterCalibration : terms.grantUsd - spentUsd,
-    spentUsd,
-    calls: count,
-    unpriced: calibration ? unpricedAfterCalibration : unpricedInCycle,
-    renewalDay: terms.renewalDay,
-    cycleStart: cycle.start,
-    resetsAt: cycle.end,
-    ...(calibration ? { calibratedAt: calibration.at } : {}),
-    ...(terms.prefilled && terms.prefilled.length > 0 ? { prefilled: [...terms.prefilled] } : {}),
+    basis: period.basis,
+    ...(from !== undefined ? { leftUsd: from - inPeriod.spentUsd } : {}),
+    ...inPeriod,
+    since: period.since,
+    ...(period.until !== undefined ? { until: period.until } : {}),
+    month: { start: month.start, ...inMonth },
+    ...settingsOf(terms),
     computedAt: now,
   }
 }
 
 /**
- * The figure as it stands at `now`. Once the cycle it was computed in has
- * ended the grant has renewed: the whole grant is left until the server half
- * computes the new cycle, which it does after the account's next turn. The
- * TUI reads only the store, so this is how a line stays true across a renewal
- * with no opencode turn in between.
+ * The figure as it stands at `now`. The TUI reads only the store, which the
+ * server half writes after a call, so once a period has ended with no call
+ * since, nothing was spent in the next one: the operator's grant is whole
+ * again (and unconfirmed), or, with nothing to count from, what the UTC month
+ * had already spent.
  */
 export function currentFigure(figure: ApiCreditFigure, now: number): ApiCreditFigure {
-  if (now < figure.resetsAt) return figure
-  const cycle = creditCycle(figure.renewalDay, now)
+  if (figure.until === undefined || now < figure.until) return figure
+  const month = utcMonth(now)
+  const kept = figure.month.start === month.start ? figure.month : { start: month.start, ...emptyTally() }
+  const settings = settingsOf(figure)
+  // The balance is over by now, whatever it was: only the settings decide.
+  const period = creditPeriod(settings, now)
+  const { start: _start, ...monthTally } = kept
   return {
-    grantUsd: figure.grantUsd,
-    leftUsd: figure.grantUsd,
-    spentUsd: 0,
-    calls: 0,
-    unpriced: 0,
-    renewalDay: figure.renewalDay,
-    cycleStart: cycle.start,
-    resetsAt: cycle.end,
-    ...(figure.prefilled ? { prefilled: figure.prefilled } : {}),
+    basis: period.basis,
+    ...(period.basis === "grant" ? { leftUsd: figure.grantUsd, ...emptyTally() } : monthTally),
+    since: period.since,
+    ...(period.until !== undefined ? { until: period.until } : {}),
+    month: kept,
+    ...settings,
     computedAt: figure.computedAt,
   }
 }
 
-function validFigure(value: unknown): ApiCreditFigure | null {
+function validTally(value: unknown): ApiCreditTally | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null
   const raw = value as Record<string, unknown>
-  const money = (field: unknown, min: number) =>
-    finite(field) && field >= min && Math.abs(field) <= MAX_API_CREDIT_USD
-  if (!money(raw.grantUsd, 0) || (raw.grantUsd as number) <= 0) return null
-  if (!money(raw.leftUsd, -MAX_API_CREDIT_USD) || !money(raw.spentUsd, 0)) return null
+  if (!finite(raw.spentUsd) || raw.spentUsd < 0 || raw.spentUsd > MAX_API_CREDIT_USD) return null
   if (!finite(raw.calls) || raw.calls < 0 || !finite(raw.unpriced) || raw.unpriced < 0) return null
-  if (!isRenewalDay(raw.renewalDay)) return null
-  if (!finite(raw.cycleStart) || !finite(raw.resetsAt) || raw.resetsAt <= raw.cycleStart) return null
-  if (!finite(raw.computedAt)) return null
-  if (raw.calibratedAt !== undefined && !finite(raw.calibratedAt)) return null
-  const prefilled = Array.isArray(raw.prefilled)
-    ? raw.prefilled.filter((field): field is "grantUsd" | "renewalDay" => field === "grantUsd" || field === "renewalDay")
-    : []
+  return { spentUsd: raw.spentUsd, calls: raw.calls, unpriced: raw.unpriced }
+}
+
+function validFigure(value: unknown): ApiCreditFigure | null {
+  const tally = validTally(value)
+  if (!tally) return null
+  const raw = value as Record<string, unknown>
+  const { basis, leftUsd, since, until, grantUsd, renewalDay, computedAt } = raw
+  if (basis !== "balance" && basis !== "grant" && basis !== "spent") return null
+  // What is left goes with something it was counted from, and only with that.
+  if ((leftUsd !== undefined) !== (basis !== "spent")) return null
+  if (leftUsd !== undefined && (!finite(leftUsd) || Math.abs(leftUsd) > MAX_API_CREDIT_USD)) return null
+  if (!finite(since) || !finite(computedAt)) return null
+  if (until !== undefined && (!finite(until) || until <= since)) return null
+  if (grantUsd !== undefined && (!finite(grantUsd) || grantUsd <= 0 || grantUsd > MAX_API_CREDIT_USD)) return null
+  if (renewalDay !== undefined && !isRenewalDay(renewalDay)) return null
+  const month = validTally(raw.month)
+  const monthStart = month && (raw.month as Record<string, unknown>).start
+  if (!month || !finite(monthStart)) return null
   return {
-    grantUsd: raw.grantUsd as number,
-    leftUsd: raw.leftUsd as number,
-    spentUsd: raw.spentUsd as number,
-    calls: raw.calls,
-    unpriced: raw.unpriced,
-    renewalDay: raw.renewalDay,
-    cycleStart: raw.cycleStart,
-    resetsAt: raw.resetsAt,
-    ...(raw.calibratedAt !== undefined ? { calibratedAt: raw.calibratedAt as number } : {}),
-    ...(prefilled.length > 0 ? { prefilled: [...new Set(prefilled)] } : {}),
-    computedAt: raw.computedAt,
+    basis,
+    ...(leftUsd !== undefined ? { leftUsd } : {}),
+    ...tally,
+    since,
+    ...(until !== undefined ? { until } : {}),
+    month: { start: monthStart, ...month },
+    ...settingsOf({ grantUsd, renewalDay } as { grantUsd?: number; renewalDay?: number }),
+    computedAt,
   }
 }
 
@@ -322,7 +364,7 @@ function writeStore(file: string, store: StoreFile): boolean {
     writeFileSync(
       tmp,
       JSON.stringify({
-        version: 1,
+        version: 2,
         accounts: Object.fromEntries(figures),
         ...(logins.size > 0 ? { logins: Object.fromEntries(logins) } : {}),
       }),

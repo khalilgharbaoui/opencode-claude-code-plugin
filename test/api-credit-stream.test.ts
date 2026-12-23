@@ -3,8 +3,9 @@
  * account wrapper writes each turn's API call into its transcript under the
  * account's own `CLAUDE_CONFIG_DIR`, the way Claude Code does, and reports its
  * `apiKeySource` on `system`/`init`. The assertions are on the store a real
- * `doStream` leaves behind: the figure follows each turn, a claude.ai login
- * takes the line away, and an install that configured nothing writes nothing.
+ * `doStream` leaves behind: the figure follows each turn, and a turn that is
+ * still running (h #g358), a claude.ai login takes the line away, and an
+ * install that configured nothing writes nothing.
  *
  * The ledger itself is in `test/api-credit-ledger.test.ts`.
  *
@@ -20,7 +21,13 @@ import { join } from "node:path"
 import { ensureAccountRuntime } from "../src/accounts.js"
 import { _resetAccountLimitMemory, _resetAccountOverrides } from "../src/account-failover.js"
 import { _setAccountUsageStorePathForTests } from "../src/account-usage.js"
-import { _resetApiCreditLedgerForTests, configureApiCreditLedger, snapshotApiCredits } from "../src/api-credit-ledger.js"
+import {
+  _resetApiCreditLedgerForTests,
+  _setApiCreditTurnRefreshMs,
+  configureApiCreditLedger,
+  refreshApiCredit,
+  snapshotApiCredits,
+} from "../src/api-credit-ledger.js"
 import { _setApiCreditStorePathForTests, readApiCreditStore } from "../src/api-credit.js"
 import { _resetRateLimitReports, _resetSystemInitReports } from "../src/cli-events.js"
 import { createClaudeCode } from "../src/index.js"
@@ -58,7 +65,9 @@ const CALL_MODEL = "claude-haiku-4-5-20251001"
  * A fake `claude` that answers every stdin message: it appends the turn's API
  * call (two records, as one call with two content blocks is written) to a
  * transcript it created at start, under its own `CLAUDE_CONFIG_DIR`, and
- * reports the `apiKeySource` in the plan file on its init frame.
+ * reports the `apiKeySource` in the plan file on its init frame. With `hold`
+ * in the plan it reports the call and then waits for the plan to drop it, as a
+ * long turn does between its calls and its `result`.
  */
 function createFakeCli() {
   const cwd = mkdtempSync(join(tmpdir(), "opencode-api-credit-cli-"))
@@ -96,11 +105,19 @@ rl.on("line", (line) => {
     }
     const out = [
       { type: "system", subtype: "init", session_id: session, tools: [], apiKeySource: plan.apiKeySource },
+      { type: "assistant", session_id: session, uuid: randomUUID(), message: { id, model: ${JSON.stringify(CALL_MODEL)}, role: "assistant", content: [], usage: ${JSON.stringify(CALL_USAGE)} } },
       { type: "stream_event", session_id: session, event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "answered" } } },
       { type: "stream_event", session_id: session, event: { type: "message_delta", delta: { stop_reason: "end_turn" } } },
       { type: "result", subtype: "success", session_id: session, is_error: false, result: "answered", duration_ms: 10, num_turns: 1, result_index: 0, usage: { input_tokens: 1, output_tokens: 1 } },
     ]
-    for (const frame of out) process.stdout.write(JSON.stringify(frame) + "\\n")
+    const write = (frames) => { for (const frame of frames) process.stdout.write(JSON.stringify(frame) + "\\n") }
+    if (!plan.hold) return write(out)
+    write(out.slice(0, 2))
+    const held = setInterval(() => {
+      if (JSON.parse(fs.readFileSync(${JSON.stringify(planFile)}, "utf8")).hold) return
+      clearInterval(held)
+      write(out.slice(2))
+    }, 25)
   }, 30)
 })
 `
@@ -109,7 +126,7 @@ rl.on("line", (line) => {
   return {
     cliPath,
     cwd,
-    plan(next: { apiKeySource: string }) {
+    plan(next: { apiKeySource: string; hold?: boolean }) {
       writeFileSync(planFile, JSON.stringify(next))
     },
   }
@@ -173,7 +190,7 @@ async function withFake(run: (fake: ReturnType<typeof createFakeCli>, storeFile:
   _resetApiCreditLedgerForTests()
   setOpencodeClient({ tool: { list: async () => ({ data: [] }) } })
   const fake = createFakeCli()
-  const storeFile = join(fake.cwd, "state", "api-credit.json")
+  const storeFile = join(fake.cwd, "state", "api-credit.v2.json")
   _setApiCreditStorePathForTests(storeFile)
   _setAccountUsageStorePathForTests(join(fake.cwd, "state", "account-usage.json"))
   try {
@@ -203,7 +220,7 @@ test("each turn's call reaches the figure, and a claude.ai login takes the line 
     await waitFor(() => readApiCreditStore().figures.get("api")?.calls === 2, "the second call counted")
     const figure = readApiCreditStore().figures.get("api")!
     assert.ok(Math.abs(figure.spentUsd - 2 * cost) < 1e-9)
-    assert.ok(Math.abs(figure.leftUsd - (100 - 2 * cost)) < 1e-9)
+    assert.ok(Math.abs(figure.leftUsd! - (100 - 2 * cost)) < 1e-9)
 
     fake.plan({ apiKeySource: "oauth" })
     await drain(await model.doStream({ prompt: third, tools: TOOLS } as any))
@@ -211,6 +228,35 @@ test("each turn's call reaches the figure, and a claude.ai login takes the line 
     assert.equal(snapshotApiCredits().accounts[0].refused, "not-an-api-key")
     await sleep(1500)
     assert.equal(readApiCreditStore().figures.has("api"), false, "a scheduled read must not bring it back")
+  })
+})
+
+test("a call reaches the figure while its turn is still running (h #g358)", async () => {
+  await withFake(async (fake) => {
+    fake.plan({ apiKeySource: "/login managed key" })
+    configureApiCreditLedger({
+      accounts: ["api"],
+      apiCredits: { api: { grantUsd: 100, renewalDay: new Date(Date.now() - DAY_MS).getDate() } },
+    })
+    _setApiCreditTurnRefreshMs(0)
+    // The account's directory outlives a test, so count from what is there.
+    const before = (await refreshApiCredit("api"))!.calls
+    const model = await buildModel(fake)
+    // A turn first: its init says how the account logs in, which reads once by
+    // itself, and its result reads too. After it only a call can.
+    await drain(await model.doStream({ prompt: first, tools: TOOLS } as any))
+    await waitFor(() => readApiCreditStore().figures.get("api")?.calls === before + 1, "the first turn's call counted")
+    fake.plan({ apiKeySource: "/login managed key", hold: true })
+    let finished = false
+    const turn = drain(await model.doStream({ prompt: second, tools: TOOLS } as any)).then((parts) => {
+      finished = true
+      return parts
+    })
+    await waitFor(() => readApiCreditStore().figures.get("api")?.calls === before + 2, "the running turn's call counted")
+    assert.equal(finished, false, "the figure must not wait for the result")
+    fake.plan({ apiKeySource: "/login managed key" })
+    const parts = await turn
+    assert.equal(parts.at(-1)?.type, "finish")
   })
 })
 

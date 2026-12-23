@@ -15622,7 +15622,8 @@ a fork copies its parent's records, ids included), priced with `apiCallCostUsd` 
 `cost-state` agrees with to the digit, h #g208). On `~/.claude-api` since 2026-11-26: 3 transcripts, 24 calls, none
 unpriced, $4.5321, which is what the throwaway probe computed the same day.
 
-**The carry hazard, measured.** A copy carried in from another account (h #g218) holds that account's calls. Rule:
+**The carry hazard, measured.** (Superseded: measured under Node, wrong under opencode's Bun, and one of these
+transcripts did hold a carried copy; h #g358.) A copy carried in from another account (h #g218) holds that account's calls. Rule:
 a call counts only when its record is LATER than its file's birth time. On this Mac, `copyFile(src, dst,
 COPYFILE_EXCL)` (what `carryTranscriptToAccount` calls) gave the copy a birth time equal to the source's last
 modification (a probe: source born 20:03:51.100, last written 52.601, copied at 54.103; the copy's birth read 52.601),
@@ -15633,7 +15634,8 @@ fork either, so on this machine the rule changes nothing today. A filesystem wit
 exactly the change time when libuv has no statx) counts everything, which the docs say. Same-account forks rely on
 the id dedupe as well, since nothing measured says Claude Code keeps a copied record's time.
 
-**Prefill.** Only where a setting is missing and only when unambiguous: exactly one configured account whose
+**Prefill.** (Superseded: removed, nothing is assumed any more; the store is `api-credit.v2.json`; h #g358.) Only where a
+setting is missing and only when unambiguous: exactly one configured account whose
 `.claude.json` says `organizationType: "claude_max"`. Its renewal day is the local day of `subscriptionCreatedAt`;
 its grant is $100 only on `default_claude_max_5x`. Anthropic's page now names Max $100 and Ultra $200 (the CLI's own
 strings say "Max or Ultra"), and no organization type or tier in 2.1.346 names Ultra, so a Max login on another tier
@@ -15642,7 +15644,8 @@ per seat). On this machine: `default` is `claude_max` / `default_claude_max_5x`,
 (the 26th, local), `appical` is `claude_team`, `api` has no organization type, so `"api": {}` resolves to $100 and the
 26th. Only those three `oauthAccount` fields are read.
 
-**The cycle and the Console.** From local midnight on the renewal day; a day past a month's end is its last day. The
+**The cycle and the Console.** (The lag described here was the miscount, not the Console: the $2.40 had been spent on
+`appical`; h #g358.) From local midnight on the renewal day; a day past a month's end is its last day. The
 Console's billing page lags: a $0.0025 turn at 01:17 moved it from $100.00 to $99.99 although $2.40 had been spent
 23:18 to 00:04, and it later showed $98.04 after $4.53 had been spent. So the plugin's figure leads it, and a
 `consoleBalanceUsd` read at `consoleBalanceAt` inside the cycle is counted down by the calls after it, with the
@@ -16831,7 +16834,7 @@ is 11.3 MB (256 records, 96,545 digests, each stored in two chains): 6 ms to rea
 the maintainer: "sure but not only report also PR"), without the tokenizer point, which is their issue #659. The PR
 evicts only calls that have left the messages: `syncToolCache` over 4,000 calls went from about 1,850 ms a step to
 0.3 ms. The constant is the same in dcp 3.2.0, 3.2.2 (npm `latest`) and on its
-`master` and `dev` branches on 2026-12-23.
+`master` and `dev` branches on 2026-12-23. The draft:
 
 > **Token counts are recomputed on every step once a session has more than 1,000 tool calls**
 >
@@ -16855,3 +16858,118 @@ evicts only calls that have left the messages: `syncToolCache` over 4,000 calls 
 
 Spend: no model call by the probes (a scripted `claude` throughout). Tests: `test/session-resume.test.ts` (a record's
 shape chain is the one hashing the prompt would give).
+
+## The API credit figure counted other accounts' calls (2026-12-23)
+
+h #g358. The maintainer, verbatim: "why is sidebar API not showing right remaining credits?". The ledger (h #g343)
+said $113.63 of the `api` account's $100 credit was spent; the Console's Billing page, read at 03:41:02 local, said
+$27.65. Three causes, all measured read-only on the maintainer's transcripts with no model call.
+
+**1. Carried conversations were counted from their first call ($86.60).** h #g343 kept a carried copy's calls out by the
+file's birth time, on a measurement made under Node. opencode runs the plugin on its own Bun, and the two copy
+differently. `copyFile(src, dst, COPYFILE_EXCL)` from `node:fs/promises`, source born 2.2 s and last written 1.1 s
+before the copy:
+
+| runtime | copy of 128 KiB or less | copy of more than 128 KiB |
+|---|---|---|
+| Node 24.22.2 | born at the source's last write | born at the source's last write |
+| Bun 1.4.4 | born at the copy | **born when the source was** |
+| opencode 2.5.1's own Bun (`BUN_BE_BUN=1`, 1.4.4) | born at the copy | **born when the source was** |
+
+The step is exact: 131,072 bytes is a plain copy, 131,073 a `clonefile`, and an APFS clone keeps the source's birth
+time. That is why a quick probe with a small file looked fine. Every real conversation is far past 128 KiB, so every
+call a carry brought was later than its file's birth and was billed to `api`. The same carry and ledger run under
+opencode's Bun: a 600 KB transcript with two foreign calls and one own counted 3 by birth time and 1 with the mark.
+
+Which calls really ran on `api`, from the bytes each copy shares with the file it came from (a transcript is
+append-only, so the shared prefix is what the carry brought):
+
+| transcript | came from | brought | made on `api` |
+|---|---|---|---|
+| 46570fb8 | `appical`, then `default` | 84 calls, $22.30 | 36 calls, $13.29 |
+| da191a62 | `default` | 479 calls, $47.84 | 7 calls, $1.37 |
+| 7ef76427 | `default` | 139 calls, $14.07 | 23 calls, $3.26 |
+| 63f60161 | `appical` | 13 calls, $2.40 | 10 calls, $2.13 |
+
+63f60161 is the one h #g343 measured as `api`'s own ($4.53, "none of them held a carried copy"). It began on
+`appical`, moved to `api` at 02:15 and later to `default`; its first 13 calls are byte for byte `appical`'s file. So
+h #g343's "the Console lags" was this same error: the $2.40 "spent 23:18 to 00:04" that the Console did not show was
+never `api`'s. Against the calls that were, the Console's $99.99 at 01:17 is exact and its $98.04 (read at a time
+nobody noted) falls between the eighth and the ninth of the eleven made by 02:21.
+
+**The fix.** The plugin makes the copy, so it writes down when. `carryTranscriptToAccount` records a mark for every
+file it makes (`src/carry-marks.ts`), and the ledger counts a record only when it is later than its file's mark:
+
+- One file per mark, `carried-transcripts/<sha256 of the real path>.json` holding `{"until": <ms>}`: no path, account
+  or session id. Not a merge-on-write store like the others, because a usage limit makes several opencode processes
+  carry in the same moment and a lost mark is a wrong figure for the rest of the cycle. Swept after 180 days (a cycle
+  is at most 31, but a balance with no renewal day is counted down for as long as it is set), once per process.
+- Written before the copy exists, so no process can read the copy without its mark, and again after it.
+- A copy from another config dir is marked with the moment it was made. A copy within one config dir (a session
+  opencode moved, h #g317) takes its source's mark, or none: those calls are the account's own, and the `message.id`
+  counts them once.
+- A conversation carried away and back takes a fresh id (h #g218), so it is a new file, marked whole. This account's
+  earlier calls are counted from the older file that stayed.
+- A mark that cannot be written never stops a carry.
+- Written whether `apiCredits` is on or not, since it can be turned on in the middle of a cycle.
+
+A time, not a byte offset: Claude Code can rewrite a transcript, and a record's own time survives that. The id existing
+in another account's directory was considered and refused: 63f60161 is in all three and did run on `api`.
+
+**The birth time stays, for a file with no mark**, because one kind of copy is not the plugin's: `--fork-session` of a
+carried conversation. Claude Code writes that as a new file (its birth is true) with the copied records' own times
+(measured on a fork in `~/.claude-api`: same `uuid`s, same `timestamp`s), so everything it brought is before its birth.
+
+**Copies made before this have no mark**, and by birth time they are still counted whole while their calls fall in the period counted. No
+rule tells them apart safely, so nothing guesses: a `consoleBalanceUsd` with `consoleBalanceAt` starts the count clean,
+which is how the maintainer's install was corrected the same night, and the docs say so. An opencode process still
+running an older build carries without a mark too.
+
+**Result over the real transcripts**, with the four marks those copies would have had: **$27.03** up to 03:41:02,
+against the Console's $27.65; without them, the same code gives the reported $113.63. The $0.62 left is not explained:
+calls that no transcript holds (h #g343's "Not counted") are the likely part.
+
+**2. The figure stood still during a long turn.** It was read again only after a `result`, so one turn of 46 calls with
+two subagents left it 9 minutes and $10 behind. `noteApiCreditCall`, on the parser's `assistant` frames, schedules a
+read at most every 30 s (`TURN_REFRESH_MS`) while a turn runs; a `result` pulls a pending read forward to its own 1 s.
+Reading mid-turn is safe because a call's first record already carries its final usage (131 of 131 calls written as
+several records). A repeat scan costs a `readdir` walk and a `stat` per transcript: 1 ms for `api`'s 16 files, 16 ms
+for the 426 of `default`. An account without `apiCredits` pays one map lookup, as at the init frame.
+
+**3. The assumed renewal day was wrong, and now nothing is assumed.** h #g343 took day 26 from the Max login's
+`subscriptionCreatedAt`; the Console shows the credit running from 2026-12-12 (the day it was claimed) to 2027-01-03.
+Nothing local knows better: the 20 fields of `oauthAccount` hold no billing day, and `~/.claude.json`'s
+`apiCreditLinkStatusCache` holds only when Claude Code may ask about linking (`eligibleSince`, `nextAskAt`, `asks`). A
+first version of this fix kept the guess and marked it with a `~`. The maintainer decided against it the same night,
+verbatim: "dont assume credit i guess do the fixes". So the prefill is gone with everything that fed it
+(`planPrefill`, `readPlanLogin`: no plan field of any `.claude.json` is read for this any more), and a figure says what
+it is counted from (`creditPeriod`):
+
+| basis | when | the line |
+|---|---|---|
+| `balance` | a `consoleBalanceUsd`, until the `renewalDay` the operator named; with none, for good | `$72.36 of $100 left · resets 01-03`; `$72.36 left · balance 3d old` |
+| `grant` | `grantUsd` and `renewalDay`, no balance read since the last renewal | `$100.00 left · unconfirmed` |
+| `spent` | anything less, `true` and `{}` included | `$27.65 spent this month (UTC)` |
+
+- A new credit is never known to have arrived. The grant after a renewal is the operator's own statement, so it is shown,
+  and marked until a newer balance is set. `grant` is marked in the first cycle too: no balance was read in it either.
+- The spent period is the calendar month in UTC, because the Console's Spend limits page uses it ("$27.65 spent, Resets
+  Jan 1, 2027 (UTC)"), so it needs no assumption and the two can be compared. It never says left and names no reset.
+- An old config that relied on the prefill is no error and no WARN: it gets the spent line, and the doctor says in one
+  sentence what to set and that the Console's Billing page has it (remaining balance, total, "Expires on").
+- Every figure carries the UTC month's spend beside its own, so the sidebar, which reads only the store, can roll over by
+  itself when a period ends.
+- The store moved to `api-credit.v2.json`. An opencode process still running an older build writes its miscounted figure
+  to `api-credit.json` after every turn, the newest write wins, and its shape has no basis. The old file is left alone.
+
+The maintainer's own settings (`grantUsd` 100, `renewalDay` 3, a balance of $72.36 read at 2026-12-23T03:41:02+01:00),
+over the real transcripts: `api · $27.47 of $100 left · 01-03` later the same day, the lanes having spent $44.89 since
+the reading, and from 2027-01-03 `$100.00 of $100 left · unconfirmed · resets 02-03`.
+
+Tests: `test/carry-marks.test.ts` (new, portable, 6), five in `test/api-credit-ledger.test.ts` over the real carry (its
+copies get a clone's birth time through `utimes`, which moves the birth back on APFS) and one for the running turn,
+three in `test/account-transcript.test.ts`, one in `test/api-credit-stream.test.ts` (a real `doStream` whose fake CLI
+holds its `result` back), and for the third part `test/api-credit.test.ts`, `test/api-credit-sidebar.test.ts`, the
+ledger's settings, the maintainer's own over their renewal on an injected clock, and the doctor's section. With
+the mark lookup switched off the five carry tests fail; with a move marked like a carry the move test fails; without
+the parser's call the stream test fails.

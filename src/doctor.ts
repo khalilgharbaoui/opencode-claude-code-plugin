@@ -50,7 +50,8 @@ import { describeLogFile, log } from "./logger.js"
 import { snapshotCliModelCatalog, type CliModelCatalogSnapshot } from "./cli-model-catalog.js"
 import { snapshotUserModelLimits, type UserModelLimit } from "./user-model-limits.js"
 import { snapshotApiCredits, type ApiCreditSnapshot } from "./api-credit-ledger.js"
-import { currentFigure } from "./api-credit.js"
+import { formatCreditUsd, formatGrantUsd } from "./api-credit-sidebar.js"
+import { creditPeriod, currentFigure, type ApiCreditFigure } from "./api-credit.js"
 import {
   DAY_MS,
   isLoginExpiryDue,
@@ -294,8 +295,8 @@ export interface DoctorReport {
    */
   userModelLimits?: ReadonlyMap<string, UserModelLimit>
   /**
-   * `apiCredits` (h #g343): each configured account's figure, cycle and calls,
-   * or why its line is not shown. Optional, and the section is left out when
+   * `apiCredits` (h #g343, h #g358): each configured account's figure, the
+   * period and calls it counts, or why its line is not shown. Optional, and the section is left out when
    * nothing is configured.
    */
   apiCredits?: ApiCreditSnapshot
@@ -989,16 +990,10 @@ function formatLoginExpiries(logins: LoginExpiries, now: number = Date.now()): s
   ]
 }
 
-/** Why an `apiCredits` line is not shown, in words, from its refusal and prefill tokens. */
-const API_CREDIT_REASONS: Record<string, string> = {
-  "no-grant": "no grant: set `grantUsd`",
-  "no-renewal-day": "no renewal day: set `renewalDay`",
-  "not-an-api-key": "Claude Code reported a claude.ai login on this account, which bills the plan, not API credit",
-  "no-credential": "Claude Code reported no credential on this account",
-  "no-max-login": "no configured claude.ai login is on a Max plan to fill it in from",
-  "several-max-logins": "more than one configured login is on a Max plan, so which one funds the credit is unclear",
-  "max-tier-amount-unknown": "the Max login is not on the Max 5x tier, and Anthropic's table names only Max ($100) and Ultra ($200)",
-  "no-subscription-date": "the Max login's file has no subscription date",
+/** Why an `apiCredits` line is not shown, in words, from its refusal token. */
+const API_CREDIT_REFUSALS: Record<string, string> = {
+  "not-an-api-key": "it logs in with a claude.ai account, not an API key",
+  "no-credential": "Claude Code reported no credential for it",
 }
 
 const localDay = (ms: number) => {
@@ -1007,46 +1002,52 @@ const localDay = (ms: number) => {
   return `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())}`
 }
 
+/** What a figure says: an amount left (and whether it is confirmed), or an amount spent. */
+function apiCreditAmount(figure: ApiCreditFigure): string {
+  const { leftUsd, grantUsd, unpriced } = figure
+  if (leftUsd === undefined) return `${unpriced > 0 ? "≥" : ""}${formatCreditUsd(figure.spentUsd)} spent`
+  const over = leftUsd < 0
+  const amount = `${unpriced > 0 ? (over ? "≥" : "≤") : ""}${formatCreditUsd(leftUsd)}`
+  const of = grantUsd === undefined ? (over ? " over" : " left") : over ? ` over ${formatGrantUsd(grantUsd)}` : ` of ${formatGrantUsd(grantUsd)} left`
+  return `${amount}${of}${figure.basis === "grant" ? ", unconfirmed" : ""}`
+}
+
+/** The period a figure counts, and from what. */
+function apiCreditPeriodText(figure: ApiCreditFigure): string {
+  if (figure.basis === "spent") return `${new Date(figure.since).toISOString().slice(0, 7)} (calendar month, UTC)`
+  if (figure.basis === "grant") return `${localDay(figure.since)} to ${localDay(figure.until ?? figure.since)}, from the grant`
+  return `since the Console balance${figure.until === undefined ? "" : `, until ${localDay(figure.until)}`}`
+}
+
 /**
- * `apiCredits` (h #g343): per configured account, what is left and of what,
- * the cycle, the calls counted, where the grant and renewal day came from, and
- * why a line is not shown. Amounts, dates, counts and account names only.
+ * `apiCredits` (h #g343, h #g358): per configured account, what is left or
+ * spent, the period and the calls counted, what the operator set, why a line
+ * is not shown, and what to set when it cannot say what is left. Amounts,
+ * dates, counts and account names only.
  */
 export function formatApiCredits(snapshot: ApiCreditSnapshot, now: number = Date.now()): string[] {
   const out: string[] = []
   if (snapshot.accounts.length > 0) {
-    out.push("| account | left | cycle | calls | settings | line |", "|---|---|---|---|---|---|")
+    out.push("| account | credit | counted | calls | settings | line |", "|---|---|---|---|---|---|")
     for (const entry of snapshot.accounts) {
-      const { plan } = entry
-      const from = (field: "grantUsd" | "renewalDay") =>
-        plan.prefilled.includes(field) ? ` (from ${plan.prefillFrom}'s Max login)` : ""
+      const { grantUsd, renewalDay, calibration } = entry.plan
       const settings = [
-        plan.grantUsd !== undefined ? `grant ${formatUsd(plan.grantUsd)}${from("grantUsd")}` : "no grant",
-        plan.renewalDay !== undefined ? `renews on day ${plan.renewalDay}${from("renewalDay")}` : "no renewal day",
-        ...(plan.calibration
-          ? [`Console balance ${formatUsd(plan.calibration.balanceUsd)} at ${formatResetsAtLocal(plan.calibration.at) ?? "unknown"}`]
+        ...(grantUsd !== undefined ? [`grant ${formatGrantUsd(grantUsd)}`] : []),
+        ...(renewalDay !== undefined ? [`renews on day ${renewalDay}`] : []),
+        ...(calibration
+          ? [`Console balance ${formatCreditUsd(calibration.balanceUsd)} at ${formatResetsAtLocal(calibration.at) ?? "unknown"}`]
           : []),
       ].join("; ")
       const figure = entry.figure ? currentFigure(entry.figure, now) : undefined
-      const left = figure
-        ? `${figure.unpriced > 0 ? (figure.leftUsd < 0 ? "≥" : "≤") : ""}${formatUsd(Math.abs(figure.leftUsd))} ${
-            figure.leftUsd < 0 ? "over" : "of"
-          } ${formatUsd(figure.grantUsd)}`
-        : "-"
-      const cycle = figure ? `${localDay(figure.cycleStart)} to ${localDay(figure.resetsAt)}` : "-"
-      const calls = figure
-        ? `${figure.calls}${figure.unpriced > 0 ? `, ${figure.unpriced} unpriced` : ""}${
-            figure.calibratedAt !== undefined ? " (after the Console balance)" : ""
-          }`
-        : "-"
+      const calls = figure ? `${figure.calls}${figure.unpriced > 0 ? `, ${figure.unpriced} unpriced` : ""}` : "-"
       const line = entry.refused
-        ? `not shown: ${API_CREDIT_REASONS[entry.refused] ?? entry.refused}${
-            plan.prefillReason ? ` (${API_CREDIT_REASONS[plan.prefillReason] ?? plan.prefillReason})` : ""
-          }`
+        ? `not shown: ${API_CREDIT_REFUSALS[entry.refused] ?? entry.refused}`
         : figure
           ? `shown, ${entry.transcripts} transcripts read${entry.login ? `, login: ${entry.login}` : ""}`
           : "waiting for the first read"
-      out.push(`| ${entry.account} | ${left} | ${cycle} | ${calls} | ${settings} | ${line} |`)
+      out.push(
+        `| ${entry.account} | ${figure ? apiCreditAmount(figure) : "-"} | ${figure ? apiCreditPeriodText(figure) : "-"} | ${calls} | ${settings || "none"} | ${line} |`,
+      )
     }
     out.push("")
   }
@@ -1054,10 +1055,29 @@ export function formatApiCredits(snapshot: ApiCreditSnapshot, now: number = Date
     out.push(`- Ignored \`apiCredits\` setting: account \`${problem.account}\`, \`${problem.field}\` (${problem.reason}).`)
   }
   if (snapshot.problems.length > 0) out.push("")
+  // What to set, for the accounts whose line can be shown: what is counted now
+  // depends on the settings and the clock alone.
+  const bases = new Set(snapshot.accounts.filter((entry) => !entry.refused).map((entry) => creditPeriod(entry.plan, now).basis))
+  if (bases.has("spent")) {
+    out.push(
+      "The plugin never guesses how much credit an account has: to see what is left, read the remaining balance, the " +
+        "total and \"Expires on\" on the Claude Console's Billing page and set `consoleBalanceUsd` with " +
+        "`consoleBalanceAt` (when you read it), `grantUsd`, and `renewalDay` (the day it expires).",
+      "",
+    )
+  }
+  if (bases.has("grant")) {
+    out.push(
+      "`unconfirmed`: no balance read since the last renewal says the new credit arrived, so this counts down from " +
+        "your `grantUsd`. Read the balance on the Claude Console's Billing page and set `consoleBalanceUsd` with " +
+        "`consoleBalanceAt` to confirm it.",
+      "",
+    )
+  }
   out.push(
-    "Counted from this machine's transcripts of the account and priced per call at list price, so the figure " +
-      "leads the Console's billing page, which lags behind. Calls Claude Code writes no transcript for (a `/btw` " +
-      "side question, a lean title or generate call) are not counted.",
+    "Counted from this machine's transcripts of the account and priced per call at list price; the Console's " +
+      "Billing page has the last word. Calls Claude Code writes no transcript for (a `/btw` side question, a lean " +
+      "title or generate call) are not counted.",
   )
   return out
 }

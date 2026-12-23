@@ -204,7 +204,6 @@ export const PLUGIN_LOG_MESSAGES: ReadonlySet<string> = new Set([
   "switched the live claude process to the new model or effort instead of respawning it",
   "task model refused: its account is in another account group",
   "task_batch resolving with child results missing",
-  "the apiCredits line for this account is off",
   "the interactive transport has not been measured on this Claude Code version; it reads the TUI's screen and transcript, which a new release can change. If a turn hangs or a dialog is not handled, run /claude-code-doctor bundle and report it",
   "the interactive turn did not take a forwarded user message",
   "the plugin build chosen for this turn could not take it; running it on this one",

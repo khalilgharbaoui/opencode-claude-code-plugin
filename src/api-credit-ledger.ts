@@ -1,13 +1,16 @@
 /**
- * The server half of `apiCredits` (h #g343): what an API-key account spent of
- * its monthly API credit this cycle, counted from the account's own Claude
- * Code transcripts and priced per call, written to the store
- * (`src/api-credit.ts`) for the sidebar and `/claude-code-doctor`.
+ * The server half of `apiCredits` (h #g343): what an API-key account spent,
+ * counted from the account's own Claude Code transcripts and priced per call,
+ * and what that leaves of the credit the operator said it has, written to the
+ * store (`src/api-credit.ts`) for the sidebar and `/claude-code-doctor`. It
+ * reads no login's plan: how much credit there is and when it renews are
+ * settings, never guessed (h #g358).
  *
  * Off unless the operator configures `apiCredits`, display only, and it never
- * changes a turn: a turn's only contact with it is two map lookups (the
- * `system`/`init` frame's `apiKeySource`, and a refresh scheduled after the
- * `result`), and every read happens on a timer, off the turn.
+ * changes a turn: a turn's only contact with it is a map lookup at the
+ * `system`/`init` frame (its `apiKeySource`), at each API call and at the
+ * `result` (a refresh scheduled), and every read happens on a timer, off the
+ * turn.
  *
  * ## Counting a call once
  *
@@ -20,21 +23,27 @@
  * all-zero record (a login error, a limit) is not a call (`isApiCallRecord`).
  * Each call is priced with `apiCallCostUsd`, the list price the CLI's own
  * `cost-state` agrees with to the digit (h #g208); a model the catalog cannot
- * price is counted as unpriced and makes the figure an upper bound.
+ * price is counted as unpriced, so the spend is at least the figure.
  *
  * ## What is not this account's
  *
  * A carried copy (`carryTranscriptToAccount`, h #g218) brings another
- * account's calls into this config dir, billed to that other account. A call
- * counts only when its record is LATER than its file's birth time: measured
- * 2026-12-12 on macOS, `copyFile` with `COPYFILE_EXCL` gives the copy the
- * source's last modification as its birth time, so everything the copy
- * brought is at or before it, and over all 678 transcripts of the
- * maintainer's three config dirs (36,628 calls) no native call was at or
- * before its own file's birth. Linux (statx) and Windows give a new file the
- * copy's own time, which is later still. A filesystem that records no birth
- * time (Node then reports 0, or the change time) counts every record: there
- * the carry's calls are counted too.
+ * account's calls into this config dir, billed to that other account, and no
+ * record says so. The carry leaves a mark for every file it makes
+ * (`src/carry-marks.ts`, h #g358), and a call counts only when its record is
+ * later than its file's mark. A conversation that left this account and came
+ * back is a new file here, marked whole; the calls it made here before are
+ * counted from the older file it left behind.
+ *
+ * A file with no mark is judged by its birth time, as every file was before
+ * h #g358. That is right for the one kind of copy the plugin does not make: a
+ * `--fork-session` of a carried conversation, which Claude Code writes as a
+ * new file with the copied records' own, older times. It is wrong for a carry
+ * made before the marks existed: opencode's Bun clones a file over 128 KiB,
+ * a clone keeps the source's birth time, and the other account's calls count
+ * until the cycle ends or a Console balance is set. A filesystem that records
+ * no birth time (Node then reports 0, or the change time) counts every
+ * record of an unmarked file.
  *
  * ## Reading
  *
@@ -42,40 +51,39 @@
  * per file, an incomplete trailing line or UTF-8 sequence held back for the
  * next read, and a file that shrank or was replaced (another `dev:ino`) read
  * again from its start, its calls deduplicated by id. Once at startup, for the
- * files modified since the cycle began, then after each `result` on such an
- * account (debounced, so Claude Code has written the turn's last records).
+ * files modified since the count began, then while a turn runs on such an
+ * account (at its first API call and every `TURN_REFRESH_MS` after, h #g358),
+ * then after its `result` (debounced, so Claude Code has written the turn's
+ * last records). A call's first record already holds its final usage, so a
+ * read in the middle of a turn counts it right.
  * Async, a chunk at a time, so a large transcript never holds the event loop.
  */
-import { readFileSync } from "node:fs"
 import { open, readdir, stat } from "node:fs/promises"
 import { join } from "node:path"
 import { StringDecoder } from "node:string_decoder"
 
-import { DEFAULT_ACCOUNT, expandHome, normalizeAccountName, resolveAccounts } from "./accounts.js"
+import { DEFAULT_ACCOUNT, normalizeAccountName, resolveAccounts } from "./accounts.js"
 import { accountTierConfigDir } from "./account-tier.js"
 import {
   MAX_API_CREDIT_USD,
-  creditCycle,
+  countingSince,
   figureFromCalls,
   keepApiCreditFigures,
   readApiCreditStore,
   recordApiCreditLogin,
   writeApiCreditFigure,
   type ApiCreditCall,
-  type ApiCreditCalibration,
   type ApiCreditFigure,
   type ApiCreditLoginKind,
+  type ApiCreditTerms,
 } from "./api-credit.js"
+import { readCarryMark } from "./carry-marks.js"
 import { isApiCallRecord } from "./claude-session-bun.js"
 import { log } from "./logger.js"
 import { apiCallCostUsd } from "./models.js"
 
-/** One account's configured entry, validated. */
-export interface ApiCreditSetting {
-  grantUsd?: number
-  renewalDay?: number
-  calibration?: ApiCreditCalibration
-}
+/** One account's configured entry, validated: what the operator said, and nothing else. */
+export type ApiCreditSetting = ApiCreditTerms
 
 /** A setting the plugin could not use, said once per process. */
 export interface ApiCreditSettingProblem {
@@ -84,32 +92,12 @@ export interface ApiCreditSettingProblem {
   reason: string
 }
 
-/** What the plugin read about a configured claude.ai login, for the prefill. */
-export interface PlanLogin {
-  account: string
-  organizationType?: string
-  rateLimitTier?: string
-  /** Epoch ms the subscription started, `oauthAccount.subscriptionCreatedAt`. */
-  subscriptionCreatedAt?: number
-}
-
 /** Why a configured account shows no line. Kebab tokens: the bundle reads them as enums. */
-export type ApiCreditRefusal = "no-grant" | "no-renewal-day" | "not-an-api-key" | "no-credential"
+export type ApiCreditRefusal = "not-an-api-key" | "no-credential"
 
-export interface ApiCreditPlan {
+export interface ApiCreditPlan extends ApiCreditSetting {
   account: string
   configDir: string
-  grantUsd?: number
-  renewalDay?: number
-  calibration?: ApiCreditCalibration
-  /** The settings filled in from the operator's one Max login. */
-  prefilled: Array<"grantUsd" | "renewalDay">
-  /** The account the prefill read, when there was exactly one Max login. */
-  prefillFrom?: string
-  /** Why the grant or the renewal day could not be prefilled, when one is missing. */
-  prefillReason?: string
-  /** Set when the plan cannot show a line at all. */
-  refused?: ApiCreditRefusal
 }
 
 /** The plans and the problems one `apiCredits` value resolves to. */
@@ -118,18 +106,14 @@ export interface ApiCreditResolution {
   problems: ApiCreditSettingProblem[]
 }
 
-/** The grant each claude.ai plan comes with, where the plugin can tell the plan apart. */
-const MAX_5X_TIER = "default_claude_max_5x"
-const MAX_ORGANIZATION = "claude_max"
-/** Anthropic's credit table: Max $100. Ultra ($200) and Team (per seat) need `grantUsd`. */
-const MAX_PLAN_GRANT_USD = 100
-
 /** How long after a `result` the ledger reads, so the turn's last records are on disk. */
 export const RESULT_SETTLE_MS = 1000
+/** While a turn runs, the ledger reads this long after its last read at the soonest. */
+export const TURN_REFRESH_MS = 30_000
 /** Transcripts a scan looks at, at most, and how deep it walks. */
 const MAX_TRANSCRIPTS = 50_000
 const MAX_WALK_DEPTH = 6
-/** Calls one account's cycle may hold, at most. */
+/** Calls one account's count may hold, at most. */
 const MAX_CALLS = 500_000
 const READ_CHUNK_BYTES = 1 << 20
 /** A Console balance read later than this is a clock or a typo, not a reading. */
@@ -234,118 +218,18 @@ export function resolveApiCreditSettings(
   return { entries, problems }
 }
 
-/**
- * What the operator's claude.ai logins say about the plan that funds the API
- * credit, used only where a setting is missing and only when it is
- * unambiguous: exactly one configured login on a Max plan. Its grant is $100
- * only on the Max 5x tier, the one tier Anthropic's credit table names
- * outright (Max $100); a Max login on another tier may be Ultra ($200), so the
- * grant is left to the operator there. Its renewal day is the local day of the
- * month its subscription started. Team logins do not count: Team credits are
- * claimed by the team's owner, per seat.
- */
-export function planPrefill(logins: readonly PlanLogin[]): {
-  from?: string
-  grantUsd?: number
-  renewalDay?: number
-  grantReason?: string
-  renewalReason?: string
-  reason?: string
-} {
-  const max = logins.filter((login) => login.organizationType === MAX_ORGANIZATION)
-  if (max.length === 0) return { reason: "no-max-login" }
-  if (max.length > 1) return { reason: "several-max-logins" }
-  const login = max[0]
-  const out: ReturnType<typeof planPrefill> = { from: login.account }
-  if (login.rateLimitTier === MAX_5X_TIER) out.grantUsd = MAX_PLAN_GRANT_USD
-  else out.grantReason = "max-tier-amount-unknown"
-  if (finite(login.subscriptionCreatedAt)) out.renewalDay = new Date(login.subscriptionCreatedAt).getDate()
-  else out.renewalReason = "no-subscription-date"
-  return out
-}
-
-/**
- * The three fields of a login's `oauthAccount` the prefill needs, and nothing
- * else: the same block holds the account's email, uuids and organization
- * name, which are never read (as `src/account-tier.ts` reads its two). The
- * default account falls back to the legacy `~/.claude.json`, as the tier does.
- */
-export function readPlanLogin(account: string, configDir: string): PlanLogin {
-  const candidates = [join(configDir, ".claude.json")]
-  if (account === DEFAULT_ACCOUNT) candidates.push(expandHome("~/.claude.json"))
-  for (const file of candidates) {
-    try {
-      const parsed = JSON.parse(readFileSync(file, "utf8")) as unknown
-      const oauth =
-        parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>).oauthAccount : undefined
-      if (!oauth || typeof oauth !== "object") continue
-      const record = oauth as Record<string, unknown>
-      const created = typeof record.subscriptionCreatedAt === "string" ? Date.parse(record.subscriptionCreatedAt) : NaN
-      return {
-        account,
-        ...(typeof record.organizationType === "string" ? { organizationType: record.organizationType } : {}),
-        ...(typeof record.organizationRateLimitTier === "string" ? { rateLimitTier: record.organizationRateLimitTier } : {}),
-        ...(Number.isFinite(created) ? { subscriptionCreatedAt: created } : {}),
-      }
-    } catch {
-      // Missing, unreadable, or half-written: no facts from this file.
-    }
-  }
-  return { account }
-}
-
-/**
- * Every configured `apiCredits` entry as a plan: its settings, what the one
- * Max login filled in, and why it cannot show a line when it cannot.
- */
+/** Every configured `apiCredits` entry with the config dir its calls are read from. */
 export function resolveApiCredits(
   options: { apiCredits?: unknown; accounts?: unknown } | undefined,
-  deps: {
-    now?: number
-    configDirFor?: (account: string) => string
-    planLogin?: (account: string, configDir: string) => PlanLogin
-  } = {},
+  deps: { now?: number; configDirFor?: (account: string) => string } = {},
 ): ApiCreditResolution {
   const accounts = resolveAccounts(options?.accounts) ?? [DEFAULT_ACCOUNT]
   const { entries, problems } = resolveApiCreditSettings(options?.apiCredits, accounts, deps.now)
-  if (entries.size === 0) return { plans: [], problems }
   const configDirFor = deps.configDirFor ?? accountTierConfigDir
-  const readLogin = deps.planLogin ?? readPlanLogin
-  let prefill: ReturnType<typeof planPrefill> | undefined
-  const prefillFor = () => {
-    prefill ??= planPrefill(accounts.map((account) => readLogin(account, configDirFor(account))))
-    return prefill
+  return {
+    plans: [...entries].map(([account, setting]) => ({ account, configDir: configDirFor(account), ...setting })),
+    problems,
   }
-  const plans: ApiCreditPlan[] = []
-  for (const [account, setting] of entries) {
-    const plan: ApiCreditPlan = { account, configDir: configDirFor(account), prefilled: [] }
-    if (setting.calibration) plan.calibration = setting.calibration
-    plan.grantUsd = setting.grantUsd
-    plan.renewalDay = setting.renewalDay
-    if (plan.grantUsd === undefined || plan.renewalDay === undefined) {
-      const filled = prefillFor()
-      if (filled.from) plan.prefillFrom = filled.from
-      if (plan.grantUsd === undefined && filled.grantUsd !== undefined) {
-        plan.grantUsd = filled.grantUsd
-        plan.prefilled.push("grantUsd")
-      }
-      if (plan.renewalDay === undefined && filled.renewalDay !== undefined) {
-        plan.renewalDay = filled.renewalDay
-        plan.prefilled.push("renewalDay")
-      }
-      if (plan.grantUsd === undefined) {
-        plan.refused = "no-grant"
-        plan.prefillReason = filled.reason ?? filled.grantReason
-      } else if (plan.renewalDay === undefined) {
-        plan.refused = "no-renewal-day"
-        plan.prefillReason = filled.reason ?? filled.renewalReason
-      }
-    }
-    if (plan.grantUsd === undefined) delete plan.grantUsd
-    if (plan.renewalDay === undefined) delete plan.renewalDay
-    plans.push(plan)
-  }
-  return { plans, problems }
 }
 
 /** How an `apiKeySource` reads: anything but `oauth` and `none` is a key. */
@@ -364,17 +248,23 @@ interface FileCursor {
   decoder: StringDecoder
   /** The file's birth, in fractional epoch ms; null where the filesystem has none. */
   birthMs: number | null
+  /** Records at or before this are not this account's: the file's carry mark, else its birth. */
+  notBefore: number | null
 }
 
 interface AccountState {
   plan: ApiCreditPlan
   files: Map<string, FileCursor>
   calls: Map<string, ApiCreditCall>
-  cycleStart: number
+  /** Calls before this are not needed, and dropped. It only ever moves forward. */
+  countFrom: number
   login?: ApiCreditLoginKind
   running: Promise<void> | null
   again: boolean
   timer?: ReturnType<typeof setTimeout>
+  /** When `timer` fires, and when the last read began, on the wall clock. */
+  timerDue: number
+  lastReadStarted: number
   /** The figure this process last wrote, for "nothing changed, write nothing". */
   written?: ApiCreditFigure
   /** Transcripts the last scan looked at. */
@@ -389,19 +279,16 @@ let configured = false
 const warned = new Set<string>()
 /** The ledger's clock: `Date.now`, or a test's. */
 let clock: () => number = Date.now
+let turnRefreshMs = TURN_REFRESH_MS
 
-/** Whether a plan can show a line before anything is known about its login. */
-function showable(state: AccountState): boolean {
-  return !state.plan.refused && (state.login === undefined || state.login === "api-key")
-}
-
-/** The plan's refusal, or the one its login adds. */
-export function refusalOf(plan: ApiCreditPlan, login: ApiCreditLoginKind | undefined): ApiCreditRefusal | undefined {
-  if (plan.refused) return plan.refused
+/** Why an account that logs in this way shows no line; nothing until an init frame said how. */
+export function refusalOf(login: ApiCreditLoginKind | undefined): ApiCreditRefusal | undefined {
   if (login === "subscription") return "not-an-api-key"
   if (login === "none") return "no-credential"
   return undefined
 }
+
+const showable = (state: AccountState) => refusalOf(state.login) === undefined
 
 /**
  * Start (or restart) the ledger from the provider's settings, at startup on
@@ -431,30 +318,18 @@ export function configureApiCreditLedger(
     }
     const stored = readApiCreditStore().logins
     for (const plan of resolution.plans) {
-      const state: AccountState = {
+      states.set(plan.account, {
         plan,
         files: new Map(),
         calls: new Map(),
-        cycleStart: 0,
+        countFrom: 0,
         login: stored.get(plan.account)?.kind,
         running: null,
         again: false,
+        timerDue: 0,
+        lastReadStarted: 0,
         transcriptsSeen: 0,
-      }
-      states.set(plan.account, state)
-      const refused = refusalOf(plan, state.login)
-      if (refused) {
-        const key = `${plan.account}:${refused}`
-        if (!warned.has(key) && plan.refused) {
-          warned.add(key)
-          log.warn("the apiCredits line for this account is off", {
-            account: plan.account,
-            reason: refused,
-            ...(plan.prefillReason ? { source: plan.prefillReason } : {}),
-          })
-        }
-        continue
-      }
+      })
     }
     keepApiCreditFigures(new Set([...states.values()].filter(showable).map((state) => state.plan.account)))
     for (const state of states.values()) if (showable(state)) void runRefresh(state)
@@ -480,7 +355,7 @@ export function noteApiCreditLogin(account: string, apiKeySource: string | undef
   try {
     recordApiCreditLogin(account, kind)
     log.info("api credit ledger read how the account logs in", { account, login: kind })
-    if (kind === "api-key" && !state.plan.refused) scheduleRefresh(state, RESULT_SETTLE_MS)
+    if (kind === "api-key") scheduleRefresh(state, RESULT_SETTLE_MS)
   } catch (err) {
     log.debug("could not record how the account logs in", { error: String(err) })
   }
@@ -493,8 +368,29 @@ export function noteApiCreditResult(account: string): void {
   scheduleRefresh(state, RESULT_SETTLE_MS)
 }
 
+/**
+ * An API call arrived in a running turn on `account`: read its transcripts,
+ * at most every `TURN_REFRESH_MS`, so a long turn does not leave the figure
+ * standing still until its `result` (h #g358). A map lookup unless
+ * `apiCredits` names the account, and one more check while a read is due.
+ */
+export function noteApiCreditCall(account: string): void {
+  const state = states.get(account)
+  if (!state || state.timer || !showable(state)) return
+  const sinceLast = Date.now() - state.lastReadStarted
+  // A clock set back must not hold the next read off for longer than a turn's own pace.
+  const wait = sinceLast < 0 ? turnRefreshMs : turnRefreshMs - sinceLast
+  scheduleRefresh(state, Math.max(RESULT_SETTLE_MS, wait))
+}
+
 function scheduleRefresh(state: AccountState, delayMs: number): void {
-  if (state.timer) return
+  const due = Date.now() + delayMs
+  if (state.timer) {
+    if (state.timerDue <= due) return
+    // A `result` while the turn's next read is still far off: read sooner.
+    clearTimeout(state.timer)
+  }
+  state.timerDue = due
   state.timer = setTimeout(() => {
     state.timer = undefined
     void runRefresh(state)
@@ -510,6 +406,7 @@ function runRefresh(state: AccountState): Promise<void> {
   state.running = (async () => {
     do {
       state.again = false
+      state.lastReadStarted = Date.now()
       try {
         await scanAccount(state)
         publish(state)
@@ -523,7 +420,7 @@ function runRefresh(state: AccountState): Promise<void> {
   return state.running
 }
 
-/** Read every transcript this account wrote to since its cycle began, then publish. For tests and the doctor. */
+/** Read every transcript this account wrote to since its count began, then publish. For tests. */
 export async function refreshApiCredit(account: string): Promise<ApiCreditFigure | undefined> {
   const state = states.get(account)
   if (!state || !showable(state)) return undefined
@@ -570,24 +467,23 @@ function usableBirth(stats: { birthtimeNs: bigint; ctimeNs: bigint }): number | 
 async function scanAccount(state: AccountState): Promise<void> {
   const now = clock()
   const { plan } = state
-  if (plan.renewalDay === undefined) return
-  const cycle = creditCycle(plan.renewalDay, now)
-  if (cycle.start !== state.cycleStart) {
-    // A new cycle: the calls of the one before no longer count. The files'
-    // offsets stay, since what was read was read.
-    for (const [key, call] of state.calls) if (call.at < cycle.start) state.calls.delete(key)
-    state.cycleStart = cycle.start
+  const from = countingSince(plan, now)
+  if (from !== state.countFrom) {
+    // A new period: the calls before it no longer count. The files' offsets
+    // stay, since what was read was read.
+    for (const [key, call] of state.calls) if (call.at < from) state.calls.delete(key)
+    state.countFrom = from
   }
   const files = await listTranscripts(join(plan.configDir, "projects"))
   state.transcriptsSeen = files.length
   for (const file of files) {
     if (states.get(plan.account) !== state) return
-    await readTranscript(state, file, cycle.start)
+    await readTranscript(state, file)
   }
   state.lastScanAt = now
 }
 
-async function readTranscript(state: AccountState, path: string, cycleStart: number): Promise<void> {
+async function readTranscript(state: AccountState, path: string): Promise<void> {
   let stats
   try {
     stats = await stat(path, { bigint: true })
@@ -604,12 +500,14 @@ async function readTranscript(state: AccountState, path: string, cycleStart: num
     state.files.delete(path)
   }
   if (!cursor) {
-    // Nothing written since the cycle began cannot hold one of its calls.
-    if (Number(stats.mtimeMs) < cycleStart) return
-    cursor = { id, offset: 0, partial: "", decoder: new StringDecoder("utf8"), birthMs: usableBirth(stats) }
+    // Nothing written since the count began cannot hold one of its calls.
+    if (Number(stats.mtimeMs) < state.countFrom) return
+    cursor = { id, offset: 0, partial: "", decoder: new StringDecoder("utf8"), birthMs: usableBirth(stats), notBefore: null }
     state.files.set(path, cursor)
   }
   if (size <= cursor.offset) return
+  // Asked at every read, because a carry writes its mark again after the copy.
+  cursor.notBefore = (await readCarryMark(path)) ?? cursor.birthMs
   let handle
   try {
     handle = await open(path, "r")
@@ -621,7 +519,7 @@ async function readTranscript(state: AccountState, path: string, cycleStart: num
       const { bytesRead } = await handle.read(buffer, 0, want, cursor.offset)
       if (bytesRead <= 0) break
       cursor.offset += bytesRead
-      ingest(state, cursor, cursor.decoder.write(buffer.subarray(0, bytesRead)), cycleStart)
+      ingest(state, cursor, cursor.decoder.write(buffer.subarray(0, bytesRead)))
     }
   } catch {
     // A failed read leaves the offset where the last good one put it.
@@ -630,20 +528,20 @@ async function readTranscript(state: AccountState, path: string, cycleStart: num
   }
 }
 
-function ingest(state: AccountState, cursor: FileCursor, text: string, cycleStart: number): void {
+function ingest(state: AccountState, cursor: FileCursor, text: string): void {
   if (!text) return
   cursor.partial += text
   let start = 0
   for (;;) {
     const newline = cursor.partial.indexOf("\n", start)
     if (newline === -1) break
-    countLine(state, cursor, cursor.partial.slice(start, newline), cycleStart)
+    countLine(state, cursor, cursor.partial.slice(start, newline))
     start = newline + 1
   }
   if (start > 0) cursor.partial = cursor.partial.slice(start)
 }
 
-function countLine(state: AccountState, cursor: FileCursor, line: string, cycleStart: number): void {
+function countLine(state: AccountState, cursor: FileCursor, line: string): void {
   // Only assistant records can be calls; skipping the parse of every other
   // line is most of what a long transcript costs.
   if (!line.includes('"assistant"')) return
@@ -655,53 +553,34 @@ function countLine(state: AccountState, cursor: FileCursor, line: string, cycleS
   }
   if (!isApiCallRecord(record)) return
   const at = typeof record.timestamp === "string" ? Date.parse(record.timestamp) : NaN
-  if (!Number.isFinite(at) || at < cycleStart) return
-  // Brought here by a copy: written before this file existed.
-  if (cursor.birthMs !== null && at <= cursor.birthMs) return
+  if (!Number.isFinite(at) || at < state.countFrom) return
+  // Brought here by a copy, so made on another account or counted from its source.
+  if (cursor.notBefore !== null && at <= cursor.notBefore) return
   const id = record.message?.id
   const key = typeof id === "string" && id ? id : typeof record.uuid === "string" && record.uuid ? `uuid:${record.uuid}` : null
   if (!key || state.calls.has(key) || state.calls.size >= MAX_CALLS) return
   state.calls.set(key, { at, cost: apiCallCostUsd(record.message?.model, record.message?.usage) })
 }
 
+/** Whether two figures say the same thing, whenever each was computed. */
 function sameFigure(a: ApiCreditFigure | undefined, b: ApiCreditFigure): boolean {
-  if (!a) return false
-  return (
-    a.grantUsd === b.grantUsd &&
-    a.leftUsd === b.leftUsd &&
-    a.spentUsd === b.spentUsd &&
-    a.calls === b.calls &&
-    a.unpriced === b.unpriced &&
-    a.renewalDay === b.renewalDay &&
-    a.cycleStart === b.cycleStart &&
-    a.resetsAt === b.resetsAt &&
-    a.calibratedAt === b.calibratedAt
-  )
+  return a !== undefined && JSON.stringify({ ...a, computedAt: 0 }) === JSON.stringify({ ...b, computedAt: 0 })
 }
 
 function publish(state: AccountState): void {
   const { plan } = state
   if (states.get(plan.account) !== state || !showable(state)) return
-  if (plan.grantUsd === undefined || plan.renewalDay === undefined) return
-  const figure = figureFromCalls(
-    state.calls.values(),
-    {
-      grantUsd: plan.grantUsd,
-      renewalDay: plan.renewalDay,
-      ...(plan.calibration ? { calibration: plan.calibration } : {}),
-      prefilled: plan.prefilled,
-    },
-    clock(),
-  )
+  const figure = figureFromCalls(state.calls.values(), plan, clock())
   if (sameFigure(state.written, figure)) return
   state.written = figure
   writeApiCreditFigure(plan.account, figure)
   log.info("api credit figure updated", {
     account: plan.account,
+    basis: figure.basis,
     calls: figure.calls,
     unpriced: figure.unpriced,
     spentUsd: figure.spentUsd,
-    leftUsd: figure.leftUsd,
+    ...(figure.leftUsd !== undefined ? { leftUsd: figure.leftUsd } : {}),
     transcripts: state.transcriptsSeen,
   })
 }
@@ -731,7 +610,7 @@ export function snapshotApiCredits(): ApiCreditSnapshot {
     configured: states.size > 0 || problemsSeen.length > 0,
     accounts: [...states.values()]
       .map((state) => {
-        const refused = refusalOf(state.plan, state.login)
+        const refused = refusalOf(state.login)
         const figure = state.written ?? stored.get(state.plan.account)
         return {
           account: state.plan.account,
@@ -757,4 +636,10 @@ export function _resetApiCreditLedgerForTests(): void {
   configured = false
   warned.clear()
   clock = Date.now
+  turnRefreshMs = TURN_REFRESH_MS
+}
+
+/** Test-only: how long a running turn waits between two reads. */
+export function _setApiCreditTurnRefreshMs(ms: number): void {
+  turnRefreshMs = ms
 }
