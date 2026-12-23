@@ -144,6 +144,23 @@ test("an absolute pattern gets Claude's `//` root form", () => {
   assert.deepEqual(translateReadPattern("/var/secrets/*"), { rule: "//var/secrets/**" })
 })
 
+// h #g362. Measured with the real CLI: `Read(app/[id]/**)` refused
+// `app/i/page.tsx` and let `app/[id]/page.tsx` be read; the escaped rule
+// refused the files the operator named, on the flag and in the settings.
+test("`[...]` and a leading `!` are escaped, because opencode reads them as plain characters", () => {
+  assert.deepEqual(translateReadPattern("r[1].txt"), { rule: "r\\[1\\].txt" })
+  assert.deepEqual(translateReadPattern("app/[id]/*"), { rule: "app/\\[id\\]/**" })
+  assert.deepEqual(translateReadPattern("app/[...slug]/page.tsx"), { rule: "app/\\[...slug\\]/page.tsx" })
+  assert.deepEqual(translateReadPattern("/srv/[id]/*"), { rule: "//srv/\\[id\\]/**" })
+  assert.deepEqual(translateReadPattern("!bang.txt"), { rule: "\\!bang.txt" })
+  assert.deepEqual(translateReadPattern("a!b.txt"), { rule: "a!b.txt" })
+  // The worktree's own path is as literal as the pattern.
+  const worktree = path.resolve("/repo[1]")
+  assert.deepEqual(translateReadPattern("app/[id]/*", { worktree, cwd: path.join(worktree, "app") }), {
+    rule: `/${worktree.replaceAll("\\", "/").replace("[1]", "\\[1\\]")}/app/\\[id\\]/**`,
+  })
+})
+
 test("a slash-bearing relative pattern is anchored at the worktree when it differs from the cwd", () => {
   // The expectation is DERIVED rather than written out, because the anchor is
   // `path.resolve`'s and on Windows that carries a drive letter (`/D:/repo/...`).
@@ -285,7 +302,7 @@ test("a deny holding the flag's own punctuation is carried in the settings, neve
   const deny = denies([{ permission: { read: Object.fromEntries([...plain, ...cut].map((p) => [p, "deny"])) } }])
   assert.equal(deny.length, plain.length + cut.length, "every one of them is still reported as enforced")
   assert.deepEqual(splitReadDenies(deny), {
-    flag: ["Read(*.env)", "Read(secrets/**)", "Read(x.pem)", "Read(//etc/ssl/**)", "Read(r[1].txt)"],
+    flag: ["Read(*.env)", "Read(secrets/**)", "Read(x.pem)", "Read(//etc/ssl/**)", "Read(r\\[1\\].txt)"],
     settings: cut.map((pattern) => `Read(${pattern})`),
   })
   assert.deepEqual(splitReadDenies([]), { flag: [], settings: [] })

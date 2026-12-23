@@ -106,12 +106,6 @@ entries below and in the vault's `Future Features.md`. 1 to 6 are done (h #g362,
 
 Everything else is small, a check, or waits on something outside this repository.
 
-- 2026-12-23, found in h #g362, a protection that does not hold: an opencode read deny holding `[...]` or starting with
-  `!` is literal to opencode and pattern syntax to Claude Code. Measured on 2.1.356: a deny of `r[1].txt` refuses
-  `r1.txt` and leaves `r[1].txt` readable, one of `!bang.txt` refuses nothing, and the doctor lists both as denied. A
-  Next.js `app/[id]/*` is the likely case. Fix: escape them in `translateReadPattern` (`\[`, `\]`, `\!` held on the
-  flag and in the settings), then drop the caveat in `docs/configuration/permissions.md` and the skill.
-
 - 2026-12-23, found in h #g361, low: on opencode 2 with the interactive transport, `/compact` still types opencode's
   whole system prompt into the TUI, as the summary's "instructions" (`compactionInstructions` in
   `src/claude-code-language-model.ts`, `extractSystemMessages`). That is right on opencode 1, where the system message
@@ -325,17 +319,13 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-- 2026-12-23, maintainer, verbatim: "yes all fixes above seem nice and good and the regular sweep we do of all other haresses
-  agents etc to see if we can learn something nefty worth taking along". Three lanes, started 11:45:
-  - `occ-fixes-a`, branch `fix/december-four`, h #g362: items 1, 3, 4 and 5 of the proposed order
-    (`ses_d5d800b51ffezV7QZ4ERv5KVnA`).
-  - `occ-fixes-b`, branch `fix/images-and-resume-store`, h #g363: items 2 and 6
-    (`ses_d5d800b50ffeGBtecO95s8IRwU`).
-  - Research pass 4: done 12:00, eleven candidates in the vault's `Future Features.md` ("Research pass 4: ranked"), waiting for
-    the maintainer to pick.
-  Then one release for the two PRs.
+Nothing.
 
 ## Done
+
+- 2026-12-23: **done** (PRs [#237](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/237) and [#238](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/238), h #g362, h #g363): items 1 to 6 of the proposed order. Maintainer:
+  "yes all fixes above seem nice and good". Item 4 (`defaultVariant`) is a decision not to declare it. Research pass 4 is
+  in the vault's `Future Features.md`, eleven candidates, waiting for the maintainer to pick.
 
 - 2026-12-23: **done** (v0.86.1, [#236](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/236), h #g361): opencode 2's system prompt left out of the
   `/compact` transcript, one Claude Code settings file reported once however many accounts link to it, and a doctor

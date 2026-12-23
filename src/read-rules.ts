@@ -355,20 +355,25 @@ export function translateReadPattern(
   // limitation rather than guessed at.
   const widenSubtree = (value: string) => (value.endsWith("/*") ? `${value}*` : value)
 
+  // `[...]` and a leading `!` are pattern syntax to Claude and plain characters
+  // to opencode. Unescaped, `app/[id]/**` refused `app/i/page.tsx` and left
+  // `app/[id]/page.tsx` readable (2.1.322 and 2.1.356, h #g362).
+  const literal = (value: string) => value.replace(/[[\]]|^!/g, "\\$&")
+
   if (path.posix.isAbsolute(raw)) {
     // Claude's own absolute form: a leading `//` is what sets the rule's root
     // to the filesystem root instead of the rule source's directory.
-    return { rule: `/${widenSubtree(raw)}` }
+    return { rule: literal(`/${widenSubtree(raw)}`) }
   }
 
-  if (!raw.includes("/")) return { rule: raw }
+  if (!raw.includes("/")) return { rule: literal(raw) }
 
   const { worktree, cwd } = options
   if (worktree && cwd && path.resolve(worktree) !== path.resolve(cwd)) {
     const anchored = path.posix.join(path.resolve(worktree).replaceAll("\\", "/"), widenSubtree(raw))
-    return { rule: `/${anchored}` }
+    return { rule: literal(`/${anchored}`) }
   }
-  return { rule: widenSubtree(raw) }
+  return { rule: literal(widenSubtree(raw)) }
 }
 
 /** What the spawn, the doctor and the startup block each read. */
@@ -503,6 +508,7 @@ export function splitReadDenies(deny: readonly string[]): ReadDenyCarriers {
   }
   return { flag, settings }
 }
+
 export interface ReadRuleMappingInput {
   /** Config layers, lowest precedence first (`opencodeConfigLayers`). */
   layers: readonly Record<string, unknown>[]

@@ -17199,6 +17199,13 @@ that records its argv and stdin:
 **Not run.** opencode 1 live (`opencode1` ignores scratch XDG directories; its half of fix 1 and 3 is fake-CLI tests, its
 agent loader was read), the settings denies on Windows, and a deny on Claude's Glob or Grep.
 
+**Added at the merge, the hole this entry's probe found.** `[...]` and a leading `!` are plain characters to opencode and
+pattern syntax to Claude Code. On 2.1.322 and 2.1.356 alike, on the flag and in `--settings`: a deny of `app/[id]/**`
+refused `app/i/page.tsx` and let `app/[id]/page.tsx` and `app/[id]/in/k.tsx` be read, and `!bang.txt` refused nothing,
+while the doctor listed both as denied. `app/\[id\]/**`, the same pattern with an absolute path in front, `r\[1\].txt` and
+`\!bang.txt` refused exactly the files named. A leading `#` already held unescaped. `translateReadPattern` escapes them
+now. Not measured: Windows, where Claude Code may read the backslash as a separator, so such a deny may still not hold.
+
 ## Many images in one chat, and the resume store (2026-12-23)
 
 h #g363. Two backlog items the maintainer approved the same day ("yes all fixes above seem nice and good"): the image

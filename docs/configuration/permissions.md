@@ -96,9 +96,9 @@ What the translation does and does not cover:
   Claude Code's settings stays in force beside it.
 - Braces are literal on both sides: `*.{pem,key}` names files that end in
   `.{pem,key}`, for opencode and for Claude. Write `*.pem` and `*.key`.
-- `[...]` and a leading `!` are literal for opencode and pattern syntax for
-  Claude, so such a deny (`app/[id]/*`) does not hold on Claude's own Read,
-  although the doctor lists it. Name the folder above it, or proxy `Read`.
+- `[...]` and a leading `!` are plain characters for opencode and pattern
+  syntax for Claude, so they are sent escaped: a deny on `app/[id]/*` protects
+  the folder `app/[id]`. The doctor shows the escaped form, `app/\[id\]/**`.
 - `..` is refused rather than guessed at, and `/claude-code-doctor` lists it
   as unmapped.
 - An `allow` that carves an exception out of a deny cannot be expressed:
