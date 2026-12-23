@@ -15871,3 +15871,36 @@ merge.
 Shipped as v0.84.0 on 2026-12-23 (PR #227), a minor release: CI green on Linux and Windows on the PR head `31d66c5`,
 on the merge commit `3e63d2b` before the tag and on the release commit `5346db2`, the publish confirmed by the
 `Publish package` step's tail and the version document's shasum (`aa9c8894`), with a GitHub Release.
+
+## A lone-prompt compaction answered under opencode's template headings (2026-12-23)
+
+h #g347. PR #223 by @army113, issue #222, a follow-up to h #g345. On opencode 2.5.1 (OpenChamber 2.10.2, Claude Code
+2.1.340) an `explore` subagent was compacted before its first step again and lost its task: `pendingPromptSummary`
+answered, opencode refused the answer as off-template, and its retry went to Haiku 4.5, which filled in the template
+without the task. The contributor's `plugin.log` on v0.83.3: the guard's line with 276 characters, then a
+`claude-haiku-4-5` process on the session's `compaction` key 8 ms later.
+
+**What opencode checks, read out of the 2.5.1 binary and the `@opencode/core` 2.6.0 and 2.6.6 tarballs** (the same
+code in all three): `headings = SUMMARY_TEMPLATE.split("\n").filter(line => line.startsWith("##"))`, so the `###`
+lines count too, and a reply is `filled` when one of its lines, trimmed, is one of them. A reply that is not filled
+gets `NUDGE` ("The previous response did not fill in the required summary template. ...") appended as one more user
+message and is asked for once more; a second miss fails the compaction. `SUMMARY_TEMPLATE` is one constant
+(`## Objective`, `## Requirements`, `## Decisions`, `## Work State` with `### Completed`, `### Active`, `### Blocked`,
+`## Next Move`, `## Relevant Files`, `## Important Context`), and both prompts opencode builds (a new summary, and the
+update of an existing checkpoint) carry it whole, so the headings the plugin reads out of the instruction are the
+ones opencode checks against. The sentence before the template, "Do not include the <template> tags in your
+response.", holds a `<template>` of its own; the lazy match starts there and still reaches every heading.
+
+**What changed**: with a `<template>` in the instruction, the answer is the template's `## ` headings in order, the
+preamble and the task under the first, `- (none)` under the others; no template, the answer is as before. The task is
+still inserted untouched. Review added a test with 2.5.1's instruction word for word that runs opencode's own check
+on the answer (the plain answer fails it, the new one passes), a task that quotes a template of its own, and the two
+shapes the guard leaves alone on purpose: opencode 2's nudge retry (three user messages) and opencode 1.19.4's
+compaction, which is ONE user message (`SessionCompaction.process` puts the conversation inside `<conversation>`,
+then the instruction and 1.19.4's own template, with no system prompt and no tools), so the guard never answered
+there and nothing changes on opencode 1. That corrects h #g345's "would reach it on either major": only opencode 2.
+
+Measured by the contributor on Windows 11 with opencode 2.5.1 in OpenChamber 2.10.2 and Claude Code 2.1.340: the guard
+answered once (444 characters), opencode took the summary, no compaction process started, and the subagent carried
+out its task. Not measured here: a live opencode 2 run, the nudge path (the first answer passes now), and opencode 1.
+Tests: `test/compaction-pending-prompt.test.ts`.
