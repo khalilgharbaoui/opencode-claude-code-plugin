@@ -244,8 +244,7 @@ An npm package that gives opencode a provider by wrapping the Claude Code CLI (`
 
 Sweep them at least once a quarter, every branch and not only `master`; absorb by cherry-pick with the author kept, and credit in `docs/credits.md`. The weekly upkeep report reads the dates below, so replace them here and keep the detail in `docs/agents/forks.md`.
 
-- Sweep state, 2026-12-11: 34 forks fetched, next sweep early January.
-- Spot check, 2026-12-23: @army113 and @puzzlemoondev, all of it merged in v0.84.0 and v0.85.0.
+- Sweep state, 2026-12-23: 34 forks fetched, nothing to take, next sweep mid-January.
 
 ## Running The Suite
 

@@ -99,6 +99,19 @@
 
 ## Backlog
 
+**Proposed order, 2026-12-23** (asked for by the maintainer: "list the prioritized backlog?"; not agreed yet). Details in the
+entries below and in the vault's `Future Features.md`.
+
+1. The summary sent twice after a `/compact` on opencode 2 (h #g361).
+2. Many images in one chat read as a rewind and drop the Claude session (h #g332); deferred 2026-11-30, needs a live measurement.
+3. A read deny with a comma in its pattern is split by Claude Code and does not hold (h #g331).
+4. The effort Claude really uses shown for Opus 5.6 and Sonnet 5.6 when none is set, `defaultVariant` (h #g351).
+5. Agent files in subfolders get none of the plugin's keys (h #g332).
+6. The resume store rewritten whole after every turn, about 65 ms (h #g357).
+7. Features: a per-agent `autoCompactWindow`, smart approval through Claude's classifier, a second-opinion agent.
+
+Everything else is small, a check, or waits on something outside this repository.
+
 - 2026-12-23, found in the live check of h #g361, low: the first message after a `/compact` on opencode 2 carries the
   `<conversation-checkpoint>` twice, once inside `<conversation_history>` and once as part of the current message,
   because opencode puts the checkpoint in a user message of its own right before the new one. A long summary is paid
@@ -122,10 +135,6 @@
   the background note, about 1,650 characters before the overlay) is cut by Claude Code's MCP description limit with a
   real agent list, and if so whether the background note at the end reaches the model. The system hint carries the
   same rules and is never cut.
-- 2026-12-23: the maintainer's own Claude Code is 2.1.346, so Opus 5.6 and Sonnet 5.6 need an update to 2.1.354+
-  before they run here; read 2.1.347 to 2.1.354 for plugin impact first (In progress above). Read through 2.1.356
-  in h #g351: safe to update once that branch is merged (it links `~/.claude/rules` into every account's config dir,
-  which 2.1.347 stopped reading from `~/.claude`).
 - 2026-12-23, from h #g351 (opencode 2.6, all behind flags that are off by default, so nothing to do until one turns
   on): `subagent_join` gives `shell` a `persistent` field the proxied `bash` def does not offer (h #g308 adds only
   `background`) and shortens the dispatch answer. Measure it before it becomes a default. `codemode_wait` and
@@ -147,24 +156,6 @@
   2026-12-23, h #g358: with carried copies left out the count was $27.03 against the Console's $27.65, so everything
   uncounted (and any call then in progress) came to at most $0.62, 2%, on that account.
 
-- 2026-12-12, maintainer: "i think flow should be warn me when extra usage kicks in / sometimes i rather switch to default account.. than finish that because its 300 per month gijs told me / also i like the plugin to show the extra usage amount from claude in the sidebar beneath its account / as for the api account show how much there is left there / i need more info so i can decide which resources to use when / how can i go about this that its all transparant for me".
-  On scope: "this should not effect other users of the plugin because its open source so we need to be carefull here if not possible just leave it to me to decide and focus on transparancy of where what funds are and how much so i can see and decide", and "make it something good and generic so it work on for all who use this plugin not just only me ... maybe this can be part of the ask that exists or if better seperate".
-
-  Scheduled: one implementor lane after 03:40 on Sat 12 Dec 2026 (appical window reset), in its own worktree, one PR. Decided:
-  1. Extra usage is not a rejection. A `rate_limit_event` with `status: "rejected"` and `isUsingOverage: true` (measured 2026-12-12 on CLI 2.1.346, account appical, five_hour utilization 1.01, `overageStatus: "allowed"`) was served from paid extra usage, yet `isRateLimitRejected` (src/cli-events.ts) counts it as rejected and plugin.log printed "Claude Code rejected this request". Record the account as "on extra usage until the reset" instead.
-  2. Sidebar, under each claude.ai account: extra usage state and the exact amount (`extra $42 of $300 · in use · resets Jan 1`), read from the endpoint Claude Code's own /usage panel uses (`api/oauth/usage`; `extra_usage`, `used_credits` and `monthly_limit` are in the 2.1.346 binary; headless `/usage` does not print them). Needs that account's own OAuth token (macOS Keychain, else the config dir's credentials file): never logged, never stored, opt-in, and shows nothing on any failure. Maintainer chose exact over a local estimate.
-  3. Sidebar, under an API-key account: what this machine spent this cycle (sum of `total_cost_usd`, persisted across restarts), and `~$X of $Y left · resets <date>` when the operator configures a grant amount and reset day. Matched the Console on 2026-12-12 (a $0.0025 test turn took $100.00 to $99.99).
-  4. A generic, opt-in extra-usage gate per account, off by default so nothing changes for other users: before a new turn on an account known to be on extra usage, a form (reuse the `accountFailover: "ask"` form if it fits, else a sibling) offers: carry on with extra usage until the window resets (amount shown), switch to another configured account, or stop. One answer per account per window. The first turn that crosses into extra usage cannot be stopped, because the event arrives with it; `usageSwitchAt` keeps that rare.
-  5. Each turn's cost line names what paid: plan usage, extra usage or API credits.
-  Not doing: classifying conversations as work or private. The maintainer decides that by hand; the plugin only makes the money visible. Interim config on the maintainer's machine: `accountFailover: "ask"`.
-  Status: items 1, 2, 4 and 5 in PR [#219](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/219) (h #g342, see Done); item 3 in its own lane (h #g343).
-
-- 2026-12-11, from h #g337, for the main session once PR #212 is merged: mark the upkeep report with
-  `upkeep-report.py --mark-read opencode2 2.5.1` (the newest opencode verified: tarballs, source, binary and a
-  live run; 2.4.5 read without a live run, 2.4.4, 2.4.6 and 2.5.0 not on their own) and
-  `--mark-read claude-code 2.1.337` (the newest Claude Code read).
-- 2026-12-12, from h #g339, for the main session once the 2.1.346 read is merged: mark the upkeep report with
-  `upkeep-report.py --mark-read claude-code 2.1.346` (the newest Claude Code read).
 - 2026-12-11, from h #g337: since Claude Code 2.1.334 a plugin spawn on a 1M model is compacted by Claude Code
   near 400K tokens (telemetry is off on every spawn; measured with a fake API, `pre_tokens: 450010`). The plugin
   already writes its `context compacted` note. The docs line is in `docs/guides/compaction-and-thinking.md` (done
@@ -238,15 +229,6 @@
   of `agents/` and `agent/`, so such an agent gets none of its plugin keys (`forceModel` and the rest).
   Pre-existing on both majors.
 
-- 2026-11-16, from the h #g320 diagnosis: (1) done 2026-11-23: `▌ **stream timeout:**` closes in opencode.db,
-  deduplicated by message time: 24 in the 30 days before v0.73.4 (tagged 2026-11-15 01:45 UTC), 2 since,
-  both the 2026-11-19 subagent whose API requests got no answer, which v0.76.0 now resends; the sleep fix holds; (2) partly done in h #g323
-  (PR [#197](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/197)): a request that
-  got no answer at all is interrupted and resent once on the same process; a stream that started and
-  then stalled is still only closed, on purpose, because resending it could bill its output twice
-  (Claude Code itself resends one after 300 s of idle); (3) done in h #g323: the note is worded from
-  what arrived, and a reply whose `end_turn` arrived ends as a stop.
-
 - 2026-11-14, found while fixing h #g312, not fixed (not in that PR's scope): dcp's `compact`
   message reference (`\n@1044@`) is not stripped in two places that strip its XML form.
   `src/claude-session-wrapper.ts` (the interactive transport types it into the TUI with the
@@ -310,23 +292,6 @@ checks and suspected defects found in passing.
   compressed block (`<dcp-message-id>b3</dcp-message-id>`, `@b3@`), which
   `src/session-fork.ts` already recognises from h #g258 and h #g259.
 
-- 2026-10-30: suspected defect, session titles on opencode 2.1.4. A fresh demo session
-  (scratch XDG dirs, plugin 0.63.3 from `dist`, model `claude-code/claude-opus-5-5`, first
-  prompt "look at this repo and tell me two things at once...") was titled
-  "Here First Message Conversation Message Look" in the TUI sidebar. Those words look picked
-  from opencode's title-request instructions rather than from the user's message, so the
-  title stub (`src/title.ts`, h #g36) may be reading the wrong part of a V2 title request.
-  Seen while recording the launch demo (vault `Launch/Demo recording.md`); covered over in
-  that clip. Check what a V2 title request carries before changing anything.
-  2026-11-10: cause confirmed by [#169](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/issues/169)
-  (@army113): the V2 title request's user text opens with "Here is the first message of
-  the conversation: <message>...", and the stub keeps those words. `titleModel` (h #g294)
-  names sessions with a real model as an opt-in; the default stub still reads the lead-in.
-  2026-11-10: **done** (lane `default-title`, approved "yes"; h #g296): `synthesizeTitle`
-  now titles the text inside the request's `<message>` (or `<conversation>`) element.
-  Measured on 2.2.6 and 1.19.4; live, a new 2.2.6 session is "Why My Rust Borrow Checker
-  Reject" where it was "Here First Message Conversation Message Why", and 1.19.4 is unchanged.
-
 ## Deferred decisions
 
 Only decisions about this plugin belong here. Items about the global opencode config
@@ -337,27 +302,17 @@ them ran in this directory.
 
 ## Open from you
 
-
 Questions the maintainer still owes an answer on. Written here the turn they are
 raised, so they survive context compaction; removed when answered, done or dropped.
-
-- 2026-11-10: what to build next from Future Features (doctor warnings for setups that fail silently,
-  model aliases such as `opus`, a `task_send` to steer a background subagent, continuing a terminal
-  `claude` session in opencode): pick any, or hold.
-  Deferred again by the maintainer, 2026-11-15 and 2026-11-23 ("later", also for the subagent startup
-  stall below). Answered 2026-12-23 ("ok do it and tend to the rest as well"): model aliases and the
-  doctor warnings (a) and (b) are built in h #g354 (see Done); `task_send` and continuing a terminal
-  session shipped in v0.85.0 (as a guard and notes, no new tool) and v0.86.0.
-
-- 2026-12-23: delete two stray test sessions a lane made in the real opencode 1 store (`ses_d5f25a332ffesMqFkTJidgc6Wo`,
-  `ses_d5f22adf6ffeW12VAyYgG7MvtQ`, both in its removed scratch folder)?
 
 ## Owed checks
 
 - 2026-12-23: opencode-dcp issue [#705](https://github.com/Tarquinen/opencode-dynamic-context-pruning/issues/705) and PR
   [#706](https://github.com/Tarquinen/opencode-dynamic-context-pruning/pull/706), the per-step recount past 1,000 tool
   calls found by h #g357 (maintainer: "sure but not only report also PR"). Watch for review. Clone:
-  `~/code/Private/opencode-dcp-fork`, branch `fix/tool-cache-eviction`. When it ships, correct the troubleshooting page.
+  `~/code/Private/opencode-dcp-fork`, branch `fix/tool-cache-eviction`; the maintainer's own opencode 2 runs that folder since
+  2026-12-23, so never switch its branch. When it ships: put `@tarquinen/opencode-dcp@latest` back in his config and correct
+  the troubleshooting page.
 
 Verification still owed, copied from the vault's `Future Features.md` "Next up" on 2026-10-24
 (maintainer: "do the most recommended for all in 1 go"), because they are checks, not features.
@@ -379,9 +334,6 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 - From v0.69.0 (PR #168, h #g293): the Windows account switch off `default` has not run on a real
   Windows machine with two logins. Its four `doStream` tests use POSIX fakes, so the Windows CI job
   skips them.
-- Next fork sweep: mid-December. The last ran 2026-11-24; a 2026-11-30 spot check found one push,
-  already in master (AGENTS.md, Fork sweeps).
-
 ## Parked
 
 - 2026-12-23: whether RTK should also rewrite commands run through opencode (its hook matcher is `Bash`, which a proxied
