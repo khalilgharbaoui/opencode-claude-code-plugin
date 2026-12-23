@@ -323,6 +323,10 @@ Nothing.
 
 ## Done
 
+- 2026-12-23: **done** (v0.86.3, [#239](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/239), h #g364): a reply that stops on
+  `schema_enforcement_failed` ends its turn as an error with a note. Maintainer: "ok ship this". Not seen for real yet: no
+  Claude Code frame of that stop reason has been measured.
+
 - 2026-12-23: **done** (v0.86.2, PRs [#237](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/237) and [#238](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/238), h #g362, h #g363): items 1 to 6 of the proposed order. Maintainer:
   "yes all fixes above seem nice and good". Item 4 (`defaultVariant`) is a decision not to declare it. Research pass 4 is
   in the vault's `Future Features.md`, eleven candidates, waiting for the maintainer to pick.
