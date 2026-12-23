@@ -351,6 +351,22 @@ export const defaultModels: Record<string, OpenCodeModel> = {
     multiplier: 2,
     releaseDate: "2026-09-28",
   }),
+  // Sonnet 5.6 keeps Sonnet 5.5's whole price table ($2/$10, cache read $0.10,
+  // cache write $2.50: the pricing page lists both rows alike, and Claude Code
+  // 2.1.354 files both under `tier_2_10_cache_read_0_10`), so it shares
+  // `sonnet55Cost`. Claude Code 2.1.354 is the first release that knows it.
+  // No `-fast` entry: the CLI gates fast mode on Opus names.
+  "claude-sonnet-5-6": defineModel({
+    id: "claude-sonnet-5-6",
+    name: "Claude Sonnet 5.6",
+    family: "sonnet",
+    reasoning: true,
+    context: 1_000_000,
+    output: 128_000,
+    cost: sonnet55Cost,
+    multiplier: 2,
+    releaseDate: "2026-12-21",
+  }),
   // Opus 4.5 takes `low` to `high` only; the CLI clamps `xhigh` and `max`
   // to `high` (h #g279).
   "claude-opus-4-5": defineModel({
@@ -466,6 +482,25 @@ export const defaultModels: Record<string, OpenCodeModel> = {
     cost: opus55FastCost,
     multiplier: 8,
     releaseDate: "2026-09-22",
+  }),
+  // Opus 5.6 keeps Opus 5.5's price table ($4/$20, cache read $0.20, cache
+  // write $5; Claude Code 2.1.354 files it under `tier_4_20_cache_read_0_20`),
+  // so it shares `opus55Cost`. Claude Code 2.1.354 is the first release that
+  // knows it. No `-fast` entry: Anthropic offers its fast mode only on Google
+  // Cloud, and on the Claude API 2.1.354 keeps a fast session on Opus 5.5
+  // ("Changed new sessions with fast mode on ... to stay on Opus 5.5 where Opus
+  // 5.6 can't run fast"), so a fast entry would show the fast price on a turn
+  // that runs another model or at standard speed.
+  "claude-opus-5-6": defineModel({
+    id: "claude-opus-5-6",
+    name: "Claude Opus 5.6",
+    family: "opus",
+    reasoning: true,
+    context: 1_000_000,
+    output: 128_000,
+    cost: opus55Cost,
+    multiplier: 4,
+    releaseDate: "2026-12-21",
   }),
   "claude-fable-5": defineModel({
     id: "claude-fable-5",

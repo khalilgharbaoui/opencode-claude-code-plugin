@@ -304,6 +304,37 @@ test("configModelsForProvider registers Opus 5.5 and its fast entry at published
   assert.ok("max" in (fast.variants as Record<string, unknown>))
 })
 
+// Opus 5.6 and Sonnet 5.6 (released 2026-12-21) keep their 5.5 predecessors'
+// whole price tables: the pricing page lists the rows alike, and Claude Code
+// 2.1.354 files them under the same `tier_4_20_cache_read_0_20` and
+// `tier_2_10_cache_read_0_10`. Opus 5.6's fast mode is offered on Google Cloud
+// only, so neither has a fast entry.
+test("configModelsForProvider registers Opus 5.6 and Sonnet 5.6 at published pricing", () => {
+  const models = configModelsForProvider({}, "claude-code")
+
+  const opus = models["claude-opus-5-6"] as Record<string, unknown>
+  assert.ok(opus, "claude-opus-5-6 should be present")
+  assert.equal(opus.name, "Claude Opus 5.6 (4×)")
+  assert.equal(opus.family, "opus")
+  assert.equal(opus.release_date, "2026-12-21")
+  assert.equal(opus.reasoning, true)
+  assert.deepEqual(opus.limit, { context: 1_000_000, output: 128_000 })
+  assert.deepEqual(opus.cost, { input: 4, output: 20, cache_read: 0.2, cache_write: 5 })
+  assert.ok("max" in (opus.variants as Record<string, unknown>))
+  assert.equal(models["claude-opus-5-6-fast"], undefined)
+
+  const sonnet = models["claude-sonnet-5-6"] as Record<string, unknown>
+  assert.ok(sonnet, "claude-sonnet-5-6 should be present")
+  assert.equal(sonnet.name, "Claude Sonnet 5.6 (2×)")
+  assert.equal(sonnet.family, "sonnet")
+  assert.equal(sonnet.release_date, "2026-12-21")
+  assert.equal(sonnet.reasoning, true)
+  assert.deepEqual(sonnet.limit, { context: 1_000_000, output: 128_000 })
+  assert.deepEqual(sonnet.cost, { input: 2, output: 10, cache_read: 0.1, cache_write: 2.5 })
+  assert.ok("max" in (sonnet.variants as Record<string, unknown>))
+  assert.equal(models["claude-sonnet-5-6-fast"], undefined)
+})
+
 test("configModelsForProvider registers fast entries only for fast-capable models", () => {
   const models = configModelsForProvider({}, "claude-code")
   const fastIds = Object.keys(models).filter((id) => id.endsWith("-fast"))
@@ -360,10 +391,12 @@ test("configModelsForProvider reports the published context and output limits", 
     "claude-haiku-5-5",
     "claude-sonnet-5",
     "claude-sonnet-5-5",
+    "claude-sonnet-5-6",
     "claude-opus-4-7",
     "claude-opus-4-8",
     "claude-opus-5",
     "claude-opus-5-5",
+    "claude-opus-5-6",
     "claude-fable-5",
     "claude-fable-5-1",
     "claude-fable-5-2",

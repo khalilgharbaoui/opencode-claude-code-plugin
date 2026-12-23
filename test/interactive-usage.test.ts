@@ -380,12 +380,18 @@ const CLI_2_1_322_MODEL_TIERS: Record<string, string> = {
   "claude-sonnet-4-6": "tier_3_15",
   "claude-sonnet-5": "tier_2_10",
   "claude-sonnet-5-5": "tier_2_10_cache_read_0_10",
+  // The 5.6 pair is from 2.1.354, measured rather than copied: on 2026-12-22
+  // a `claude -p` call's own `costUSD` equalled these tiers applied to its
+  // `modelUsage` counts to the last digit (Opus 5.6 0.528944, Sonnet 5.6
+  // 0.266398, cache reads plus 1-hour writes).
+  "claude-sonnet-5-6": "tier_2_10_cache_read_0_10",
   "claude-opus-4-5": "tier_5_25",
   "claude-opus-4-6": "tier_5_25",
   "claude-opus-4-7": "tier_5_25",
   "claude-opus-4-8": "tier_5_25",
   "claude-opus-5": "tier_5_25",
   "claude-opus-5-5": "tier_4_20_cache_read_0_20",
+  "claude-opus-5-6": "tier_4_20_cache_read_0_20",
   "claude-fable-5": "tier_10_50",
   "claude-fable-5-1": "tier_10_50_cache_read_0_25",
   "claude-fable-5-2": "tier_8_40_cache_read_0_20",
