@@ -99,6 +99,11 @@
 
 ## Backlog
 
+- 2026-12-23, found in the live check of h #g361, low: the first message after a `/compact` on opencode 2 carries the
+  `<conversation-checkpoint>` twice, once inside `<conversation_history>` and once as part of the current message,
+  because opencode puts the checkpoint in a user message of its own right before the new one. A long summary is paid
+  for twice on that one turn. Not new in v0.86.1.
+
 - 2026-12-23, found in h #g361, low: on opencode 2 with the interactive transport, `/compact` still types opencode's
   whole system prompt into the TUI, as the summary's "instructions" (`compactionInstructions` in
   `src/claude-code-language-model.ts`, `extractSystemMessages`). That is right on opencode 1, where the system message
@@ -388,15 +393,9 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-- 2026-12-23: three small fixes in one lane (`occ-small`, branch `fix/small-december-fixes`, h #g361,
-  `ses_d5edd1d28ffehHMuLaTissC6xN`): opencode's system prompt out of the `/compact` transcript, one settings file
-  reported once, the oh-my-opencode doctor warning. Maintainer: "ok". The `api` login hit its limit at
-  05:23 (back 2027-01-01) before anything was written; resumed at 05:25 on `appical`. Resume that session if it
-  stops. Then one small release.
-
 ## Done
 
-- 2026-12-23: **done** (branch `fix/small-december-fixes`, h #g361): opencode 2's system prompt left out of the
+- 2026-12-23: **done** (v0.86.1, [#236](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/236), h #g361): opencode 2's system prompt left out of the
   `/compact` transcript, one Claude Code settings file reported once however many accounts link to it, and a doctor
   section and warning when oh-my-opencode's `task` runs Claude's subagents on opencode 1. Maintainer, verbatim: "ok".
 

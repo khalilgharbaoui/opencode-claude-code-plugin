@@ -17087,5 +17087,11 @@ knows only after a turn has started a `claude`, as with the background gate. The
 for nothing. The doctor section shows either way. A test holds `promptMatchesClaim` to the marker line, so the texts
 cannot outlive a later fix.
 
+**Live before the release** (opencode 2.6.7, Claude Code 2.1.356, Haiku 5.5 chat, the default Haiku 4.5 compaction): two
+short turns, `/compact`, then a question only the summary could answer, three sessions per build. v0.86.0 sent a
+76,946-character transcript each time, this build 276; the summary held the codeword and the answer was right in all
+six. A run before those answered with the wrong word although the message it was sent held the codeword twice, so that
+was the model. The settings file with a finding was reported once with two accounts (h #g360 saw it twice).
+
 **Not run.** oh-my-opencode beside the plugin in a live opencode 1 (`opencode1` ignores scratch XDG directories, and
-its code was not to be run), a live compaction on either major, and the hard link on Windows outside the CI job.
+its code was not to be run), a live compaction on opencode 1, and the hard link on Windows outside the CI job.
