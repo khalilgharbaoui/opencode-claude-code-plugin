@@ -1803,7 +1803,16 @@ dir, the project's `.claude/settings.json` and `settings.local.json`) has a `Pre
 `PostToolUse` matcher naming a proxied Claude tool (it never runs; add
 `mcp__opencode_proxy__<tool>`), or `sandbox.enabled` while `Bash` is proxied (the proxied bash
 runs in opencode, outside the sandbox). Only those two keys are read. Each finding is one
-startup WARN per process.
+startup WARN per process. A file that several account paths link to is listed once, under
+its first path; a copy is listed on its own (h #g361).
+
+An **oh-my-opencode's `task` tool** section (h #g361, opencode 1 only) appears when the last
+turn's tool list had oh-my-opencode's (`oh-my-openagent`) `task` in place of opencode's. It
+ignores `background: true` and the dispatch form's model, effort and account, and its
+`category`, `load_skills` and `run_in_background` are not offered to Claude. The fix is the
+user's: `"disabled_tools": ["task"]` under `"[opencode]"` in `~/.omo/omo.jsonc`, then restart
+opencode. One WARN per process, only when background subagents or `subagentDispatch: "ask"`
+are on. On opencode 2 oh-my-opencode registers no tools, so nothing clashes.
 
 A **Hooks Claude Code ran that failed** section appears only when one did. These are the
 user's own Claude Code hooks (`hook_response` with `outcome: "error"` or a non-zero

@@ -17038,3 +17038,54 @@ prompt.
 
 Spend: $0.16 on the `api` login, $0.12 of it the two Haiku 4.5 calls (the switch's cold cache and the compaction). The
 upkeep mark is `--mark-read opencode2 2.6.7`.
+
+## Three small fixes: the `/compact` transcript, one settings file, oh-my-opencode (2026-12-23)
+
+h #g361. Three backlog items the maintainer approved together ("ok"), one lane, one PR. No model was called: opencode
+1.19.5 was read at its tag, opencode 2.6.6 in its core tarball, oh-my-opencode 5.1.164 in its npm tarball (shasum
+checked, its code never run), and the rest is fake-CLI tests.
+
+**1. opencode 2's system prompt is out of the `/compact` transcript.** h #g360 measured 76,691 of 79,571 characters.
+- opencode 2.6.6: the compaction instruction is the last user message, whole (what to do, template, rules), and says to
+  leave out "instructions and setup the assistant was given". The `compaction` agent only supplies a model.
+- opencode 1.19.5: `session/compaction.ts` sends `system: []` and one user message, and `session/llm/request.ts` puts
+  the agent's own prompt in front as the one `system` message: `agent/prompt/compaction.txt`, 630 characters, or the
+  operator's own. Its "Respond in the same language as the conversation" is nowhere else in the request, and the
+  headless compaction spawn appends no system prompt, so the transcript's `system:` line is its only way to the model.
+- So the change is keyed on `config.hostApi`, and 1.x is byte-identical. `<system-update>` messages are user messages
+  and stay. `pendingPromptSummary` (it already ignores `system`), the clip (h #g352) and `forkCompaction` (it sends no
+  transcript) are untouched.
+- With only a system message in the history the transcript is now null: no `<conversation_transcript>` block, and the
+  instruction goes alone, never the `(empty)` sentinel.
+- The interactive transport still types the system messages as the summary's instructions on both majors, as before.
+  On opencode 2 that is the same noise once more: backlog.
+
+**2. One settings file, one finding.** Every account's `settings.json` links to `~/.claude/settings.json`. A file is
+now known by its real path and by device, inode, size and modification time, which covers the hard link
+`ensureSharedCapabilities` makes on Windows without Developer Mode. Size and time are in the key so that a file system
+that reuses inode numbers cannot hide a different file. The last Windows fallback, a copy, is still reported on its
+own: that account reads the copy, it goes stale, and fixing the original does not fix it.
+
+**3. oh-my-opencode.** The October audit's claims against the current version (npm `oh-my-opencode` and
+`oh-my-openagent`, both 5.1.164, published 2026-12-19):
+
+| claim | now |
+|---|---|
+| it replaces opencode's `task` | holds on opencode 1. On opencode 2 it loads and registers nothing; its own notice says "its agents, tools and hooks are not active here" |
+| our background gate reads closed, `task_status` / `task_cancel` are not registered | wrong on 1.19.5. The registry returns built-ins first and `fetchLiveToolInfo` takes the first `task`, opencode's own, so the gate is right about opencode. But a session keeps the last tool of a name, so its `task` runs, never reads `background`, and starts the subagent in the foreground |
+| `category` and `load_skills` are hidden from Claude | holds |
+| its marker line defeats the dispatch form's claim | holds, on the foreground and the background path (`createInternalAgentTextPart`) |
+| both claim `/btw` | nothing breaks. 1.19.5's `/` menu lists both, and a typed `/btw <question>` goes to the server command, which is ours |
+| both draw in the sidebar | true and harmless |
+
+The warning covers the first four rows only. **It is detected from the live tool list, not from the config's plugin
+entries.** An entry misses a local path or a fork, and it stays in the config after `disabled_tools: ["task"]`, so an
+operator who followed the advice would be warned for ever. The last `task` in the list must have all three of
+`category`, `load_skills` and `run_in_background`, so nobody without that tool can see it. The cost is that the doctor
+knows only after a turn has started a `claude`, as with the background gate. The WARN needs background subagents or
+`subagentDispatch: "ask"` on: otherwise nothing the operator turned on is broken, and a toast at every launch would ask
+for nothing. The doctor section shows either way. A test holds `promptMatchesClaim` to the marker line, so the texts
+cannot outlive a later fix.
+
+**Not run.** oh-my-opencode beside the plugin in a live opencode 1 (`opencode1` ignores scratch XDG directories, and
+its code was not to be run), a live compaction on either major, and the hard link on Windows outside the CI job.

@@ -143,7 +143,7 @@ An npm package that gives opencode a provider by wrapping the Claude Code CLI (`
 - A new flag needs a version gate or a `--help` probe. A probe our own deadline killed is not cached (twice at most).
 - The model probe is free (`--bare`, never a message, never `set_model`), and registration never waits for it. A model below its `MODEL_CLI_FLOORS` entry is unknown whatever the CLI calls it; floors come only from Claude Code's CHANGELOG.
 - The spawn env only fills gaps: autoupdate and extra traffic off, `MCP_TIMEOUT=120000`, no refusal fallback. An operator's value always wins.
-- `/compact` runs on its own short-lived process, without tools or notes, defaulting to `claude-haiku-4-5`. `forkCompaction` is off by default and must keep the conversation's model and tool set, or the cache is lost.
+- `/compact` runs on its own short-lived process, without tools or notes, defaulting to `claude-haiku-4-5`. Its transcript leaves `system` messages out on opencode 2 only: on 1.x they are the compaction agent's own prompt. `forkCompaction` is off by default and must keep the conversation's model and tool set, or the cache is lost.
 - The skill bridge is off by default, and skips every skill Claude already loads.
 - Declined, do not rebuild without new evidence: session list and search tools, opencode's native reasoning, a long-context price tier in opencode's catalog, the CLI's own subagent knobs.
 

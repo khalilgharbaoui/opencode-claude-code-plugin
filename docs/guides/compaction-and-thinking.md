@@ -17,6 +17,8 @@ When you run `/compact` in opencode, the plugin handles it on a short-lived dedi
 
 The transcript itself is serialized rich: tool inputs and tool results are both included (each clipped at 10k chars), with oldest entries dropped first when the aggregate exceeds 180k chars. The first message that does not fit whole keeps its start and its end, clipped in the middle into the room left, so a single message larger than the budget is summarized rather than lost. The summarizer sees actual tool activity rather than placeholders.
 
+On opencode 2 the transcript leaves out opencode's system prompt, which opencode sends along with the request for its own prompt cache. It could be most of what the summarizer read, and opencode's instruction asks for setup to be left out of the summary. On opencode 1 the system message is the compaction agent's own prompt, so it is kept.
+
 ### When compaction hits a usage limit
 
 A compaction turn's text is what opencode stores as the summary, so a compaction that **failed** must produce no text at all. It does not: the turn ends on an error, opencode marks the compaction failed and keeps the conversation it already had, and nothing is stored.
