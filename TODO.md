@@ -106,6 +106,34 @@ entries below and in the vault's `Future Features.md`. 1 to 6 are done (h #g362,
 
 Everything else is small, a check, or waits on something outside this repository.
 
+- 2026-12-24, handed over from the Appical workspace at the maintainer's request, checked against opencode's `dev` branch the
+  same day (nothing run live), waiting for his pick:
+  - **WebFetch breaks on the next opencode release.** [anomalyco/opencode#75741](https://github.com/anomalyco/opencode/pull/75741) (merged 2026-12-23) removes the
+    `webfetch` tool; Code Mode's `fetch` and the `webfetch` permission stay. `WebFetch` is proxied by default, which also
+    switches Claude's own off, so Claude would have neither. Idea: when the host lists no `webfetch`, do not proxy it and leave
+    Claude's own on, still honouring a `webfetch` deny (`hasQuestion` in `src/spawn-planning.ts` is the pattern). It was removed
+    and put back once before ([#74271](https://github.com/anomalyco/opencode/pull/74271), [#75016](https://github.com/anomalyco/opencode/pull/75016)), so detect the tool, never the version.
+  - **A subagent that leaves a server running never reports back.** [anomalyco/opencode#75744](https://github.com/anomalyco/opencode/pull/75744) (merged 2026-12-23) makes
+    `subagent_join` the only behaviour: a subagent's report is HELD until its background shells end, except one started with
+    `persistent: true` ([#71464](https://github.com/anomalyco/opencode/pull/71464), [#71445](https://github.com/anomalyco/opencode/pull/71445)). The proxied `bash` offers `background` but not `persistent`. Offer
+    it when the host's `shell` does. The dispatch and report texts the plugin reads are unchanged on `dev`.
+  - **Docs out of date.** `docs/comparison.md`, `README.md` and the skill say the built-in Claude Agent has one login: since 2.4.0
+    its `configDir` takes a list and a chat moves on at a usage limit ([#62514](https://github.com/anomalyco/opencode/pull/62514)). The link to
+    `specs/v2/claude-agent-provider.md` is a 404 on `dev`. `docs/opencode-2.md` and the skill say opencode 2 has no `todowrite`: it
+    is back behind `experimental.todo`.
+  - **Attachment names never reach Claude.** `toAttachmentBlock` (`src/message-builder.ts`) drops them. The built-in sends a PDF's
+    as the document's `title` and an image's as a text line ([#66756](https://github.com/anomalyco/opencode/pull/66756)).
+  - **Half-written tool input can fail a turn** (pane cc-json-fix, found 2026-12-02). `closeDeferredCliToolResults` sends
+    `cliToolCallInputJson` unchecked, so a block still streaming when a proxied call ends the step goes out as broken JSON
+    ("Invalid JSON input"). Fix: fall back to `{}` when it does not parse, plus one test. No failure in the logs since 18 Dec.
+  - **Todos on opencode 2.** `src/host-tools.ts` maps `todowrite` to null; map it when the host lists the tool (off by default there).
+  - **Watch:** [anomalyco/opencode#75816](https://github.com/anomalyco/opencode/pull/75816) (open) turns full Code Mode on by default per model family. Our registered
+    models say `opus`, `sonnet` and so on, not `claude-opus`, so they stay off; a model with an empty family (one the CLI or the
+    operator adds) is matched by its id and would be on.
+- 2026-12-24: the branch `feat/context-ledger` (h #g365, one commit, not pushed or merged) holds a finished change
+  (`dropRepeatedReminders`) and two findings that are only in its own copy of this file: a resume inside the hour writes the whole
+  conversation to the cache again (7 of 7 in eleven days, 1.89M tokens), and a dcp reminder after a `</system-update>` can hide it.
+
 - 2026-12-23, found in h #g361, low: on opencode 2 with the interactive transport, `/compact` still types opencode's
   whole system prompt into the TUI, as the summary's "instructions" (`compactionInstructions` in
   `src/claude-code-language-model.ts`, `extractSystemMessages`). That is right on opencode 1, where the system message
