@@ -347,7 +347,22 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-Nothing.
+- 2026-12-24, 11:30. The maintainer picked from the list of 25 given to him the same morning, passed on by the Appical
+  workspace: "do the most recommended", with parallel work where possible.
+  - **First release**, three lanes. The rest ships without waiting for 7 when that one runs long.
+    - `fix/opencode-next` (h #g366): 1 WebFetch when the host has none, 2 `persistent` on the proxied `bash`, 3 the docs.
+      Tested against opencode's `dev` in an isolated setup; 2.6.7 must stay as it is.
+    - `fix/small-bugs` (h #g367): 4 half-written tool input, 5 attachment names, 6 `feat/context-ledger` (h #g365, reviewed) plus
+      the reminder that hides an instruction update.
+    - `fix/warm-resume` (h #g368): 7 why a resume inside the hour writes the whole conversation to the cache again, 13 the
+      thinking-signature check.
+  - **Second release**, after it, started as lanes come free: 8 close finished subagents (h #g369), 9 a typed usage-limit error
+    and 10 wait out a limit (one lane, h #g370), 11 usage numbers through `get_usage` (h #g371), 12 continue a cut-off subagent,
+    after 9 (h #g372).
+  - **26, explore only**: the `claude setup-token` idea under Ideas, option 3. Findings and a recommendation, no build, no token.
+  - Done at once: 23 (the merged worktrees `-late-results` and `-schema-stop` removed), 24 (local build on v0.86.3).
+  - Not picked: 14 to 21, the two extras of 4 (`mapTool` on that path, holding the drain) and the small checks below. 22 is
+    watch only. 25 is his own: `claude auth login` for `default`, which ends 28 December 22:59 and may stop up to 3 days sooner.
 
 ## Done
 
