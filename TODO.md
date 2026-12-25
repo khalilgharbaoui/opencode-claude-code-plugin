@@ -2,25 +2,6 @@
 
 ## Ideas
 
-- 2026-12-23, maintainer: "we need to do 1 but after id like to explore what 3 is capable of and
-  weather its for us". Option 3 was a long-lived `claude setup-token` token per account
-  instead of periodic browser logins. Explore only, nothing decided.
-
-  Why it came up: `~/.claude-appical` was signed out mid-login (renewed 6.5 days earlier, 30-day
-  login, cause unknown) and the Compass renewal waited for a pane that was not running. Option 1
-  (claude-renew in the `chrome-agent-work` browser, run by the Compass watcher itself) is being
-  built in the toolbox and compass repos, not here.
-
-  What to measure before deciding:
-  1. What a `setup-token` token can do in this plugin's spawns: turns, `--resume`, the
-     `rate_limit_event` usage readings, `credential_expires_at`, `/cost`, and the extra-usage
-     read (`api/oauth/usage`), which may need a scope the token lacks.
-  2. How it would reach a spawn: the account wrapper exporting `CLAUDE_CODE_OAUTH_TOKEN` read
-     from the Keychain at spawn time, never written to a file or a log, and what
-     `claude auth status` and the doctor then report.
-  3. Its real lifetime and what happens when it ends or is revoked (the error kind, the
-     account-block note).
-
 - 2026-09-06, maintainer: "maybe someday we still want to align it with plan mode of opencode maybe".
   Deferred, not scheduled. Make `permissionMode: "plan"` follow opencode's own plan/build agent
   instead of being a static provider option.
@@ -72,6 +53,14 @@
      error would silently move billing to another account.
 
 ## Dropped
+
+- Dropped 2026-12-25 as recommended by the research (item 26), unless the maintainer decides otherwise: a long-lived
+  `claude setup-token` token per account in place of browser logins. It can only ask the model for answers (no connectors, no extra
+  usage figure, no fast mode, no warning before a login ends), any program of the same user can read it while Claude runs when it is
+  set the documented way, and Anthropic's terms say developers "may not collect, store, or intermediate" login tokens. A fallback to
+  set up by hand if early sign-outs return. Measured on 2.1.356 against a fake server; a real token was not tried. Sources and the
+  steps for a real test: the vault note `Setup token.md`. Maintainer's question, verbatim: "we need to do 1 but after id like to
+  explore what 3 is capable of and weather its for us".
 
 - Dropped 2026-11-23, maintainer: "keep the two" (the plugin keeps registering its own `/btw` on
   opencode 2.3+, beside opencode's). Found 2026-11-19 by the h #g322 lane: opencode 2.3.2 ships a `/btw` of its own
@@ -365,7 +354,7 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
   - **Second release**, after it, started as lanes come free: 8 close finished subagents (h #g369), 9 a typed usage-limit error
     and 10 wait out a limit (one lane, h #g370), 11 usage numbers through `get_usage` (h #g371), 12 continue a cut-off subagent,
     after 9 (h #g372).
-  - **26, explore only** (`ses_d5415a983ffeMcr3P5I4o97RcS`): the `claude setup-token` idea under Ideas, option 3. Findings and a recommendation, no build, no token.
+  - **26, explored 2026-12-25, recommendation: leave it** (the vault note `Setup token.md`): the `claude setup-token` idea under Ideas, option 3. Findings and a recommendation, no build, no token.
   - Done at once: 23 (the merged worktrees `-late-results` and `-schema-stop` removed), 24 (local build on v0.86.3).
   - Not picked: 14 to 21, the two extras of 4 (`mapTool` on that path, holding the drain) and the small checks below. 22 is
     watch only. 25 is his own: `claude auth login` for `default`, which ends 28 December 22:59 and may stop up to 3 days sooner.
