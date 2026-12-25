@@ -10,6 +10,7 @@ import {
   type PtySpawner,
   type TurnEnd,
 } from "./claude-session-bun.js"
+import { isImageNameLine, pdfNameLine, readsAsMention } from "./attachment-names.js"
 import { bufferUnattendedLine, cliEffortLevel, type ActiveProcess } from "./session-manager.js"
 import type { ProxyMcpServer } from "./proxy-mcp.js"
 import type { ReasoningEffort } from "./types.js"
@@ -123,8 +124,13 @@ export type ImageSaver = (data: Buffer, extension: string) => string | null
  * block is staged as a file whose path is pasted instead, which the TUI turns
  * back into an image attachment, and a PDF `document` block is staged the same
  * way and pasted as an `@<path>` mention; without it, and for any other block,
- * the block is dropped with a logged warning. Non-envelope input (already plain
- * text) passes through verbatim.
+ * the block is dropped with a logged warning. A staged attachment's own name
+ * is typed too (h #g367), because Claude otherwise only sees the staged file's;
+ * one that is dropped takes its name with it. The names go on the text's last
+ * line: the TUI hands a paste of three line breaks or more to Claude inside
+ * `<pasted_content>`, as text the operator may not have written (measured on
+ * 2.1.332 and 2.1.356), so a name must not add one. Non-envelope input (already
+ * plain text) passes through verbatim.
  */
 export function decodeUserEnvelope(chunk: string, saveImage?: ImageSaver): string {
   let parsed: any
@@ -141,7 +147,14 @@ export function decodeUserEnvelope(chunk: string, saveImage?: ImageSaver): strin
   const parts: string[] = []
   const images: string[] = []
   let dropped = 0
-  for (const block of content) {
+  const names: string[] = []
+  const typeName = (line: string) => {
+    if (!readsAsMention(line)) names.push(line)
+  }
+  for (const [index, block] of content.entries()) {
+    // An image's name line waits for its image, the next block.
+    const next = content[index + 1]
+    if (block?.type === "text" && isImageNameLine(block.text) && next?.type === "image") continue
     const base64 = block?.source?.type === "base64" && typeof block.source.data === "string"
     const mediaType = String(block?.source?.media_type).toLowerCase()
     const extension =
@@ -156,8 +169,16 @@ export function decodeUserEnvelope(chunk: string, saveImage?: ImageSaver): strin
       const file = saveImage(Buffer.from(block.source.data, "base64"), extension)
       // A PDF goes in as an `@` mention, the TUI's own attach syntax, which
       // Claude then reads with its Read tool (measured on 2.1.288, h #g213).
-      if (file) images.push(extension === "pdf" ? `@${file}` : file)
-      else dropped++
+      if (!file) {
+        dropped++
+      } else if (extension === "pdf") {
+        images.push(`@${file}`)
+        if (typeof block.title === "string") typeName(pdfNameLine(block.title))
+      } else {
+        images.push(file)
+        const before = content[index - 1]
+        if (before?.type === "text" && isImageNameLine(before.text)) typeName(before.text)
+      }
     } else if (block?.type === "tool_result") {
       const v = block.content
       const text =
@@ -185,7 +206,11 @@ export function decodeUserEnvelope(chunk: string, saveImage?: ImageSaver): strin
   // 2.1.288, a path on the paste's first line became "[Image #1]" plus an
   // image block in the transcript, and the model read the image. One per line,
   // ahead of the text, which is the shape that was measured.
-  const text = parts.join("\n\n")
+  let text = parts.join("\n\n")
+  if (names.length > 0) {
+    const named = names.join("; ")
+    text = text.trim() ? `${text.trimEnd()} (${named})` : named
+  }
   return images.length > 0 ? [...images, text].filter(Boolean).join("\n") : text
 }
 

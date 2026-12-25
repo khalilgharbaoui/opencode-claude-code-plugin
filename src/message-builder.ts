@@ -12,6 +12,7 @@ import {
   SUBAGENT_DISPATCH_MARKER,
 } from "./subagent-dispatch.js"
 import { ACCOUNT_GROUP_MARKER } from "./account-groups.js"
+import { attachmentName, imageNameLine } from "./attachment-names.js"
 import { CONVERSATION_REWOUND_MARKER } from "./conversation-gap.js"
 import { INLINE_ASIDE_MARKER, LEGACY_INLINE_ASIDE_MARKERS } from "./btw-command.js"
 import {
@@ -368,6 +369,21 @@ function toAttachmentBlock(part: any): any | null {
     type: "image",
     source: { type: "base64", media_type: resolvedMediaType, data: base64 },
   }
+}
+
+/**
+ * A file part as the content blocks Claude is sent for it, with the file's
+ * name (h #g367): a PDF's in the block's `title`, an image's in a text line
+ * right before it. Without a name it is the attachment's block alone, and an
+ * empty list when the part is skipped.
+ */
+function toAttachmentBlocks(part: any): any[] {
+  const block = toAttachmentBlock(part)
+  if (!block) return []
+  const name = attachmentName(part.filename)
+  if (!name) return [block]
+  if (block.type === "document") return [{ ...block, title: name }]
+  return [{ type: "text", text: imageNameLine(name) }, block]
 }
 
 function getToolResultText(part: any): string {
@@ -1126,9 +1142,9 @@ Now continuing with the current message:
               content.push({ type: "text", text: part.text })
             }
           } else if (part.type === "file" || part.type === "image") {
-            const block = toAttachmentBlock(part)
-            if (block) {
-              content.push(block)
+            const blocks = toAttachmentBlocks(part)
+            if (blocks.length > 0) {
+              content.push(...blocks)
             } else {
               log.debug("skipped unsupported file part", {
                 mediaType: part.mediaType,
@@ -1233,8 +1249,7 @@ export function getTrailingUserMessages(
         if (part.type === "text") {
           if (part.text && part.text.trim()) blocks.push({ type: "text", text: part.text })
         } else if (part.type === "file" || part.type === "image") {
-          const block = toAttachmentBlock(part)
-          if (block) blocks.push(block)
+          blocks.push(...toAttachmentBlocks(part))
         }
       }
     }
