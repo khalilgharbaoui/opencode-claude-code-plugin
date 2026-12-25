@@ -17367,9 +17367,10 @@ asks opencode, so it stands in only for a plain allow. The rules are the agent's
 A per-URL deny is not carried as `WebFetch(domain:...)`: opencode matches the whole URL and Claude Code the host, so the
 rule would be another one. That form was therefore not measured with the CLI. The first version read `policies` from the
 merged layer of a directory, where the list in `opencode.jsonc` replaced the one in `opencode.json`; opencode adds them up,
-and also reads `experimental.policies` and an administrator's system-wide file. All three are covered now. Not seen: an
-organization's policy from a connected account, macOS managed preferences, Windows Group Policy, another plugin's
-`permission.evaluate` hook.
+and also reads `experimental.policies` and an administrator's system-wide file. All three are covered now, the first also
+through a real `dev` server with a recording `claude`: a deny in `opencode.json` beside an `opencode.jsonc` with another
+policy kept the tool off. Not seen: an organization's policy from a connected account, macOS managed preferences, Windows
+Group Policy, another plugin's `permission.evaluate` hook.
 
 **2. `persistent`.** [anomalyco/opencode#75744](https://github.com/anomalyco/opencode/pull/75744) makes `subagent_join`
 ([#71464](https://github.com/anomalyco/opencode/pull/71464), [#71445](https://github.com/anomalyco/opencode/pull/71445))
@@ -17389,9 +17390,10 @@ in that list and still runs, the registry's `input` field names. 2.6.7 offers it
 no report says `state="running"` any more.
 
 **Nothing changes where the tool exists.** A `claude` that records what it is given, through real servers, v0.86.3 against
-this build: on 2.6.7 the arguments, the `tools/list` answer and the appended prompt were the same 95,469 bytes but for one
-random file name. On `dev` the only differences were the `webfetch` definition, `WebFetch` in `--disallowedTools` and the
-`persistent` field; `permissionPreset: "read-only"` and `extraDisallowedTools: ["WebFetch"]` were the same.
+this build: on 2.6.7 the arguments, the `tools/list` answer and the appended prompt were the same 95,420 bytes, with the
+random name of the prompt file normalised. On `dev` the only differences were the `webfetch` definition, `WebFetch` in
+`--disallowedTools` and the `persistent` field. There, `permissionPreset: "read-only"` was identical, and with
+`extraDisallowedTools: ["WebFetch"]` the tool stayed on `--disallowedTools`.
 
 **3. The public pages.** The Claude Agent provider in 2.6.7, from its source, its page (<https://opencode.ai/docs/claude-agent>)
 and the notes of 2.4.0 to 2.6.7: `configDir` takes a folder or a list
