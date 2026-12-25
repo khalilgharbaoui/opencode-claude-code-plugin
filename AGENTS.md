@@ -184,6 +184,7 @@ An npm package that gives opencode a provider by wrapping the Claude Code CLI (`
 - A limited turn ends on one usage-limit note and an error finish. `accountFailover` is off unless set: `"ask"` shows a form, `"auto"` switches inside the same turn.
 - An account that cannot serve is read from the reply's `error` kind, never its text.
 - A conversation moves between accounts as a copied transcript: never overwrite, the longest copy is the live one, and only a carried copy resumes with `--allow-account-switch`.
+- A move to another account writes the whole conversation to the cache again, and a same-login resume never should: compare `credential_org` before blaming a resume.
 - `accountGroups` must block all three ways a conversation travels: the copy, the replay and the catch-up. Every account offered anywhere is filtered by it.
 - `utilization` is a fraction and often missing: unknown is never zero. Usage notes are written once per window and threshold, kept across restarts.
 - The plan tier comes from two fields of `.claude.json` and nothing else in that file may be shown.

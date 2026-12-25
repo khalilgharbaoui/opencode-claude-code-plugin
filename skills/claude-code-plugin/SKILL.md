@@ -712,7 +712,8 @@ Tell the user what a pick actually does before recommending one:
   copy of it placed under the target's resumes there with its context intact. Only when
   the copy is refused does the conversation get replayed into a fresh session on the
   target account, which costs input tokens there and loses anything the CLI held but
-  opencode did not.
+  opencode did not. Either way the first turn there writes the whole conversation to
+  that account's prompt cache once: the cache is per organization.
 - The turn on the picked account starts with one `▌ **account failover:**` line that says
   which way the conversation arrived: "continues where it stopped" (carried) or
   "replayed into a fresh Claude session there" (not), and names an account block's

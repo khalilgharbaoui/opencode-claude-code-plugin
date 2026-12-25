@@ -17333,9 +17333,9 @@ last request, on caches written with the 1-hour lifetime, had read only the 10,4
 165,528 to 364,429 each, 1.89M together, where a probe had written 25 (h #g317).
 
 **The cause: all of them were moves to another login, none was a resume on the same one.** Anthropic keeps the prompt cache
-per organization, so another account's cache is empty by definition. h #g365 took them for resumes of the same account
-because it looked at gap, model, directory and version, and not at the organization, which Claude Code records in a
-`credential_org` attachment.
+per organization, so a conversation carried to another account finds none of itself there, unless that account
+served it within the hour (see Not run). h #g365 compared gap, model,
+directory and version, and not the organization, which Claude Code records in a `credential_org` attachment.
 
 ### Counted on the transcripts (the `default` login's, sizes, hashes and times only)
 
@@ -17357,11 +17357,16 @@ none. The 59 kept starts include ones where the instructions, the date, the defe
 `task_batch` definition had changed in between.
 
 The transcripts do not say why a process was new, so restart, rebuild hand-over, eviction and respawn cannot be told apart.
+All four end in the same `--resume`.
 
-### Reproduced (Claude Code 2.1.356, fake API, whole request bodies, arguments shaped like `buildCliArgs`)
+### Reproduced (Claude Code 2.1.356, fake API, whole request bodies)
 
-The first request after `--resume` against the last one before it, in cache order, without the billing block that differs
-on every request:
+**With the plugin itself**: the built `dist` driving the real `claude` for two turns in one process and a third in a new one
+that kept only the state folder. The new process passed `--resume`, and all 21 blocks of the last request came back
+unchanged, also when the new process had another system prompt, another agent list in `task` and one more opencode tool.
+
+**One change at a time**, with arguments modelled on `buildCliArgs`: the first request after `--resume` against the last one
+before it, in cache order, without the billing block that differs on every request:
 
 - **The whole earlier request came back unchanged** after: nothing changed, another appended prompt, another path for the
   prompt file, another tool description (deferred or always loaded), a deferred tool added, an always-loaded tool removed,
@@ -17369,13 +17374,14 @@ on every request:
   effort, model, or cache lifetime, and `--fork-session`. What is new goes behind the old messages.
 - **It changed** after a built-in tool joined `--disallowedTools` (from that tool's place on), and with
   `--system-prompt-snapshot off` plus another appended prompt (from that system block on).
+  The plugin's list follows the config, the read rules and opencode's version, so an ordinary restart does not change it.
 - A new always-loaded tool, or a built-in no longer disallowed, moved only deferred entries in the tool list.
 
 On the real API (Haiku 5.5, `default` login, about 21,800 tokens, $0.023 for all of it): an unchanged resume wrote 71 and
 read 21,884; an always-loaded tool added wrote 214 and read 21,912, so deferred entries are not part of the cached prefix;
 snapshot off with another prompt wrote 11,998; two built-ins newly disallowed wrote 21,147 and read 0.
 
-**Nothing to fix.** A same-login resume keeps its cache.
+**Nothing to fix**: a same-login resume keeps its cache, and a move to another account cannot.
 
 ### Thinking blocks after a resume (item 13)
 
@@ -17387,6 +17393,20 @@ the recorded one, except for a conversation from `/claude-code-terminal`, which 
 - Fake API, Opus 5.6, both changes that alter the request: Claude Code sent the old blocks with no `block_binding`. Given
   the documented 400 it resent the request once without them, the turn succeeded, and the next turn carried only the new
   block. 2.1.332 did the same. With `CLAUDE_CODE_POLISHED_DEWDROP=drop` it asks the API to drop them and there is no 400.
-- Real API, Haiku 5.5, the same two changes: no error, 3 blocks dropped, the turn answered correctly.
-- The `default` login's transcripts: 119 reports of dropped thinking, nearly all right after a compaction, and no API
-  error that names thinking or a signature.
+- Real API, `default` login: Haiku 5.5 with the same two changes (3 signed blocks each) and Opus 5.6 with the changed prompt
+  (2 signed blocks). No error, every stale block reported as dropped (`prefix_mismatch`), the turn answered correctly, and under
+  the new prompt where there was one. A first Opus run had written no thinking at all and so showed nothing; it was run again with a harder
+  question.
+- The `default` login's transcripts: 119 reports of dropped thinking, nearly all right after a compaction. No API error in
+  them names thinking or a signature, but that proves little: in the fake runs the 400 and its resend left no row at all.
+
+**Verdict: not exposed to the dead turn on 2.1.332 and 2.1.356.** The API is asked to drop the stale blocks, or Claude Code
+resends without them. What is lost is the old thinking, once. `CLAUDE_CODE_POLISHED_DEWDROP` is not set: no failure was
+reproduced, and the variable is undocumented.
+
+Probes, in the toolbox: `cc-resume-prefix-probe.mjs` and `cc-plugin-restart-probe.mjs`. Real usage in all: $0.43 at list.
+
+**Not run**: Claude Code below 2.1.332 (opencode read the variable in 2.1.290), a login on which the API does not get the
+drop request, a real move between two accounts, a live opencode, the interactive transport. Whether a conversation that
+returns to its first account within the hour finds its old cache there is not known: the only such return on disk had been
+compacted in between.
