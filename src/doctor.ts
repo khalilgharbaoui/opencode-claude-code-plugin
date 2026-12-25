@@ -795,8 +795,8 @@ export function formatWebfetchRoute(route: WebfetchRoute): string[] {
     ]
   }
   return [
-    "Nothing opens web pages for Claude: this opencode has no `webfetch` tool, and Claude's own WebFetch, which " +
-      `does not ask opencode, stays off because ${WEBFETCH_OFF_REASONS[route.reason]}.`,
+    "This opencode has no `webfetch` tool, and Claude's own WebFetch, which does not ask opencode, stays off " +
+      `because ${WEBFETCH_OFF_REASONS[route.reason]}.`,
     "",
     "Make `webfetch` a plain `allow` for that agent to have Claude's own tool, or set " +
       '`proxyOpencodeTools: ["execute"]`: the `fetch` in opencode\'s Code Mode asks the `webfetch` permission itself.',

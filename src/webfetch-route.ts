@@ -128,8 +128,8 @@ let warnedUnreadable = false
 
 /**
  * Remember what the last spawn decided, for the doctor, and say once per
- * process that Claude has no way to open a page. `undefined` is an opencode
- * that has the tool, where there is nothing to say.
+ * process that Claude's own tool stays off. `undefined` is an opencode that has
+ * the tool, where there is nothing to say.
  */
 export function noteWebfetchRoute(route: WebfetchRoute | undefined): void {
   lastRoute = route
@@ -138,7 +138,7 @@ export function noteWebfetchRoute(route: WebfetchRoute | undefined): void {
     if (warnedUnreadable) return
     warnedUnreadable = true
     log.warn(
-      "this opencode has no webfetch tool and its webfetch permission could not be read, so Claude's own WebFetch stays off and Claude cannot open web pages (/claude-code-doctor has the detail)",
+      "this opencode has no webfetch tool, and Claude's own WebFetch stays off because opencode's webfetch permission could not be read (/claude-code-doctor has the detail)",
       { reason: route.reason },
     )
     return
@@ -146,7 +146,7 @@ export function noteWebfetchRoute(route: WebfetchRoute | undefined): void {
   if (warnedNotAllowed) return
   warnedNotAllowed = true
   log.warn(
-    "this opencode has no webfetch tool, and Claude's own WebFetch stays off because opencode's webfetch permission is not a plain allow, so Claude cannot open web pages (/claude-code-doctor has the detail)",
+    "this opencode has no webfetch tool, and Claude's own WebFetch stays off because opencode's webfetch permission is not a plain allow (/claude-code-doctor has the detail)",
     { reason: route.reason },
   )
 }
