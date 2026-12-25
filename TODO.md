@@ -125,6 +125,9 @@ Everything else is small, a check, or waits on something outside this repository
   `bash` calls each waited out the full 10 minutes, and its text showed only later. Once the form was answered the four subagents did
   start, once each, and the late result was delivered. To decide: release with the defaults after a while, or tell the model at once
   that a form is open. Nothing in the log says that a form was raised, which made it hard to see.
+- 2026-12-25, found in h #g368, low, not measured: does a conversation that returns to its first account inside the hour find its
+  old cache there? If it does, a short detour costs one full cache write and not two. Needs two real logins. On several
+  returns the tool list had also gained four claude.ai connector tools, which could break the shared prefix.
 - 2026-12-24: the branch `feat/context-ledger` (h #g365, one commit, not pushed or merged) holds a finished change
   (`dropRepeatedReminders`) and two findings that are only in its own copy of this file: a resume inside the hour writes the whole
   conversation to the cache again (7 of 7 in eleven days, 1.89M tokens), and a dcp reminder after a `</system-update>` can hide it.
@@ -360,6 +363,11 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
     watch only. 25 is his own: `claude auth login` for `default`, which ends 28 December 22:59 and may stop up to 3 days sooner.
 
 ## Done
+- 2026-12-25: **done, nothing to build** (h #g368, branch `fix/warm-resume`): items 7 and 13 of the picks of 24 December. Item 7: the
+  seven "resumes inside the hour" that wrote the whole conversation to the cache again (found in h #g365) were moves to
+  another login, whose cache held nothing of the conversation. Same-login resumes kept theirs, 59 of 59. The entry of 2026-12-23 on
+  `feat/context-ledger` that calls it a resume problem can go when that branch lands. Item 13: not exposed on Claude Code
+  2.1.332 and 2.1.356, stale thinking is dropped and the turn goes on.
 
 - 2026-12-23: **done** (v0.86.3, [#239](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/239), h #g364): a reply that stops on
   `schema_enforcement_failed` ends its turn as an error with a note. Maintainer: "ok ship this". Not seen for real yet: no
