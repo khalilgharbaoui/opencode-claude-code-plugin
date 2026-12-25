@@ -1129,14 +1129,20 @@ export const SHELL_PERSISTENT_PROPERTY = {
 } as const
 
 /**
- * Whether this opencode's `shell` takes `persistent`, read off the schema the
- * turn's own tool list carries, never the version: 2.6.7 has the field only
- * with its `subagent_join` flag on, `dev` always.
+ * Whether this opencode's `shell` takes `persistent`, read off its own schema,
+ * never the version: 2.6.7 has the field only with its `subagent_join` flag
+ * on, `dev` always. The turn's tool list carries the schema; full Code Mode
+ * leaves `shell` out of that list and still runs the proxied call, so there
+ * the registry's field names answer.
  */
-export function shellTakesPersistent(modelTools: readonly ModelToolEntry[] | undefined): boolean {
+export function shellTakesPersistent(
+  modelTools: readonly ModelToolEntry[] | undefined,
+  items: readonly OpencodeToolListEntry[] | undefined,
+): boolean {
   const schema = modelTools?.find((tool) => tool.name === "shell")?.inputSchema
   const properties = (schema as { properties?: unknown } | undefined)?.properties
-  return typeof properties === "object" && properties !== null && Object.hasOwn(properties, "persistent")
+  if (typeof properties === "object" && properties !== null) return Object.hasOwn(properties, "persistent")
+  return items?.find((item) => item.id === "shell")?.inputFields?.includes("persistent") ?? false
 }
 
 /**
@@ -2261,6 +2267,8 @@ export interface OpencodeToolListEntry {
   id: string
   description?: string
   parameters?: unknown
+  /** opencode 2: the input's field names, where `parameters` says nothing. */
+  inputFields?: string[]
 }
 
 /**

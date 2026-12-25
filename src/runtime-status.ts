@@ -614,6 +614,8 @@ export interface OpencodeToolListItem {
   id: string
   description: string
   parameters: Record<string, unknown>
+  /** opencode 2 only, from the V1 client shim: the input's field names. */
+  inputFields?: string[]
 }
 
 /**
@@ -649,7 +651,8 @@ export async function fetchOpencodeToolList(
           ? (e.parameters as Record<string, unknown>)
           : {}
       if (!id) continue
-      out.push({ id, description, parameters })
+      const inputFields = Array.isArray(e.inputFields) ? { inputFields: e.inputFields.map(String) } : {}
+      out.push({ id, description, parameters, ...inputFields })
     }
     return out
   } catch (err) {

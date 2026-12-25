@@ -31,7 +31,9 @@ export interface V2ClientContext {
     list?: () => Promise<{ data?: Array<{ name?: unknown; status?: { status?: unknown } }> }>
   }
   readonly tool?: {
-    list?: () => Promise<ReadonlyArray<{ id?: unknown; name?: unknown; description?: unknown }>>
+    list?: () => Promise<
+      ReadonlyArray<{ id?: unknown; name?: unknown; description?: unknown; input?: unknown }>
+    >
   }
   readonly session?: {
     get?: (input: { sessionID: string }) => Promise<unknown>
@@ -110,6 +112,13 @@ function describe(value: unknown): string {
   return ""
 }
 
+/** The field names of an Effect `Schema.Struct`, which keeps them on `fields`. */
+function schemaFieldNames(schema: unknown): string[] | undefined {
+  // A schema class is a function, a plain struct an object; both carry it.
+  if (!schema || (typeof schema !== "object" && typeof schema !== "function")) return undefined
+  const { fields } = schema as { fields?: unknown }
+  return fields && typeof fields === "object" ? Object.keys(fields) : undefined
+}
 /**
  * V2's `SessionInfo` in V1's `Session` terms: `directory` and `parentID`.
  *
@@ -222,12 +231,22 @@ export function createV1ClientShim(ctx: V2ClientContext): Record<string, unknown
       // themselves, with an Effect schema for input rather than JSON Schema, so
       // `parameters` is empty. V2 proxyOpencodeTools uses the per-turn model
       // snapshot instead, which also includes synthesized Code Mode execute.
+      // `inputFields` has the names alone, for a gate that needs one of them
+      // where that snapshot hides the tool (h #g366).
       list: async () => {
         const tools = await toolList.call(ctx.tool)
         const data = (tools ?? []).flatMap((tool) => {
           const id = typeof tool?.id === "string" ? tool.id : tool?.name
+          const inputFields = schemaFieldNames(tool?.input)
           return typeof id === "string"
-            ? [{ id, description: describe(tool.description), parameters: {} }]
+            ? [
+                {
+                  id,
+                  description: describe(tool.description),
+                  parameters: {},
+                  ...(inputFields ? { inputFields } : {}),
+                },
+              ]
             : []
         })
         // The `task` proxy looks its live description up by V1's id; V2 calls

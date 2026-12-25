@@ -4384,7 +4384,10 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
               enrichedProxy = applyShellBackgroundSupport(
                 enrichedProxy,
                 hostDialect,
-                shellTakesPersistent(options.tools as readonly ModelToolEntry[] | undefined),
+                shellTakesPersistent(
+                  options.tools as readonly ModelToolEntry[] | undefined,
+                  liveToolInfo.items,
+                ),
               )
             }
             if (enrichedProxy && taskProxyEnabled) {
