@@ -46,10 +46,32 @@ export interface V2ClientContext {
     interrupt?: (input: { sessionID: string }) => Promise<unknown>
   }
   readonly agent?: {
-    list?: () => Promise<{
-      data?: Array<{ id?: unknown; name?: unknown; description?: unknown; mode?: unknown; hidden?: unknown }>
+    /** Without a `location` it answers for the directory the plugin was set up for. */
+    list?: (input?: { location?: { directory?: string } }) => Promise<{
+      data?: Array<{
+        id?: unknown
+        name?: unknown
+        description?: unknown
+        mode?: unknown
+        hidden?: unknown
+        permissions?: unknown
+      }>
     }>
   }
+}
+
+/**
+ * V2's permission rules (`{ action, resource, effect }`) under V1's field names
+ * (`{ permission, pattern, action }`). A value that is no list, or an entry of
+ * another shape, passes through as it is for the reader to refuse.
+ */
+function toV1Rules(rules: unknown): unknown {
+  if (!Array.isArray(rules)) return rules
+  return rules.map((rule: unknown) => {
+    if (!rule || typeof rule !== "object") return rule
+    const { action, resource, effect } = rule as Record<string, unknown>
+    return { permission: action, pattern: resource, action: effect }
+  })
 }
 
 /**
@@ -106,10 +128,17 @@ export function toV1Session(info: unknown): Record<string, unknown> | undefined 
   const session = info as {
     parentID?: unknown
     location?: { directory?: unknown }
+    permissions?: unknown
   }
   const directory =
     typeof session.location?.directory === "string" ? session.location.directory : undefined
-  return { ...(info as Record<string, unknown>), directory, parentID: session.parentID }
+  return {
+    ...(info as Record<string, unknown>),
+    directory,
+    parentID: session.parentID,
+    // Only a session given rules of its own has the field.
+    ...(session.permissions === undefined ? {} : { permission: toV1Rules(session.permissions) }),
+  }
 }
 
 /**
@@ -220,6 +249,24 @@ export function createV1ClientShim(ctx: V2ClientContext): Record<string, unknown
           data.push({ ...subagent, id: "task", description })
         }
         return { data }
+      },
+    }
+  }
+
+  const agentList = ctx.agent?.list
+  if (typeof agentList === "function") {
+    client.app = {
+      // V1: `{ data: [{ name, permission }] }`, where V2 has `id` and `permissions`.
+      agents: async (options?: { query?: { directory?: string } }) => {
+        const directory = options?.query?.directory
+        const result = await agentList.call(ctx.agent, directory ? { location: { directory } } : undefined)
+        return {
+          data: (result?.data ?? []).map((agent) => ({
+            ...agent,
+            name: agent.id ?? agent.name,
+            permission: toV1Rules(agent.permissions),
+          })),
+        }
       },
     }
   }

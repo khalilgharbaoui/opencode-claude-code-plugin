@@ -41,14 +41,15 @@ function defined(input: Input): Input {
 const V2_TOOLS: Record<string, HostTool | null> = {
   bash: {
     name: "shell",
-    // V2's shell takes no `description`; `workdir`, `timeout` and
-    // `background` keep their names.
+    // V2's shell takes no `description`; `workdir`, `timeout`, `background`
+    // and `persistent` keep their names.
     input: (input) =>
       defined({
         command: input.command,
         workdir: input.workdir,
         timeout: input.timeout,
         background: input.background,
+        persistent: input.persistent,
       }),
   },
   edit: {
