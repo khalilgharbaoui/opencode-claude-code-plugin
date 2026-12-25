@@ -17325,3 +17325,68 @@ retried and finished stays a `stop`. No resend, because tools may have run in th
 **Not covered**: that reply's own tool calls are run or refused by Claude Code before the plugin sees a result. On the
 interactive transport the reason is not a terminal stop there, so the turn ends on the existing "no terminal
 stop_reason" error; read from the code, not run.
+
+## Why a new process writes the whole conversation to the cache again (2026-12-25)
+
+h #g368. Two checks the maintainer picked on 2026-12-24. The first came from h #g365: 7 of 7 resumes within an hour of the
+last request, on caches written with the 1-hour lifetime, had read only the 10,411 to 10,445 shared tokens and written
+165,528 to 364,429 each, 1.89M together, where a probe had written 25 (h #g317).
+
+**The cause: all of them were moves to another login, none was a resume on the same one.** Anthropic keeps the prompt cache
+per organization, so another account's cache is empty by definition. h #g365 took them for resumes of the same account
+because it looked at gap, model, directory and version, and not at the organization, which Claude Code records in a
+`credential_org` attachment.
+
+### Counted on the transcripts (the `default` login's, sizes, hashes and times only)
+
+The first request of a new process is an `api-request` row with no `base` and `keep` 0. A compaction gives the same marker
+and is left out, and a conversation copied to a second file is counted once. Money is the 1-hour write price minus the
+read price, at list.
+
+| New process continuing a conversation | 12 to 23 December | On disk since 20 November |
+|---|---|---|
+| same login and model, cache alive | 21, **all 21 kept it**, median 2,384 written | 59, **all 59 kept it**, median 2,481 written |
+| another login, cache alive | 8, all lost, 2.09M tokens, $16.27 | 17, all lost, 6.74M, $57.19 |
+| another login, cache expired | 12, all lost, $28.69 | 16, all lost, $47.57 |
+| another model, cache alive | 2, all lost, $2.74 | 3, all lost, $3.14 |
+| same login and model, cache expired | 45, 41 lost, $83.84 | 154, 144 lost, $441.88 |
+
+h #g365's seven are the 8 of the second row without one move to an API-key organization: same total, range, median and
+gaps (0 to 57 minutes). The plugin's own carry marks match two of the later moves by file and time; the older ones have
+none. The 59 kept starts include ones where the instructions, the date, the deferred tools, the connector tools or the
+`task_batch` definition had changed in between.
+
+The transcripts do not say why a process was new, so restart, rebuild hand-over, eviction and respawn cannot be told apart.
+
+### Reproduced (Claude Code 2.1.356, fake API, whole request bodies, arguments shaped like `buildCliArgs`)
+
+The first request after `--resume` against the last one before it, in cache order, without the billing block that differs
+on every request:
+
+- **The whole earlier request came back unchanged** after: nothing changed, another appended prompt, another path for the
+  prompt file, another tool description (deferred or always loaded), a deferred tool added, an always-loaded tool removed,
+  another tool order, the bridged skill folder at a new path or with one more skill, an edited `CLAUDE.md`, another
+  effort, model, or cache lifetime, and `--fork-session`. What is new goes behind the old messages.
+- **It changed** after a built-in tool joined `--disallowedTools` (from that tool's place on), and with
+  `--system-prompt-snapshot off` plus another appended prompt (from that system block on).
+- A new always-loaded tool, or a built-in no longer disallowed, moved only deferred entries in the tool list.
+
+On the real API (Haiku 5.5, `default` login, about 21,800 tokens, $0.023 for all of it): an unchanged resume wrote 71 and
+read 21,884; an always-loaded tool added wrote 214 and read 21,912, so deferred entries are not part of the cached prefix;
+snapshot off with another prompt wrote 11,998; two built-ins newly disallowed wrote 21,147 and read 0.
+
+**Nothing to fix.** A same-login resume keeps its cache.
+
+### Thinking blocks after a resume (item 13)
+
+opencode's built-in Claude provider lost nine sessions to a 400, "Invalid `signature` in `thinking` block. The block is
+bound to a different conversation" ([PR 63592](https://github.com/anomalyco/opencode/pull/63592)). A block is bound to the
+system prompt, the tools and the messages before it. That provider renders its prompt fresh on every request; ours keeps
+the recorded one, except for a conversation from `/claude-code-terminal`, which runs with the snapshot off (h #g356).
+
+- Fake API, Opus 5.6, both changes that alter the request: Claude Code sent the old blocks with no `block_binding`. Given
+  the documented 400 it resent the request once without them, the turn succeeded, and the next turn carried only the new
+  block. 2.1.332 did the same. With `CLAUDE_CODE_POLISHED_DEWDROP=drop` it asks the API to drop them and there is no 400.
+- Real API, Haiku 5.5, the same two changes: no error, 3 blocks dropped, the turn answered correctly.
+- The `default` login's transcripts: 119 reports of dropped thinking, nearly all right after a compaction, and no API
+  error that names thinking or a signature.
