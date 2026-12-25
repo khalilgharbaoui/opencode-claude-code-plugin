@@ -34,8 +34,8 @@ user message is written to its stdin.
 
 ## Your message reaches Claude as written
 
-A headless `claude` reads the last text block of each user message the way it reads typing:
-a leading `/` runs one of its own commands and an `@path` attaches that file. Measured on
+A headless `claude` reads the last block of each user message, when that is text, the way it
+reads typing: a leading `/` runs one of its own commands and an `@path` attaches that file. Measured on
 Claude Code 2.1.314, a message `/model claude-sonnet-5-5` switched the running process to
 Sonnet without a model call while opencode still showed the model it had picked, `/cost`
 answered with Claude Code's usage screen, and a message starting with a path such as
@@ -83,6 +83,16 @@ replaces the built-in in Claude Code, so it runs too. Claude Code reads its comm
 starts, so a command file you add while a conversation's `claude` is running is not known to
 it: the model answers that the command is not installed, and it runs from the next process
 in that folder. A message that carries an attachment keeps the mark.
+
+## Claude knows what your attachments are called
+
+An attached file reaches Claude with its name, so you can ask about `march.pdf` by name.
+A PDF's name is the document's `title`; an image has no such field, so a line
+`Attached image: chart.png` goes right before it, which is also what opencode's built-in Claude
+provider does. The name is sent as one line of plain text of at most 200 characters, with `<` and
+`>` replaced by look-alikes. opencode calls an image you paste `clipboard`. The
+[interactive transport](../guides/interactive-transport.md) writes the names at the end of your
+message instead.
 
 ## The stream
 

@@ -17403,3 +17403,51 @@ recorded system prompt is the same on 440 of 450 re-recorded snapshots, so that 
 
 **Not run**: a live replay with a real model, opencode 1, the interactive transport, the Appical login's transcripts (out
 of bounds for this repository). The gain in a capped replay is computed from the sizes above, not seen on a new one.
+
+## Attachment names, half-written tool input, and a reminder that hid an instruction update (2026-12-25)
+
+h #g367. Three small fixes the maintainer approved together, one lane, one PR, on top of the merged h #g365. The findings
+came from comparing the plugin with opencode's `dev` branch on 2026-12-24 and from h #g365. Claude Code 2.1.356 and 2.1.332,
+opencode 2.6.7. One real model turn (Haiku 5.5, $0.001); everything else against fake servers or a fake `claude`.
+
+**1. A dcp reminder no longer hides an instruction update.** `instructionUpdateText` (h #g338) took dcp's message references
+off the end and then wanted the message to end in `</system-update>`, so a reminder there (2 of 2,233 updates in the
+transcripts, h #g365) made it an ordinary message, which a capped replay may drop: the state h #g338 was about. Now the
+first closing tag ends the update (opencode escapes the text inside), and only dcp's reminders and references may follow
+it, both reference forms, any number, any order. The update comes back character for character. Other text after it still
+makes it an ordinary message.
+
+**2. A tool input cut off mid-stream goes out as `{}`.** `closeDeferredCliToolResults` ends a step while a CLI tool's
+block can still be open, and sent the half of the input that had arrived. Read out of opencode 2.6.7
+(`packages/core/src/aisdk.ts`): a provider-executed call whose input is not JSON throws `Invalid JSON input for aisdk tool
+call <name>` and fails the step. `{}` is right there because the call is not opencode's to run: the tool runs inside
+Claude, which holds the whole input, and the part only fills a row whose output already says the result stays with Claude.
+What is lost is the arguments on that row. The other callers: `cliToolCallInputJson` has this one; the three other
+`emitCliToolCall` calls in the parser stringify an object that is `{}` when it did not parse. Not built, and not needed for
+this: passing that input through `mapTool` (the row shows Claude's argument names, display only), and holding the drain
+while an input streams.
+
+**3. Claude is told what an attachment is called**, as opencode's own provider does
+([anomalyco/opencode#66756](https://github.com/anomalyco/opencode/pull/66756)): a PDF's name in the block's `title`, an image's in a line before it.
+
+- *Where the name is.* `filename` on the file part on both majors: 2.6.7's `userPart` and `toolMessage` in `aisdk.ts`;
+  1.19.5's `message-v2.ts` through AI SDK 6.0.168. Seen live on 2.6.7 (a private `serve`, a fake `claude` that wrote down
+  its stdin): a named image, a named PDF and an unnamed image arrived as line and image, titled document, bare image. For
+  a file with a path opencode 2 writes its own `Attached file: <path>` line too, so that name arrives twice.
+- *Order.* Real CLI, fake API, same on both versions: only a message's last block is read as typing, and only when it is
+  text. `/command` or `@note.txt` with an image after it did nothing, and after the image it ran, with or without a name
+  line. So the line goes before its image and never last.
+- *It arrives.* `title` was in the API request and the line stood right before its image. The real turn, asked for the
+  two names, gave both back, one a PDF title cut to 200 characters. The API's reference allows a `title` of 500.
+- *The interactive transport* has no blocks to fill. The first form gave each name its own line, and a short message
+  then reached Claude inside `<pasted_content>`, which it is told to read as text the operator may not have written. The
+  TUI does that from three line breaks, or from somewhere between 700 and 900 characters, on both versions. So the names go at
+  the end of the last line. A name such as `x @note.txt` would attach that file (the control did), so it is left out.
+- *The conversation does not notice.* No digest, replay, catch-up or `/compact` transcript reads a name, and without one
+  the envelope is byte-identical. The digest of a thread with attachments is pinned in the test, and a record written
+  without names resumes.
+
+**Found on the way, not touched (backlog)**: every longer message on the interactive transport goes to Claude as
+`<pasted_content>`, not only one with attachments. Replayed attachments still read `[image: image/png]`, without a name.
+
+**Not run**: opencode 1 live (its name path is read from source), Windows, a name inside a real TUI turn with a real model.
