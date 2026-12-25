@@ -54,6 +54,11 @@
 
 ## Dropped
 
+- Dropped 2026-12-23, measured (h #g365): a ledger of the context each Claude session was already sent, so that a turn
+  leaves out what did not change. There is nothing to leave out: a next turn sends a median of 1,111 characters and
+  repeats 0.2% of the tokens written to the cache (opencode-dcp's reminders, which it repeats on purpose), a resumed
+  session is sent only the new message, and opencode 2.5.1 already sends instruction, skill and tool changes as deltas
+  (0.15M characters in eleven days). The one real repeat was inside a replay and needed no store: see Done.
 - Dropped 2026-12-25 as recommended by the research (item 26), unless the maintainer decides otherwise: a long-lived
   `claude setup-token` token per account in place of browser logins. It can only ask the model for answers (no connectors, no extra
   usage figure, no fast mode, no warning before a login ends), any program of the same user can read it while Claude runs when it is
@@ -110,11 +115,6 @@ Everything else is small, a check, or waits on something outside this repository
     its `configDir` takes a list and a chat moves on at a usage limit ([#62514](https://github.com/anomalyco/opencode/pull/62514)). The link to
     `specs/v2/claude-agent-provider.md` is a 404 on `dev`. `docs/opencode-2.md` and the skill say opencode 2 has no `todowrite`: it
     is back behind `experimental.todo`.
-  - **Attachment names never reach Claude.** `toAttachmentBlock` (`src/message-builder.ts`) drops them. The built-in sends a PDF's
-    as the document's `title` and an image's as a text line ([#66756](https://github.com/anomalyco/opencode/pull/66756)).
-  - **Half-written tool input can fail a turn** (pane cc-json-fix, found 2026-12-02). `closeDeferredCliToolResults` sends
-    `cliToolCallInputJson` unchecked, so a block still streaming when a proxied call ends the step goes out as broken JSON
-    ("Invalid JSON input"). Fix: fall back to `{}` when it does not parse, plus one test. No failure in the logs since 18 Dec.
   - **Todos on opencode 2.** `src/host-tools.ts` maps `todowrite` to null; map it when the host lists the tool (off by default there).
   - **Watch:** [anomalyco/opencode#75816](https://github.com/anomalyco/opencode/pull/75816) (open) turns full Code Mode on by default per model family. Our registered
     models say `opus`, `sonnet` and so on, not `claude-opus`, so they stay off; a model with an empty family (one the CLI or the
@@ -128,10 +128,15 @@ Everything else is small, a check, or waits on something outside this repository
 - 2026-12-25, found in h #g368, low, not measured: does a conversation that returns to its first account inside the hour find its
   old cache there? If it does, a short detour costs one full cache write and not two. Needs two real logins. On several
   returns the tool list had also gained four claude.ai connector tools, which could break the shared prefix.
-- 2026-12-24: the branch `feat/context-ledger` (h #g365, one commit, not pushed or merged) holds a finished change
-  (`dropRepeatedReminders`) and two findings that are only in its own copy of this file: a resume inside the hour writes the whole
-  conversation to the cache again (7 of 7 in eleven days, 1.89M tokens), and a dcp reminder after a `</system-update>` can hide it.
-
+- 2026-12-25, found in h #g367: on the interactive transport every longer message reaches Claude inside `<pasted_content>`, as
+  text the operator may not have written, because the plugin pastes it. Measured on 2.1.332 and 2.1.356 against a fake API: from three
+  line breaks, or somewhere between 700 and 900 characters. Claude Code tells Claude to act on a message that is nothing but a
+  paste, but to read an instruction inside a larger pasted text as material, so a long prompt can be followed less closely than on
+  headless; not measured with a model. Look for a way in that the TUI reads as typing; the same probe (`cc-tui-paste-probe` in
+  the toolbox) shows whether one works.
+- 2026-12-25, found in h #g367, low: a replay and a `/compact` transcript write an attachment as `[image: image/png]` or
+  `[file: application/pdf]`, without its name. Adding it is small, but those lines are also what older replays look like, so
+  check nothing compares them first.
 - 2026-12-23, found in h #g361, low: on opencode 2 with the interactive transport, `/compact` still types opencode's
   whole system prompt into the TUI, as the summary's "instructions" (`compactionInstructions` in
   `src/claude-code-language-model.ts`, `extractSystemMessages`). That is right on opencode 1, where the system message
@@ -351,7 +356,7 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
     - `fix/opencode-next` (h #g366, `ses_d5415a986ffe5XFSxg3iZJ7dAT`): 1 WebFetch when the host has none, 2 `persistent` on the proxied `bash`, 3 the docs.
       Tested against opencode's `dev` in an isolated setup; 2.6.7 must stay as it is.
     - `fix/small-bugs` (h #g367, `ses_d5415a985ffeq47R2IS4Abh1Nb`): 4 half-written tool input, 5 attachment names, 6 `feat/context-ledger` (h #g365, reviewed) plus
-      the reminder that hides an instruction update.
+      the reminder that hides an instruction update. Built, its PR is open.
     - `fix/warm-resume` (h #g368, `ses_d5415a984ffeAykw109E1gAq6J`): 7 why a resume inside the hour writes the whole conversation to the cache again, 13 the
       thinking-signature check.
   - **Second release**, after it, started as lanes come free: 8 close finished subagents (h #g369), 9 a typed usage-limit error
@@ -365,13 +370,19 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 ## Done
 - 2026-12-25: **done, nothing to build** (h #g368, branch `fix/warm-resume`): items 7 and 13 of the picks of 24 December. Item 7: the
   seven "resumes inside the hour" that wrote the whole conversation to the cache again (found in h #g365) were moves to
-  another login, whose cache held nothing of the conversation. Same-login resumes kept theirs, 59 of 59. The entry of 2026-12-23 on
-  `feat/context-ledger` that calls it a resume problem can go when that branch lands. Item 13: not exposed on Claude Code
+  another login, whose cache held nothing of the conversation. Same-login resumes kept theirs, 59 of 59.  Item 13: not exposed on Claude Code
   2.1.332 and 2.1.356, stale thinking is dropped and the turn goes on.
 
+- 2026-12-25: **done** (branch `fix/small-bugs`, h #g367), not released: Claude is told what an attached image or PDF is called, a tool
+  input cut off mid-stream goes out as `{}` instead of failing the step, and a dcp reminder after an instruction update no
+  longer hides it from a replay. Maintainer, 2026-12-24: "do the most recommended" (items 4, 5 and 6).
 - 2026-12-23: **done** (v0.86.3, [#239](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/239), h #g364): a reply that stops on
   `schema_enforcement_failed` ends its turn as an error with a note. Maintainer: "ok ship this". Not seen for real yet: no
   Claude Code frame of that stop reason has been measured.
+
+- 2026-12-23: **done** (branch `feat/context-ledger`, merged into `fix/small-bugs` on 2026-12-25, h #g365): a conversation replayed as text
+  keeps one copy of a repeated opencode-dcp reminder, the newest (`dropRepeatedReminders`, default true). 15% of a
+  replay that reached the cap was such copies. What was left of the context ledger idea; the ledger is under Dropped.
 
 - 2026-12-23: **done** (v0.86.2, PRs [#237](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/237) and [#238](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/238), h #g362, h #g363): items 1 to 6 of the proposed order. Maintainer:
   "yes all fixes above seem nice and good". Item 4 (`defaultVariant`) is a decision not to declare it. Research pass 4 is

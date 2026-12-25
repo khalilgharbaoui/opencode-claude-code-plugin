@@ -128,6 +128,12 @@ Off by default. It removes those blocks from user and assistant text before the 
 
 It switches itself off whenever `compress` is named in `proxyTools` or `proxyOpencodeTools`, since the reminder is then something the model can act on. The check is on configuration, so a name that is configured but missing from opencode's registry still counts as reachable and nothing is stripped, which errs toward keeping the reminder.
 
+### Repeated reminders in a replay
+
+When no Claude session is left to continue a chat, the plugin [replays it as text](../internals/how-a-turn-works.md#sessions), up to 180,000 characters. DCP's reminders are part of that text, the same block over and over: in the replays measured on one machine that reached the cap, 15% of the characters were copies of a reminder that came again later. The replay keeps the newest copy of each and leaves the others out, so it reaches further back into the conversation. This also holds when `compress` is reachable, because the newest reminder is still there.
+
+Only word-for-word copies go, and only in a replay. `dropRepeatedReminders: false` replays every copy.
+
 ## What you get with proxying on
 
 - opencode's **permission prompts** for every Bash/Edit/Write/WebFetch call. The default `--dangerously-skip-permissions` is still passed to `claude`, but it only governs Claude's own built-in tools; a proxied call is executed by opencode and answers to opencode's rules instead. Built-ins that are neither proxied nor listed in `extraDisallowedTools` do run under that flag.

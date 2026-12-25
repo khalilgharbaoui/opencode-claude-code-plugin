@@ -826,6 +826,58 @@ test("instructionUpdateText recognises opencode's lowering of a system message a
   assert.ok(MIN_REPLAY_INSTRUCTION_UPDATE_CHARS < MAX_REPLAY_INSTRUCTION_UPDATE_CHARS)
 })
 
+// dcp also writes its reminders after the closing tag, and one of those hid the
+// whole update from a bounded replay (h #g367).
+test("dcp reminders and references after an instruction update never hide it", () => {
+  // Blank lines and an escaped tag inside: the update must come back exact.
+  const wrapped =
+    "<system-update>\nInstructions updated:\n\n\n\n&lt;dcp-system-reminder&gt; is text here.  \n</system-update>"
+  const reminder = (text: string) => `<dcp-system-reminder>\n${text}\n</dcp-system-reminder>`
+  const user = (...texts: string[]) =>
+    ({ role: "user", content: texts.map((text) => ({ type: "text", text })) }) as any
+
+  for (const ref of ["<dcp-message-id>m0041</dcp-message-id>", '<dcp-message-id priority="high">b3</dcp-message-id>', "@41@", "@b3@ [high]"]) {
+    const cases: Record<string, any> = {
+      "reminder, then reference": user(`${wrapped}\n\n${reminder("one")}\n${ref}`),
+      "reference, then reminder": user(`${wrapped}\n${ref}\n\n${reminder("one")}`),
+      "several reminders around a reference": user(
+        `${wrapped}\n\n${reminder("one")}\n\n${reminder("two")}\n${ref}\n\n${reminder("one")}\n`,
+      ),
+      "a reminder as a part of its own": user(wrapped, reminder("one"), ref),
+    }
+    for (const [name, message] of Object.entries(cases)) {
+      assert.equal(instructionUpdateText(message), wrapped, `${name}, ${ref}`)
+    }
+    assert.equal(
+      instructionUpdateText(user(`${wrapped}\n\n${reminder("one")}\nand now?\n${ref}`)),
+      null,
+      `the operator's own words after it, ${ref}`,
+    )
+  }
+  assert.equal(instructionUpdateText(user(`${wrapped}\n\n${reminder("one")}`)), wrapped, "a reminder alone")
+  assert.equal(instructionUpdateText(user(`${wrapped}\n\n<dcp-system-reminder>never closed`)), null)
+  assert.equal(instructionUpdateText(user(reminder("one"), wrapped)), null, "a reminder in front")
+})
+
+test("a bounded replay keeps an instruction update dcp wrote a reminder after", () => {
+  const wrapped = "<system-update>\nYou are no longer the Plan agent.\n</system-update>"
+  const filler = "x".repeat(MAX_REPLAY_RECENT_MESSAGE_CHARS)
+  const prompt = p([
+    {
+      role: "user",
+      content: [{ type: "text", text: `${wrapped}\n\n<dcp-system-reminder>compress now</dcp-system-reminder>\n@4@` }],
+    },
+    ...Array.from({ length: 120 }, (_, i) => [
+      { role: "user", content: [{ type: "text", text: `q${i} ${filler}` }] },
+      { role: "assistant", content: [{ type: "text", text: `a${i} ${filler}` }] },
+    ]).flat(),
+    { role: "user", content: [{ type: "text", text: "go on" }] },
+  ])
+  const replay = JSON.parse(getClaudeUserMessage(prompt, true)).message.content[0].text as string
+  assert.match(replay, /earlier messages omitted/)
+  assert.ok(replay.includes(`User: ${wrapped}\n\n`), "the update is kept, without dcp's own blocks")
+})
+
 // Issue #114's other half: what a reused Claude session missed while the
 // conversation ran under another agent's key is replayed ahead of the
 // current message, under its own tag and on the same budget.

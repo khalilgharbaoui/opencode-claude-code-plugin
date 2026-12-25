@@ -109,7 +109,7 @@ An npm package that gives opencode a provider by wrapping the Claude Code CLI (`
 
 ### Tools and subagents
 
-- A CLI tool's `tool-call` goes out once per id through `emitCliToolCall`, its `tool-result` carries the same mapped name, and a failure sets `isError: true`.
+- A CLI tool's `tool-call` goes out once per id through `emitCliToolCall`, its `tool-result` carries the same mapped name, and a failure sets `isError: true`. Its input is always valid JSON, `{}` when the step ends while it is still being written: opencode 2 fails the step on anything else.
 - `toolCallMap` is keyed by content-block index and must be cleared at `content_block_stop`: indices restart with every assistant message.
 - Forward `tool-input-delta` only after a `tool-input-start` was emitted. Skip the CLI's internal tools and default `WebSearch`: opencode rejects a tool name it does not know.
 - An `assistant` frame whose message id never streamed is the only copy of that reply and must be rendered.
@@ -152,9 +152,11 @@ An npm package that gives opencode a provider by wrapping the Claude Code CLI (`
 
 - Headless text goes out as `client_composed`, or the CLI runs `/model` and `@path` as typing. Never on an envelope with a `tool_result`; the exception is the operator's own `/command`, decided by its definition file.
 - Claude Code's own commands come from its free `initialize` answer, never with `--bare` and always with hooks disabled. A menu entry never takes a name opencode uses.
+- An attachment's name goes to Claude cleaned by `attachmentName`: a PDF's as the block's `title`, an image's in a text line right BEFORE the image, never after it, because the last block decides what the CLI reads as typing. Without a name the envelope is unchanged, and a name is never logged.
 - `AGENTS.md` reaches the model once: opencode's copy is kept and Claude Code's own is excluded, judged on a resume against the recorded prompt snapshots.
 - A `tool_result` goes back only for an id this CLI process issued; anything else is rendered as text.
 - A replay is bounded at 180,000 characters, newest first, clips the middle of a message, and always keeps opencode's instruction updates. It ends at the last reply: what follows is the current message, sent whole and once.
+- A replay keeps one copy of a repeated dcp reminder, the newest. Never leave text out of anything but a replay on the ground that the session already had it: measured, a turn repeats almost nothing, and a store of what was sent is not worth building.
 - A session that was away gets what it missed. One that holds removed turns must go: it is replaced by a copy cut at the last kept turn, or a replay. A shared prefix of zero, or a removed stretch with no user message, is never a rewind.
 - An agent switch never carries the Claude session: a resumed conversation answers under the system prompt of its first request.
 - Resume after a restart, across a model, effort, account or directory change, and from a fork is on by default. Every refusal exists for a reason; one Claude conversation has one owner, so move an id, never share it.

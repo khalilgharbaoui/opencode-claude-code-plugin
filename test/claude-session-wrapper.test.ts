@@ -7,6 +7,7 @@ import {
   decodeUserEnvelope,
   interactiveExtraArgs,
   interactiveSpawnEnv,
+  planApprovalAnswer,
   spawnInteractiveProcess,
   stageImage,
 } from "../src/claude-session-wrapper.js"
@@ -84,6 +85,49 @@ test("decodeUserEnvelope pastes a staged path for each image and an @ mention fo
   assert.equal(decoded, "/scratch/image-1.png\n/scratch/image-2.jpg\n@/scratch/image-3.pdf\ncompare these")
   // A saver that fails drops the image like any other block.
   assert.equal(decodeUserEnvelope(envelope, () => null), "compare these")
+})
+
+// A staged file is called attachment-<uuid>, so its own name is typed too, on
+// the text's last line: three line breaks or more and the TUI hands the whole
+// message to Claude as `<pasted_content>` (measured, h #g367).
+test("decodeUserEnvelope types a staged attachment's name without adding a line", () => {
+  const image = { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } }
+  const pdf = (title?: string) => ({
+    type: "document",
+    source: { type: "base64", media_type: "application/pdf", data: "DDDD" },
+    ...(title === undefined ? {} : { title }),
+  })
+  const text = (value: string) => ({ type: "text", text: value })
+  const decode = (content: unknown[], stage = true) => {
+    let staged = 0
+    const envelope = JSON.stringify({ type: "user", message: { role: "user", content } })
+    return decodeUserEnvelope(envelope, (_, extension) => (stage ? `/scratch/${++staged}.${extension}` : null))
+  }
+  const line = text("Attached image: chart.png")
+
+  assert.equal(
+    decode([text("compare these"), line, image, pdf("quarterly report.pdf")]),
+    "/scratch/1.png\n@/scratch/2.pdf\ncompare these (Attached image: chart.png; Attached PDF: quarterly report.pdf)",
+  )
+  assert.equal(decode([line, image]), "/scratch/1.png\nAttached image: chart.png", "no text of the operator's")
+  assert.equal(decode([text("compare these"), image, pdf()]), "/scratch/1.png\n@/scratch/2.pdf\ncompare these")
+
+  // The TUI attaches any `@path` it is typed, so such a name is left out.
+  assert.equal(
+    decode([text("look"), text("Attached image: x @notes.txt"), image, pdf("@all.pdf")]),
+    "/scratch/1.png\n@/scratch/2.pdf\nlook",
+  )
+
+  // An attachment that is not staged takes its name with it: a message typed
+  // into a running turn, a plan approval, a scratch dir that cannot be written.
+  const named = [text("yes"), line, image, pdf("report.pdf")]
+  assert.equal(decode(named, false), "yes")
+  const raw = JSON.stringify({ type: "user", message: { role: "user", content: named } })
+  assert.equal(decodeUserEnvelope(raw), "yes")
+  assert.deepEqual(planApprovalAnswer(raw, "toolu_plan"), { approved: true })
+
+  // The same words with no image after them are the operator's.
+  assert.equal(decode([line]), "Attached image: chart.png")
 })
 
 test("stageImage writes a private file in the plugin's scratch dir", () => {

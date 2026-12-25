@@ -376,6 +376,7 @@ export function createClaudeCode(
       alwaysLoadProxyTools: settings.alwaysLoadProxyTools,
       parallelWebfetch: settings.parallelWebfetch !== false,
       stripContextReminders: settings.stripContextReminders === true,
+      dropRepeatedReminders: settings.dropRepeatedReminders !== false,
       verbatimPrompts: settings.verbatimPrompts !== false,
       claudeCommands: settings.claudeCommands !== false,
       extraDisallowedTools:

@@ -12,6 +12,7 @@ import {
   SUBAGENT_DISPATCH_MARKER,
 } from "./subagent-dispatch.js"
 import { ACCOUNT_GROUP_MARKER } from "./account-groups.js"
+import { attachmentName, imageNameLine } from "./attachment-names.js"
 import { CONVERSATION_REWOUND_MARKER } from "./conversation-gap.js"
 import { INLINE_ASIDE_MARKER, LEGACY_INLINE_ASIDE_MARKERS } from "./btw-command.js"
 import {
@@ -267,6 +268,42 @@ export function stripContextReminders(prompt: Prompt): {
   return removed > 0 ? { prompt: out, removed } : { prompt, removed: 0 }
 }
 
+/**
+ * One message of a replay without the dcp reminders a newer message of the same
+ * replay repeats word for word (h #g365). `seen` holds the reminders kept so
+ * far, so the messages must be handed in newest first.
+ *
+ * dcp anchors the same block into message after message, and an older copy says
+ * nothing the newest does not. Only the text parts it writes into are read: a
+ * reminder quoted in a tool result is content. Safe for the prompt cache,
+ * because a replay is new text whatever it holds; never use it on a message a
+ * live or resumed Claude session was already sent.
+ */
+function withoutRepeatedReminders(msg: Prompt[number], seen: Set<string>): Prompt[number] {
+  if (msg.role !== "user" && msg.role !== "assistant") return msg
+  if (!Array.isArray(msg.content)) return msg
+  const parts = [...(msg.content as any[])]
+  let touched = false
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const part = parts[i]
+    if (part?.type !== "text" || typeof part.text !== "string") continue
+    const blocks: string[] = part.text.match(DCP_REMINDER_BLOCK) ?? []
+    const repeated = new Set<number>()
+    for (let b = blocks.length - 1; b >= 0; b--) {
+      if (seen.has(blocks[b])) repeated.add(b)
+      else seen.add(blocks[b])
+    }
+    if (repeated.size === 0) continue
+    let index = 0
+    const text = part.text.replace(DCP_REMINDER_BLOCK, (block: string) =>
+      repeated.has(index++) ? "" : block,
+    )
+    parts[i] = { ...part, text }
+    touched = true
+  }
+  return touched ? ({ ...msg, content: parts } as Prompt[number]) : msg
+}
+
 const PDF_MEDIA_TYPE = "application/pdf"
 
 const SUPPORTED_IMAGE_TYPES = new Set([
@@ -332,6 +369,21 @@ function toAttachmentBlock(part: any): any | null {
     type: "image",
     source: { type: "base64", media_type: resolvedMediaType, data: base64 },
   }
+}
+
+/**
+ * A file part as the content blocks Claude is sent for it, with the file's
+ * name (h #g367): a PDF's in the block's `title`, an image's in a text line
+ * right before it. Without a name it is the attachment's block alone, and an
+ * empty list when the part is skipped.
+ */
+function toAttachmentBlocks(part: any): any[] {
+  const block = toAttachmentBlock(part)
+  if (!block) return []
+  const name = attachmentName(part.filename)
+  if (!name) return [block]
+  if (block.type === "document") return [{ ...block, title: name }]
+  return [{ type: "text", text: imageNameLine(name) }, block]
 }
 
 function getToolResultText(part: any): string {
@@ -439,9 +491,12 @@ const SYSTEM_UPDATE_CLOSE = "\n</system-update>"
 
 /**
  * The text of an opencode instruction update (a system message opencode 2
- * lowered into a user message), with any dcp reference after it taken off, or
- * null for every other message. A user who types exactly that shape gets the
- * same treatment, which only ever keeps a message in a replay.
+ * lowered into a user message), or null for every other message. opencode-dcp
+ * writes its message references and its reminders after the closing tag, in
+ * either order and more than one, so only those may follow it (h #g367); the
+ * update itself comes back character for character. A user who types exactly
+ * that shape gets the same treatment, which only ever keeps a message in a
+ * replay.
  */
 export function instructionUpdateText(msg: { role: string; content?: unknown }): string | null {
   if (msg.role !== "user") return null
@@ -453,10 +508,15 @@ export function instructionUpdateText(msg: { role: string; content?: unknown }):
         : []
   if (parts.length === 0) return null
   if (!parts.every((part) => part?.type === "text" && typeof part.text === "string")) return null
-  const text = withoutTrailingDcpMessageRefs(parts.map((part) => part.text).join("\n")).trim()
-  if (!text.startsWith(SYSTEM_UPDATE_OPEN) || !text.endsWith(SYSTEM_UPDATE_CLOSE)) return null
-  if (text.indexOf("</system-update>") !== text.length - "</system-update>".length) return null
-  return text
+  const text = parts.map((part) => part.text).join("\n").trimStart()
+  if (!text.startsWith(SYSTEM_UPDATE_OPEN)) return null
+  // The first closing tag is the real one: the text inside is escaped.
+  const close = text.indexOf("</system-update>")
+  if (close === -1) return null
+  const update = text.slice(0, close + "</system-update>".length)
+  if (!update.endsWith(SYSTEM_UPDATE_CLOSE)) return null
+  const after = text.slice(update.length).replace(DCP_REMINDER_BLOCK, "")
+  return withoutTrailingDcpMessageRefs(after).trim() === "" ? update : null
 }
 
 /**
@@ -595,9 +655,16 @@ function isConversationMessage(msg: { role: string }): boolean {
  */
 export function compactConversationHistory(
   prompt: Prompt,
-  opts: { mode?: "fresh-session" | "compaction"; messages?: Prompt; omitSystem?: boolean } = {},
+  opts: {
+    mode?: "fresh-session" | "compaction"
+    messages?: Prompt
+    omitSystem?: boolean
+    /** Keep one copy of a repeated dcp reminder, the newest. Not in "compaction" mode. */
+    dropRepeatedReminders?: boolean
+  } = {},
 ): string | null {
   const mode = opts.mode ?? "fresh-session"
+  const dropRepeatedReminders = opts.dropRepeatedReminders === true
 
   if (mode === "compaction") {
     return buildCompactionHistory(filterSideQuestionHistory(prompt), opts.omitSystem === true)
@@ -605,7 +672,7 @@ export function compactConversationHistory(
 
   if (opts.messages) {
     const run = filterSideQuestionHistory(opts.messages).filter(isConversationMessage)
-    return run.length === 0 ? null : renderReplay(run)
+    return run.length === 0 ? null : renderReplay(run, dropRepeatedReminders)
   }
 
   // `tool`-role messages carry the results of everything opencode ran itself,
@@ -623,7 +690,7 @@ export function compactConversationHistory(
   const history = filterSideQuestionHistory(
     prompt.slice(0, currentMessageStart(prompt)),
   ).filter(isConversationMessage)
-  return history.length === 0 ? null : renderReplay(history)
+  return history.length === 0 ? null : renderReplay(history, dropRepeatedReminders)
 }
 
 /**
@@ -642,8 +709,9 @@ function currentMessageStart(prompt: Prompt): number {
  * the budget, then back into order, so what a bounded replay loses is always
  * the oldest.
  */
-function renderReplay(messages: Prompt): string | null {
+function renderReplay(messages: Prompt, dropRepeatedReminders: boolean): string | null {
   const entries: string[] = []
+  const reminders = new Set<string>()
   let total = 0
   let rank = 0
   let omitted = 0
@@ -657,7 +725,11 @@ function renderReplay(messages: Prompt): string | null {
     // bodies survive instead of collapsing to counts. This path used to write
     // `[Called N tool(s): ...]` / `[Received N tool result(s)]` and discard
     // every byte of the payload, which is the second half of issue #29.
-    const { text } = renderMessageContentForCompaction(msg)
+    // Repeated reminders go before the clip, which would otherwise keep one at
+    // the end of a message in place of the message's own last lines.
+    const { text } = renderMessageContentForCompaction(
+      dropRepeatedReminders ? withoutRepeatedReminders(msg, reminders) : msg,
+    )
     if (!text.trim()) continue
 
     const max =
@@ -885,6 +957,12 @@ export function getClaudeUserMessage(
     cliToolCallIds?: ReadonlySet<string>
     stripContextReminders?: boolean
     /**
+     * In a replay and in the messages a session missed, keep one copy of a
+     * repeated dcp reminder, the newest (h #g365). An ordinary turn never
+     * reads it.
+     */
+    dropRepeatedReminders?: boolean
+    /**
      * The messages this turn's Claude session never saw, because the
      * conversation ran under another session key in between
      * (`findMissedMessages`, issue #114). Replayed ahead of the current
@@ -1001,7 +1079,9 @@ The complete prior conversation appears above. The synthesis instructions follow
       content.push({ type: "text", text: opts.compactionInstructions })
     }
   } else if (includeHistoryContext) {
-    const historyContext = compactConversationHistory(prompt)
+    const historyContext = compactConversationHistory(prompt, {
+      dropRepeatedReminders: opts.dropRepeatedReminders,
+    })
     if (historyContext) {
       log.info("including conversation history context", {
         historyLength: historyContext.length,
@@ -1021,7 +1101,10 @@ Now continuing with the current message:
       })
     }
   } else if (opts.missed && opts.missed.length > 0) {
-    const missed = compactConversationHistory(prompt, { messages: opts.missed })
+    const missed = compactConversationHistory(prompt, {
+      messages: opts.missed,
+      dropRepeatedReminders: opts.dropRepeatedReminders,
+    })
     if (missed) {
       log.info("including the messages this claude session missed", {
         messages: opts.missed.length,
@@ -1059,9 +1142,9 @@ Now continuing with the current message:
               content.push({ type: "text", text: part.text })
             }
           } else if (part.type === "file" || part.type === "image") {
-            const block = toAttachmentBlock(part)
-            if (block) {
-              content.push(block)
+            const blocks = toAttachmentBlocks(part)
+            if (blocks.length > 0) {
+              content.push(...blocks)
             } else {
               log.debug("skipped unsupported file part", {
                 mediaType: part.mediaType,
@@ -1166,8 +1249,7 @@ export function getTrailingUserMessages(
         if (part.type === "text") {
           if (part.text && part.text.trim()) blocks.push({ type: "text", text: part.text })
         } else if (part.type === "file" || part.type === "image") {
-          const block = toAttachmentBlock(part)
-          if (block) blocks.push(block)
+          blocks.push(...toAttachmentBlocks(part))
         }
       }
     }
