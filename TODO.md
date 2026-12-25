@@ -361,37 +361,33 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-- 2026-12-24, 11:30, lanes running since 2026-12-25 (their dispatch form waited overnight). The maintainer picked from the list of 25 given to him the same morning, passed on by the Appical
-  workspace: "do the most recommended", with parallel work where possible.
-  - **First release**, three lanes. The rest ships without waiting for 7 when that one runs long.
-    - `fix/opencode-next` (h #g366, `ses_d5415a986ffe5XFSxg3iZJ7dAT`): 1 WebFetch when the host has none, 2 `persistent` on the proxied `bash`, 3 the docs.
-      Tested against opencode's `dev` in an isolated setup; 2.6.7 must stay as it is.
-    - `fix/small-bugs` (h #g367, `ses_d5415a985ffeq47R2IS4Abh1Nb`): 4 half-written tool input, 5 attachment names, 6 `feat/context-ledger` (h #g365, reviewed) plus
-      the reminder that hides an instruction update. Built, its PR is open.
-    - `fix/warm-resume` (h #g368, `ses_d5415a984ffeAykw109E1gAq6J`): 7 why a resume inside the hour writes the whole conversation to the cache again, 13 the
-      thinking-signature check.
-  - **Second release**, after it, started as lanes come free: 8 close finished subagents (h #g369), 9 a typed usage-limit error
-    and 10 wait out a limit (one lane, h #g370), 11 usage numbers through `get_usage` (h #g371), 12 continue a cut-off subagent,
-    after 9 (h #g372).
-  - **26, explored 2026-12-25, recommendation: leave it** (the vault note `Setup token.md`): the `claude setup-token` idea under Ideas, option 3. Findings and a recommendation, no build, no token.
-  - Done at once: 23 (the merged worktrees `-late-results` and `-schema-stop` removed), 24 (local build on v0.86.3).
-  - Not picked: 14 to 21, the two extras of 4 (`mapTool` on that path, holding the drain) and the small checks below. 22 is
+- 2026-12-24, 11:30: the maintainer picked from the list of 25 given to him the same morning, passed on by the Appical
+  workspace: "do the most recommended", with parallel work where possible. The first release (1 to 7 and 13) is out as v0.87.0.
+  - **Second release**, not started: 8 close finished subagents (h #g369), 9 a typed usage-limit error and 10 wait out a limit
+    (one lane, h #g370), 11 usage numbers through `get_usage` (h #g371), 12 continue a cut-off subagent, after 9 (h #g372).
+    The dispatch form needs the maintainer at the keyboard: start 8, 9 with 10, and 11 in one `task_batch` when he says so.
+  - **26, explored 2026-12-25, recommendation: leave it** (the vault note `Setup token.md`).
+  - Not picked: 14 to 21, the two extras of 4 (`mapTool` on that path, holding the drain) and the small checks above. 22 is
     watch only. 25 is his own: `claude auth login` for `default`, which ends 28 December 22:59 and may stop up to 3 days sooner.
 
 ## Done
-- 2026-12-25: **done, nothing to build** (h #g368, branch `fix/warm-resume`): items 7 and 13 of the picks of 24 December. Item 7: the
+- 2026-12-25: **done** (v0.87.0, [#242](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/242), h #g366): items 1 to 3 of the picks of 24 December. Claude's own WebFetch where
+  opencode has no `webfetch`, `persistent` on the proxied `bash` where opencode's shell has it, and the public pages. Run live on
+  2.6.7 and on `dev` at `16cf4bee`; opencode 1 and Windows were not run live. Check again when opencode releases `dev`.
+
+- 2026-12-25: **done, nothing to build** (v0.87.0, [#240](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/240), h #g368): items 7 and 13 of the picks of 24 December. Item 7: the
   seven "resumes inside the hour" that wrote the whole conversation to the cache again (found in h #g365) were moves to
-  another login, whose cache held nothing of the conversation. Same-login resumes kept theirs, 59 of 59.  Item 13: not exposed on Claude Code
+  another login, whose cache held nothing of the conversation. Same-login resumes kept theirs, 59 of 59. Item 13: not exposed on Claude Code
   2.1.332 and 2.1.356, stale thinking is dropped and the turn goes on.
 
-- 2026-12-25: **done** (branch `fix/small-bugs`, h #g367), not released: Claude is told what an attached image or PDF is called, a tool
+- 2026-12-25: **done** (v0.87.0, [#241](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/241), h #g367): Claude is told what an attached image or PDF is called, a tool
   input cut off mid-stream goes out as `{}` instead of failing the step, and a dcp reminder after an instruction update no
   longer hides it from a replay. Maintainer, 2026-12-24: "do the most recommended" (items 4, 5 and 6).
 - 2026-12-23: **done** (v0.86.3, [#239](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/239), h #g364): a reply that stops on
   `schema_enforcement_failed` ends its turn as an error with a note. Maintainer: "ok ship this". Not seen for real yet: no
   Claude Code frame of that stop reason has been measured.
 
-- 2026-12-23: **done** (branch `feat/context-ledger`, merged into `fix/small-bugs` on 2026-12-25, h #g365): a conversation replayed as text
+- 2026-12-23: **done** (v0.87.0, [#241](https://github.com/khalilgharbaoui/opencode-claude-code-plugin/pull/241), h #g365): a conversation replayed as text
   keeps one copy of a repeated opencode-dcp reminder, the newest (`dropRepeatedReminders`, default true). 15% of a
   replay that reached the cap was such copies. What was left of the context ledger idea; the ledger is under Dropped.
 
