@@ -17325,3 +17325,81 @@ retried and finished stays a `stop`. No resend, because tools may have run in th
 **Not covered**: that reply's own tool calls are run or refused by Claude Code before the plugin sees a result. On the
 interactive transport the reason is not a terminal stop there, so the turn ends on the existing "no terminal
 stop_reason" error; read from the code, not run.
+
+## A ledger of context already sent: measured, and one small part of it built (2026-12-23)
+
+h #g365. The idea came from another project's daemon (the idea only, none of its code): remember per resumed session
+which blocks of context it was given, send only those that changed, record an entry after a completed turn, and send
+everything when nothing is known. The maintainer asked to measure first whether there is anything to win.
+
+**Measured** on this Mac, sizes and counts only, no text printed or kept: the Claude Code transcripts of the default
+login from 2026-12-12 to 2026-12-23 (headless spawns only), opencode's database read-only, and the opencode 2.5.1 binary.
+In those eleven days: 19,015 API requests, 4,437M tokens read from the cache and 93.2M written to it. Tokens below are
+characters divided by four, an estimate; cache reads and writes are the API's own numbers. "Repeated" is every line of 20
+characters or more that the session had been sent before in its system prompt or a user message.
+
+| | how many | sent, characters | of it repeated | tokens repeated | first request after it, median |
+|---|---|---|---|---|---|
+| (a) next turn, live process | 1,353 | 5.10M, median 1,111 | 0.80M (16%) | 0.2M | within the hour: 261,598 read, 1,153 written |
+| (b) resumed process, within the hour | 7 | median 1,106 | nothing by the plugin | 0 | 10,437 read, 286,549 written |
+| (c) replay as text | 48 | 6.89M, median about 180,000 | 0.94M in dcp's reminders alone | 0.24M | 10,445 read, 150,597 written (42 with a request on record) |
+| (d) opencode's updates, outside replays | 25 mid-turn, the rest in (a) | 0.15M | 0.04M (28%) | 0.01M | in (a) |
+
+- **(a)** The plugin sends what follows the last reply and nothing else. Most of the 0.80M is opencode-dcp's reminders
+  (506 of them, 0.59M characters), new copies in new messages. Leaving them out would not break the cache and would save 0.2% of the tokens
+  written, but dcp repeats them on purpose while `compress` is reachable, and `stripContextReminders` exists for when it
+  is not.
+- **(b)** The envelope is the new message. The system prompt file is written again, but a resumed conversation answers
+  under its recorded prompt (h #g187). What does cost is the cache: see the second finding below.
+- **(d)** opencode 2.5.1 already does what the ledger would. Read out of the binary: an instruction file that changed is
+  sent as a unified diff with three lines of context, or whole when that is shorter; skills and MCP instructions as the
+  added, changed and removed entries; the Code Mode catalog as a delta, or whole when that is shorter. Its database holds
+  153 updates since 2026-12-12 over all accounts, 1.66M characters: 0.87M of them repeat inside a diff (removed lines and
+  context, which a diff needs) and 0.06M elsewhere. The largest, 211,999 characters, is this repository's own `AGENTS.md`
+  being split (h #g359).
+- Claude Code itself attaches its skill listing, instruction files, deferred tool names and MCP instructions again after a
+  compaction or a resume, about 11.3M characters in the same days. That is the largest repeat of all, and not the plugin's
+  to leave out.
+
+**So no ledger.** Outside a replay there is nothing to leave out that would pay for a store. It would also be one more
+thing that can be wrong about what a session holds after a compaction, a fork, a rewind or an account move, and what it
+got wrong would be missing instructions.
+
+**The replay is the exception, and needs no store**, because everything it repeats is inside itself. It is also the one
+place where leaving text out cannot cost a cache write: it opens a new Claude session, so it is written to the cache
+whatever it holds. What the 48 held:
+
+| | capped at 180,000 | under the cap |
+|---|---|---|
+| replays | 31 | 17 |
+| characters | 5,976,470 | 915,891 |
+| in `<dcp-system-reminder>` blocks | 976,128 (16%) | 69,466 (8%) |
+| copies of a block that comes again later | 888,130 (15%) | 56,018 (6%) |
+| copies per replay, median / p90 / most | 30,802 / 43,795 / 50,329 | 0 / 14,542 / 15,124 |
+| messages clipped in the middle | 1,439 | 187 |
+| of those, with a whole reminder in the kept tail | 423 | 17 |
+
+dcp stores where its reminders go and writes the block into each of those messages on every request
+(`injectAnchoredNudge`), so a long thread carries one text dozens of times. In a capped replay the copies do not cost
+tokens, they cost conversation: 28,600 characters each on average, about 32 more messages at the average entry of 902
+characters. In the clipped messages they took on average 706 of the 1,500 characters kept for the reply's own ending. Under
+the cap the saving is about 800 tokens a replay.
+
+**Built**: `withoutRepeatedReminders` in `renderReplay`, newest message first, before the clip. An exact copy of a block
+already kept is left out, from user and assistant text parts only. `dropRepeatedReminders`, default true; `false` is the
+replay as it was. `test/replay-repeated-reminders.test.ts`: on the old code 5 of its 8 `getClaudeUserMessage` cases
+fail and the other three are guards that held before; the ninth goes through the provider.
+
+**Left as it is**: 0.17M characters of Code Mode catalog in those replays that a later whole catalog replaces. One update
+message holds several sources, a lost update is what h #g338 was about, and it is 2% of a replay. Lines that repeat in
+tool results (the same file read twice) are the conversation. The `/compact` transcript carries dcp's copies too and was
+not measured.
+
+**Found on the way, not touched (backlog)**: every one of 7 resumes within an hour of the last request, on caches written
+with the 1-hour TTL, read only the 10,411 to 10,445 shared tokens and wrote the whole conversation again, 1.89M tokens
+together. Six had the same model, and all the same directory and Claude Code version. h #g317 measured 25 tokens
+written for a same-directory resume in a probe, so something in real use changes an early part of the request. The
+recorded system prompt is the same on 440 of 450 re-recorded snapshots, so that is probably not it.
+
+**Not run**: a live replay with a real model, opencode 1, the interactive transport, the Appical login's transcripts (out
+of bounds for this repository). The gain in a capped replay is computed from the sizes above, not seen on a new one.

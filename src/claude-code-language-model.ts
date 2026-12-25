@@ -3656,6 +3656,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
           : undefined,
         cliToolCallIds: new Set(previousPendingProxyCalls.map((c) => c.toolCallId)),
         stripContextReminders: this.stripContextRemindersEnabled(),
+        dropRepeatedReminders: this.config.dropRepeatedReminders !== false,
         missed: missed?.messages,
         verbatimPrompts: this.config.verbatimPrompts !== false,
         ownCommands: compactionMode
