@@ -323,6 +323,33 @@ test("auto survives removed print flags on both hosts, including lean compaction
       }
       deleteActiveProcess(sessionKey(dirs.cwd, `${modelId}::tools::default::context=["claude-code",null]`))
     }
+    // An opencode without `webfetch` whose rules allow every page (h #g366):
+    // Claude's own tool stands in, and the TUI must not stop at a dialog for
+    // it, though the operator's own allow list does not name it.
+    setOpencodeClient({
+      tool: { list: async () => ({ data: [{ id: "read" }, { id: "shell" }] }) },
+      app: { agents: async () => ({ data: [{ name: "build", permission: [{ permission: "*", pattern: "*", action: "allow" }] }] }) },
+    })
+    try {
+      const modelId = "claude-test-no-print-webfetch"
+      const model = createClaudeCode({
+        transport: "auto", cliPath, cwd: dirs.cwd, configDir: dirs.configDir, hostApi: "v2",
+        bridgeOpencodeMcp: false, proxyTools: ["WebFetch"], interactiveAllowTools: ["Read"], resumeAfterRestart: false,
+      }).languageModel(modelId)
+      const result = await model.doStream({
+        prompt: [{ role: "user", content: [{ type: "text", text: "reply" }] }],
+        tools: [{ type: "function", name: "read", inputSchema: { type: "object" } }],
+        headers: { "x-opencode-agent": "build" },
+      })
+      for await (const _part of result.stream) {}
+      const child = children.at(-1)!
+      const { allow } = JSON.parse(child.argv[child.argv.indexOf("--settings") + 1]).permissions
+      assert.deepEqual(allow, ["mcp__opencode_proxy__*", "Read", "WebFetch"])
+      assert(!child.argv.includes("WebFetch"), "not on --disallowedTools")
+      deleteActiveProcess(sessionKey(dirs.cwd, `${modelId}::tools::default::context=["claude-code","build"]`))
+    } finally {
+      setOpencodeClient({})
+    }
     for (const hostApi of ["v1", "v2"] as const) {
       const modelId = `claude-test-no-print-${hostApi}`
       const model = createClaudeCode({

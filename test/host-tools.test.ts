@@ -31,6 +31,10 @@ test("V2: bash becomes shell and loses the description V2 does not take", () => 
   )
 })
 
+test("V2: shell keeps background and persistent", () => {
+  const input = { command: "npm run dev", background: true, persistent: true }
+  assert.deepEqual(translateToolForHost("bash", input, "v2"), { name: "shell", input })
+})
 test("V2: file tools take path, not filePath", () => {
   assert.deepEqual(
     translateToolForHost("edit", { filePath: "/a", oldString: "x", newString: "y" }, "v2"),

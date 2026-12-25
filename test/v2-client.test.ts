@@ -51,6 +51,46 @@ test("mcp.status answers V1's name-to-status map", async () => {
   })
 })
 
+test("a session's own permission rules travel under V1's names, and only when it has some", () => {
+  const session = toV1Session({
+    id: "ses_1",
+    location: { directory: "/repo" },
+    permissions: [{ action: "webfetch", resource: "*", effect: "deny" }],
+  })
+  assert.deepEqual(session?.permission, [{ permission: "webfetch", pattern: "*", action: "deny" }])
+  assert.equal("permission" in toV1Session({ id: "ses_1", location: { directory: "/repo" } })!, false)
+})
+
+test("app.agents answers V1's agents for the directory asked about", async () => {
+  const asked: unknown[] = []
+  const client: any = createV1ClientShim({
+    agent: {
+      list: async (input) => {
+        asked.push(input)
+        return { data: [{ id: "build", permissions: [{ action: "*", resource: "*", effect: "allow" }] }] }
+      },
+    },
+  })
+  const { data } = await client.app.agents({ query: { directory: "/repo" } })
+  assert.equal(data[0].name, "build")
+  assert.deepEqual(data[0].permission, [{ permission: "*", pattern: "*", action: "allow" }])
+  await client.app.agents()
+  assert.deepEqual(asked, [{ location: { directory: "/repo" } }, undefined])
+  assert.equal("app" in createV1ClientShim({}), false, "a host that lists no agents has no answer")
+})
+
+test("tool.list names a tool's input fields where its Effect schema has them", async () => {
+  // A schema class is a function, a plain struct an object: both keep `fields`.
+  class Input {
+    static fields = { command: {}, persistent: {} }
+  }
+  const client: any = createV1ClientShim({
+    tool: { list: async () => [{ id: "shell", input: Input }, { id: "read", input: { fields: { path: {} } } }, { id: "bare" }] },
+  })
+  const { data } = await client.tool.list({ query: { provider: "claude-code", model: "m" } })
+  assert.deepEqual(data.map((tool: any) => tool.inputFields), [["command", "persistent"], ["path"], undefined])
+  assert.deepEqual(data[0].parameters, {}, "the names alone, never a made-up schema")
+})
 test("tool.list answers V1's shape and aliases subagent as task, with the agents", async () => {
   const client: any = createV1ClientShim({
     tool: {
