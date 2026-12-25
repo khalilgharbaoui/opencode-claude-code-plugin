@@ -475,9 +475,12 @@ const SYSTEM_UPDATE_CLOSE = "\n</system-update>"
 
 /**
  * The text of an opencode instruction update (a system message opencode 2
- * lowered into a user message), with any dcp reference after it taken off, or
- * null for every other message. A user who types exactly that shape gets the
- * same treatment, which only ever keeps a message in a replay.
+ * lowered into a user message), or null for every other message. opencode-dcp
+ * writes its message references and its reminders after the closing tag, in
+ * either order and more than one, so only those may follow it (h #g367); the
+ * update itself comes back character for character. A user who types exactly
+ * that shape gets the same treatment, which only ever keeps a message in a
+ * replay.
  */
 export function instructionUpdateText(msg: { role: string; content?: unknown }): string | null {
   if (msg.role !== "user") return null
@@ -489,10 +492,15 @@ export function instructionUpdateText(msg: { role: string; content?: unknown }):
         : []
   if (parts.length === 0) return null
   if (!parts.every((part) => part?.type === "text" && typeof part.text === "string")) return null
-  const text = withoutTrailingDcpMessageRefs(parts.map((part) => part.text).join("\n")).trim()
-  if (!text.startsWith(SYSTEM_UPDATE_OPEN) || !text.endsWith(SYSTEM_UPDATE_CLOSE)) return null
-  if (text.indexOf("</system-update>") !== text.length - "</system-update>".length) return null
-  return text
+  const text = parts.map((part) => part.text).join("\n").trimStart()
+  if (!text.startsWith(SYSTEM_UPDATE_OPEN)) return null
+  // The first closing tag is the real one: the text inside is escaped.
+  const close = text.indexOf("</system-update>")
+  if (close === -1) return null
+  const update = text.slice(0, close + "</system-update>".length)
+  if (!update.endsWith(SYSTEM_UPDATE_CLOSE)) return null
+  const after = text.slice(update.length).replace(DCP_REMINDER_BLOCK, "")
+  return withoutTrailingDcpMessageRefs(after).trim() === "" ? update : null
 }
 
 /**
