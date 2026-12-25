@@ -130,6 +130,12 @@ Everything else is small, a check, or waits on something outside this repository
   - **Watch:** [anomalyco/opencode#75816](https://github.com/anomalyco/opencode/pull/75816) (open) turns full Code Mode on by default per model family. Our registered
     models say `opus`, `sonnet` and so on, not `claude-opus`, so they stay off; a model with an empty family (one the CLI or the
     operator adds) is matched by its id and would be on.
+- 2026-12-25, seen live, not investigated further: an unanswered subagent dispatch form (`subagentDispatch: "ask"`) blocks a session
+  for as long as nobody answers. A `task_batch` of 24 December waited overnight. Around 2026-12-25 07:10, after the Mac woke, Claude
+  Code gave the call up ("proxy-mcp client closed a tool call before its result") and the model worked on with no stream attached: two
+  `bash` calls each waited out the full 10 minutes, and its text showed only later. Once the form was answered the four subagents did
+  start, once each, and the late result was delivered. To decide: release with the defaults after a while, or tell the model at once
+  that a form is open. Nothing in the log says that a form was raised, which made it hard to see.
 - 2026-12-24: the branch `feat/context-ledger` (h #g365, one commit, not pushed or merged) holds a finished change
   (`dropRepeatedReminders`) and two findings that are only in its own copy of this file: a resume inside the hour writes the whole
   conversation to the cache again (7 of 7 in eleven days, 1.89M tokens), and a dcp reminder after a `</system-update>` can hide it.
@@ -347,19 +353,19 @@ Verification still owed, copied from the vault's `Future Features.md` "Next up" 
 
 ## In progress
 
-- 2026-12-24, 11:30. The maintainer picked from the list of 25 given to him the same morning, passed on by the Appical
+- 2026-12-24, 11:30, lanes running since 2026-12-25 (their dispatch form waited overnight). The maintainer picked from the list of 25 given to him the same morning, passed on by the Appical
   workspace: "do the most recommended", with parallel work where possible.
   - **First release**, three lanes. The rest ships without waiting for 7 when that one runs long.
-    - `fix/opencode-next` (h #g366): 1 WebFetch when the host has none, 2 `persistent` on the proxied `bash`, 3 the docs.
+    - `fix/opencode-next` (h #g366, `ses_d5415a986ffe5XFSxg3iZJ7dAT`): 1 WebFetch when the host has none, 2 `persistent` on the proxied `bash`, 3 the docs.
       Tested against opencode's `dev` in an isolated setup; 2.6.7 must stay as it is.
-    - `fix/small-bugs` (h #g367): 4 half-written tool input, 5 attachment names, 6 `feat/context-ledger` (h #g365, reviewed) plus
+    - `fix/small-bugs` (h #g367, `ses_d5415a985ffeq47R2IS4Abh1Nb`): 4 half-written tool input, 5 attachment names, 6 `feat/context-ledger` (h #g365, reviewed) plus
       the reminder that hides an instruction update.
-    - `fix/warm-resume` (h #g368): 7 why a resume inside the hour writes the whole conversation to the cache again, 13 the
+    - `fix/warm-resume` (h #g368, `ses_d5415a984ffeAykw109E1gAq6J`): 7 why a resume inside the hour writes the whole conversation to the cache again, 13 the
       thinking-signature check.
   - **Second release**, after it, started as lanes come free: 8 close finished subagents (h #g369), 9 a typed usage-limit error
     and 10 wait out a limit (one lane, h #g370), 11 usage numbers through `get_usage` (h #g371), 12 continue a cut-off subagent,
     after 9 (h #g372).
-  - **26, explore only**: the `claude setup-token` idea under Ideas, option 3. Findings and a recommendation, no build, no token.
+  - **26, explore only** (`ses_d5415a983ffeMcr3P5I4o97RcS`): the `claude setup-token` idea under Ideas, option 3. Findings and a recommendation, no build, no token.
   - Done at once: 23 (the merged worktrees `-late-results` and `-schema-stop` removed), 24 (local build on v0.86.3).
   - Not picked: 14 to 21, the two extras of 4 (`mapTool` on that path, holding the drain) and the small checks below. 22 is
     watch only. 25 is his own: `claude auth login` for `default`, which ends 28 December 22:59 and may stop up to 3 days sooner.
