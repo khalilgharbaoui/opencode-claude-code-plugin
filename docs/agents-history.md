@@ -17325,3 +17325,88 @@ retried and finished stays a `stop`. No resend, because tools may have run in th
 **Not covered**: that reply's own tool calls are run or refused by Claude Code before the plugin sees a result. On the
 interactive transport the reason is not a terminal stop there, so the turn ends on the existing "no terminal
 stop_reason" error; read from the code, not run.
+
+## Ready for the opencode after 2.6.7: no `webfetch`, held reports (2026-12-25)
+
+h #g366. The maintainer approved the lane on 2026-12-24. opencode's `dev` had just merged two changes that break defaults
+of this plugin, and the public pages described an older Claude Agent provider. Measured on 2.6.7 (the newest release that
+day) and on `dev` at `16cf4bee` (2026-12-25), Claude Code 2.1.356, Haiku 5.5 on the default login where a model ran.
+
+**How `dev` was run.** No published build held both changes (npm's `dev` tag was older), so it was built from source with
+bun, `OPENCODE_VERSION=2.7.0-dev.16cf4bee OPENCODE_CHANNEL=latest`, which leaves experimental flags at a release's
+defaults. Private `serve` processes in scratch XDG directories (`oc2-serve-probe.sh`).
+
+**1. No `webfetch`.** [anomalyco/opencode#75741](https://github.com/anomalyco/opencode/pull/75741) removes the tool and
+keeps the `webfetch` permission, which Code Mode's `fetch` asks. It had been removed once before
+([#74271](https://github.com/anomalyco/opencode/pull/74271), 2026-12-21) and put back a day later
+([#75016](https://github.com/anomalyco/opencode/pull/75016)); no release was without it. v0.86.3 on `dev`: the proxied call
+failed with `No tool named "webfetch" is currently available`, and Claude's own WebFetch was on `--disallowedTools`.
+
+The signal, read by a small plugin on both builds, full Code Mode off and on, for agents with `webfetch` allowed, denied,
+asked and denied for one URL:
+
+| | registry (`ctx.tool.list()`) | the turn's own tool list |
+|---|---|---|
+| 2.6.7, allow or ask | has it | has it |
+| 2.6.7, deny | has it | not in it |
+| 2.6.7, full Code Mode | has it | not in it |
+| `dev`, always | not in it | not in it |
+
+So only the registry tells "this host has none" from "this agent may not". Then the permission: Claude's own tool never
+asks opencode, so it stands in only for a plain allow. The rules are the agent's resolved `permissions` from
+`agent.list` plus the session's, folded like opencode's own `reachableEffects`.
+
+| on `dev` | Claude gets |
+|---|---|
+| default (`build`), and `explore` as a subagent | its own WebFetch; it opened example.com |
+| the same under full Code Mode, and on the interactive transport with `interactiveAllowTools: ["Read"]` | the same |
+| `ask`, a deny for one site, a `policies` deny | no tool, one WARN in the process |
+| `proxyOpencodeTools: ["execute"]` with `ask` | `fetch` raised opencode's own `webfetch` request for the URL |
+| the same with `deny` | `Permission denied: webfetch` inside `fetch` |
+
+A per-URL deny is not carried as `WebFetch(domain:...)`: opencode matches the whole URL and Claude Code the host, so the
+rule would be another one. That form was therefore not measured with the CLI. The first version read `policies` from the
+merged layer of a directory, where the list in `opencode.jsonc` replaced the one in `opencode.json`; opencode adds them up,
+and also reads `experimental.policies` and an administrator's system-wide file. All three are covered now. Not seen: an
+organization's policy from a connected account, macOS managed preferences, Windows Group Policy, another plugin's
+`permission.evaluate` hook.
+
+**2. `persistent`.** [anomalyco/opencode#75744](https://github.com/anomalyco/opencode/pull/75744) makes `subagent_join`
+([#71464](https://github.com/anomalyco/opencode/pull/71464), [#71445](https://github.com/anomalyco/opencode/pull/71445))
+the only behaviour: a subagent's report is held until its background shells end, except those started with `persistent`.
+
+| on `dev` | what happened |
+|---|---|
+| v0.86.3, a subagent leaves a dev server running | no report after 75 s |
+| this build, the same | it set `persistent: true` by itself, the report came 19 s after the dispatch, the server answered 200 |
+| this build, `sleep 30` with `background: true` | the report came when the command had ended, with its output below the reply |
+
+The field is read off the host's own `shell` schema: the turn's tool list, and under full Code Mode, where `shell` is not
+in that list and still runs, the registry's `input` field names. 2.6.7 offers it only with its `subagent_join` flag on
+(seen with that flag). What the plugin reads of a subagent is unchanged on `dev`: the dispatch answer, the
+`<background-result kind="subagent">` envelope, the run state behind the running count, `maxBackgroundSubagents` and
+`task_status`. A child whose report is held counts as stopped there, as an idle child with a running shell did before, and
+no report says `state="running"` any more.
+
+**Nothing changes where the tool exists.** A `claude` that records what it is given, through real servers, v0.86.3 against
+this build: on 2.6.7 the arguments, the `tools/list` answer and the appended prompt were the same 95,469 bytes but for one
+random file name. On `dev` the only differences were the `webfetch` definition, `WebFetch` in `--disallowedTools` and the
+`persistent` field; `permissionPreset: "read-only"` and `extraDisallowedTools: ["WebFetch"]` were the same.
+
+**3. The public pages.** The Claude Agent provider in 2.6.7, from its source, its page (<https://opencode.ai/docs/claude-agent>)
+and the notes of 2.4.0 to 2.6.7: `configDir` takes a folder or a list
+([#62514](https://github.com/anomalyco/opencode/pull/62514), 2.4.0). With a list, a request refused by a usage limit before
+any output goes to the next folder, without asking; the chat stays there; its Claude session does not come along, so the
+history is sent as text; an API key never rotates. It has no groups, no warning before a limit and no form. It also serves
+opencode's `websearch` (2.4.0). Still no fast mode. The `specs/v2/claude-agent-provider.md` the comparison linked to is gone
+from `dev`. `todowrite` is back since 2.1.0 behind `experimental.todo`, off by default
+([#56947](https://github.com/anomalyco/opencode/pull/56947)); the plugin does not feed it, which was not approved here.
+
+[anthropics/claude-code#97074](https://github.com/anthropics/claude-code/issues/97074): users measured that `claude -p` and
+Agent SDK apps use the 5-hour limit about 1.8 to 2.8 times as fast as the terminal or the VS Code extension, a few less
+(1.3 to 1.5). Not measured here. The built-in provider sets an entrypoint label of its own and names that issue as the reason
+in its source; this plugin does not, by its own rule.
+
+**Not run.** opencode 1 live (`opencode1` ignores scratch XDG directories; its spawn is covered by a fake-CLI test),
+Windows outside the CI job, an administrator's real system-wide config, any model other than Haiku 5.5. Two sidebar and
+settings-check leftovers are in `TODO.md`.

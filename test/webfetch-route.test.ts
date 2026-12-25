@@ -24,6 +24,7 @@ import { formatWebfetchRoute } from "../src/doctor.js"
 import { createClaudeCode } from "../src/index.js"
 import { PLUGIN_LOG_MESSAGES } from "../src/log-messages.js"
 import { configureLogger, _resetLoggerForTests } from "../src/logger.js"
+import { opencodeConfigLayers, opencodeSystemConfig } from "../src/mcp-bridge.js"
 import { fetchPermissionRules, setOpencodeClient, type PermissionRule } from "../src/runtime-status.js"
 import { killAllActiveProcesses } from "../src/session-manager.js"
 import { createV1ClientShim } from "../src/v2-client.js"
@@ -106,6 +107,24 @@ test("a policy counts when it can match a page fetch, and only when it denies", 
   assert.equal(policiesLimitWebfetch(policy("webfetch:*", "tool.use", "allow")), false)
   assert.equal(policiesLimitWebfetch(policy("*", "provider.use")), false, "no tool policy")
   assert.equal(policiesLimitWebfetch([{ policies: "deny" }, { policies: [null] }, {}]), false)
+  const older = { policies: [{ action: "tool.use", resource: "webfetch:*", effect: "deny" }] }
+  assert.equal(policiesLimitWebfetch([{ experimental: older }]), true, "the older place counts too")
+  assert.equal(policiesLimitWebfetch([{ experimental: null }, { experimental: true }]), false)
+})
+
+test("no config file can hide another one's policy, the administrator's included", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "opencode-webfetch-policies-"))
+  const write = (name: string, resource: string) =>
+    writeFileSync(join(cwd, name), JSON.stringify({ policies: [{ action: "tool.use", resource, effect: "deny" }] }))
+  try {
+    write("opencode.json", "webfetch:*")
+    write("opencode.jsonc", "shell:rm *")
+    assert.equal(policiesLimitWebfetch(opencodeConfigLayers(cwd, "v2")), true, "two files in one directory add up")
+    assert.equal(policiesLimitWebfetch([opencodeSystemConfig(cwd)]), true)
+    assert.deepEqual(opencodeSystemConfig(join(cwd, "none")), {}, "no such directory is no policy")
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
 })
 
 test("Claude's own tool stands in on a plain allow and nothing else", () => {

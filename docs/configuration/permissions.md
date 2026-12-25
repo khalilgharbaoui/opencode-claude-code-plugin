@@ -45,11 +45,12 @@ logs a WARN, rather than guessing at what you meant.
 
 ## What opencode's own rules do not reach
 
-Two consequences of the split between tools opencode runs and tools the Claude CLI runs itself, both measured on 2026-10-16 with opencode 1.19.0 and Claude Code 2.1.293.
+Consequences of the split between tools opencode runs and tools the Claude CLI runs itself. The first two were measured on 2026-10-16 with opencode 1.19.0 and Claude Code 2.1.293.
 
 - **opencode's `read` permission rules do not apply to the Read, Glob and Grep tools Claude runs natively.** Those three are not proxied by default, so a file opencode would refuse to read for its own `read` tool is read by Claude without a prompt (the probe asked Claude to read a planted `.env` through its Read tool and got the secret back). `mapReadRules`, on by default, now carries the **`deny`** rules across as `--disallowedTools "Read(<pattern>)"`. Read the next section before assuming that covers `.env`: opencode's own `*.env` default is an `ask`, not a deny.
 - **A Claude Code hook matcher written for a tool's own name does not fire when that tool is proxied.** A proxied call reaches Claude as `mcp__opencode_proxy__<tool>`, so a `PreToolUse` matcher of `Bash` never sees the proxied bash call, while a matcher of `mcp__opencode_proxy__bash` does, and a matcher of `Read` still fires on the native read. Project `.claude/settings.json` hooks are loaded by the plugin's spawns, so the fix is the matcher name, not the file. `/claude-code-doctor` lists every matcher in your settings files that names a proxied tool, and each one is a warning at startup.
 - **Claude Code's `sandbox.enabled` does not cover the proxied bash.** It sandboxes Claude Code's own Bash; a proxied bash runs in opencode, under opencode's permissions. The doctor says so when both are on.
+- **Claude's own WebFetch does not ask opencode's `webfetch` permission.** It is off wherever opencode has a `webfetch` tool, because that one is proxied. On an opencode without the tool, Claude's own comes back only while the permission is a plain `allow`: see [When opencode has no `webfetch`](../guides/tool-proxy.md#when-opencode-has-no-webfetch).
 
 ### Read rules carried onto Claude's own Read
 

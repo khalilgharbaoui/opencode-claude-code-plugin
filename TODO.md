@@ -97,16 +97,16 @@ Everything else is small, a check, or waits on something outside this repository
 
 - 2026-12-24, handed over from the Appical workspace at the maintainer's request, checked against opencode's `dev` branch the
   same day (nothing run live), waiting for his pick:
-  - **WebFetch breaks on the next opencode release.** [anomalyco/opencode#75741](https://github.com/anomalyco/opencode/pull/75741) (merged 2026-12-23) removes the
+  - **Done 2026-12-25 (h #g366): WebFetch breaks on the next opencode release.** [anomalyco/opencode#75741](https://github.com/anomalyco/opencode/pull/75741) (merged 2026-12-23) removes the
     `webfetch` tool; Code Mode's `fetch` and the `webfetch` permission stay. `WebFetch` is proxied by default, which also
     switches Claude's own off, so Claude would have neither. Idea: when the host lists no `webfetch`, do not proxy it and leave
     Claude's own on, still honouring a `webfetch` deny (`hasQuestion` in `src/spawn-planning.ts` is the pattern). It was removed
     and put back once before ([#74271](https://github.com/anomalyco/opencode/pull/74271), [#75016](https://github.com/anomalyco/opencode/pull/75016)), so detect the tool, never the version.
-  - **A subagent that leaves a server running never reports back.** [anomalyco/opencode#75744](https://github.com/anomalyco/opencode/pull/75744) (merged 2026-12-23) makes
+  - **Done 2026-12-25 (h #g366): a subagent that leaves a server running never reports back.** [anomalyco/opencode#75744](https://github.com/anomalyco/opencode/pull/75744) (merged 2026-12-23) makes
     `subagent_join` the only behaviour: a subagent's report is HELD until its background shells end, except one started with
     `persistent: true` ([#71464](https://github.com/anomalyco/opencode/pull/71464), [#71445](https://github.com/anomalyco/opencode/pull/71445)). The proxied `bash` offers `background` but not `persistent`. Offer
     it when the host's `shell` does. The dispatch and report texts the plugin reads are unchanged on `dev`.
-  - **Docs out of date.** `docs/comparison.md`, `README.md` and the skill say the built-in Claude Agent has one login: since 2.4.0
+  - **Done 2026-12-25 (h #g366): docs out of date.** `docs/comparison.md`, `README.md` and the skill say the built-in Claude Agent has one login: since 2.4.0
     its `configDir` takes a list and a chat moves on at a usage limit ([#62514](https://github.com/anomalyco/opencode/pull/62514)). The link to
     `specs/v2/claude-agent-provider.md` is a 404 on `dev`. `docs/opencode-2.md` and the skill say opencode 2 has no `todowrite`: it
     is back behind `experimental.todo`.
@@ -125,6 +125,17 @@ Everything else is small, a check, or waits on something outside this repository
   `bash` calls each waited out the full 10 minutes, and its text showed only later. Once the form was answered the four subagents did
   start, once each, and the late result was delivered. To decide: release with the defaults after a while, or tell the model at once
   that a form is open. Nothing in the log says that a form was raised, which made it hard to see.
+- 2026-12-25, found in h #g366, low, only on an opencode after 2.6.7: a server a subagent left running with
+  `persistent: true` keeps that subagent's sidebar row spinning for as long as the server lives, although its report has
+  arrived (`rowFor` in `src/subagent-sidebar.ts` through `underRunning`; read from the code, not seen drawn). On `dev` the job
+  info carries a mark for such a shell (`packages/schema/src/job.ts`, `ShellPersistent.marked`), which could tell the two apart.
+- 2026-12-25, found in h #g366, low: `src/claude-settings-check.ts` (the startup WARN and the doctor) says a Claude Code hook
+  matcher for `WebFetch` never runs. That is false on an opencode without `webfetch`, where Claude's own WebFetch opens the pages.
+- 2026-12-25, found in h #g366, low: with an `opencode.json` and an `opencode.jsonc` in one directory that both write
+  `permissions` as a list, our `mergeConfigLayer` keeps the last list and opencode joins them, so `mapReadRules` misses a
+  `read` deny in the first file. The same bug for `policies` is fixed in h #g366.
+- 2026-12-25, found in h #g366, low: with full Code Mode on and `proxyTools: ["Bash"]` alone, nothing fetches opencode's tool
+  registry, so `persistent` is not offered. Every default install has `Task` or `WebFetch` in the list, which does fetch it.
 - 2026-12-24: the branch `feat/context-ledger` (h #g365, one commit, not pushed or merged) holds a finished change
   (`dropRepeatedReminders`) and two findings that are only in its own copy of this file: a resume inside the hour writes the whole
   conversation to the cache again (7 of 7 in eleven days, 1.89M tokens), and a dcp reminder after a `</system-update>` can hide it.
@@ -148,8 +159,8 @@ Everything else is small, a check, or waits on something outside this repository
   real agent list, and if so whether the background note at the end reaches the model. The system hint carries the
   same rules and is never cut.
 - 2026-12-23, from h #g351 (opencode 2.6, all behind flags that are off by default, so nothing to do until one turns
-  on): `subagent_join` gives `shell` a `persistent` field the proxied `bash` def does not offer (h #g308 adds only
-  `background`) and shortens the dispatch answer. Measure it before it becomes a default. `codemode_wait` and
+  on): `subagent_join` gives `shell` a `persistent` field and shortens the dispatch answer; done in h #g366, which
+  offers the field wherever the host's `shell` has it. `codemode_wait` and
   `idle_compaction`, listed here before, were removed in 2.6.7 (h #g360).
 - 2026-12-23, from h #g351: opencode 2.6's `experimental.step` hook (one call per session step) is unused here; a
   candidate for the progress line or the turn history, nothing planned.

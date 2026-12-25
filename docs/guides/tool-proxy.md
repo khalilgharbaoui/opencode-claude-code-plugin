@@ -21,6 +21,8 @@ By default, the plugin proxies `Bash`, `Edit`, `Write`, `WebFetch`, and `Task`. 
 | `"Question"` | `AskUserQuestion` | `mcp__opencode_proxy__question` |
 | `"Compress"` | none | `mcp__opencode_proxy__compress` |
 
+`"WebFetch"` applies only where opencode has a `webfetch` tool; see [When opencode has no `webfetch`](#when-opencode-has-no-webfetch).
+
 ## OpenCode-native subagents
 
 `Task` is proxied by default. The proxy disables Claude CLI's `Agent` tool and emits an unexecuted `task` call; it does not register a replacement task tool. OpenCode's built-in TaskTool remains responsible for permission checks, creating or resuming the child session, selecting the configured subagent, and foreground/background lifecycle.
@@ -183,6 +185,31 @@ Nothing else changes:
 
 `"parallelWebfetch": false` serves `webfetch` without the annotation, which is the behaviour before this release. Full numbers: `docs/agents-history.md` under `#g289`.
 
+## When opencode has no `webfetch`
+
+opencode's `dev` branch removed its standalone `webfetch` tool on 2026-12-23 ([anomalyco/opencode#75741](https://github.com/anomalyco/opencode/pull/75741)). The `webfetch` permission stays, and Code Mode's `fetch` asks it. opencode 2.6.7 and earlier, and opencode 1.x, have the tool, and nothing changes there.
+
+The plugin asks opencode which tools it has each time it plans a turn. When `webfetch` is not among them, the proxy does not serve it, and opencode's permission decides whether Claude's own WebFetch takes over:
+
+| opencode's `webfetch` permission, for the agent of the turn | What Claude gets |
+|---|---|
+| `allow` for everything (opencode's default) | Its own WebFetch, which runs inside Claude Code |
+| `deny`, `ask`, or a rule for some pages only | No web page tool |
+| a `policies` entry in opencode's config that limits `webfetch` | No web page tool |
+| opencode did not say | No web page tool |
+
+Claude's WebFetch does not ask opencode, so an `ask` would never be asked, and a rule for one URL cannot be carried over: opencode matches the whole URL, Claude Code only the host. When the tool stays off, one warning per opencode process says so, and `/claude-code-doctor` names the reason.
+
+To have pages with a prompt or with rules per URL, forward opencode's Code Mode and let Claude fetch there, where opencode asks its `webfetch` permission for each page:
+
+```json
+"options": { "proxyOpencodeTools": ["execute"] }
+```
+
+Three settings keep their meaning: with `WebFetch` left out of `proxyTools` Claude uses its own tool as before, with `extraDisallowedTools: ["WebFetch"]` there is none, and `permissionPreset: "read-only"` serves none. The plugin reads `policies` from your config files and from the administrator's system-wide one (`/Library/Application Support/opencode`, `/etc/opencode` or `C:\ProgramData\opencode`). Three things it cannot see: policies your organization sets through a connected account, policies set through macOS managed preferences or Windows Group Policy, and another plugin's `permission.evaluate` hook. If one of those limits `webfetch`, set `extraDisallowedTools: ["WebFetch"]`.
+
+Measured on `dev` at `16cf4bee` with Claude Code 2.1.356 and `claude-haiku-5-5`, on both transports and in a subagent: Claude opened a page with its own WebFetch under the default permission and had no tool for it under `ask`, `deny`, a rule for one site and a policy. Through `execute`, `ask` raised opencode's prompt for the URL and `deny` refused it.
+
 ## Background shells (opencode 2)
 
 On opencode 2 the proxied `bash` tool takes `background: true`, the field opencode 2's own `shell` tool has in every 2.x release. Claude uses it for a dev server or a long build, and the call returns at once with opencode's answer:
@@ -207,6 +234,14 @@ Measured on opencode 2.2.6 and Claude Code 2.1.322 with `claude-haiku-5-5`, on b
 - **opencode 1.x**: its `bash` tool has no such field, so the plugin does not offer it there.
 - **`permissionPreset: "read-only"`** serves no `bash` at all.
 - **Stopping a background shell** reaches the session too, and Claude may act on it: on opencode 2.2.6 a shell stopped through opencode's HTTP API arrives as `state="error"` with `Shell.NotFoundError`, and Claude Haiku 5.5 read that as a crash and started the server again. Tell Claude when you stop one on purpose.
+
+### A server that should outlive the task
+
+On opencode's `dev` branch ([anomalyco/opencode#75744](https://github.com/anomalyco/opencode/pull/75744), merged 2026-12-23) a subagent's report waits until the background commands it started have ended. A subagent that starts a dev server for you with `background: true` would then never report. opencode's answer is `persistent: true` on its `shell` tool: the command runs in the background and the report does not wait for it.
+
+The plugin offers Claude that field on every opencode whose `shell` takes it, read from the tool's own schema. 2.6.7 has it only with its experimental `subagent_join` flag on; opencode 1.x has none. The field tells Claude to use it only for a process someone will use after the task is finished, and to stop the others before its last message.
+
+Measured on `dev` at `16cf4bee` with `claude-haiku-5-5`: asked to leave a dev server running, a subagent set `persistent: true` by itself, its report came 19 seconds after the dispatch, and the server still answered. A `sleep 30` started with `background: true` held the report until it ended. Without the field, a subagent that left a server running had not reported after 75 seconds.
 
 ## Per-tool proxy timeouts
 

@@ -151,6 +151,7 @@ import {
 import {
   detectWorktree,
   opencodeConfigLayers,
+  opencodeSystemConfig,
   RuntimeMcpStatus,
 } from "./mcp-bridge.js"
 import { recordReadRuleMapping, resolveReadRuleMapping, splitReadDenies } from "./read-rules.js"
@@ -4520,7 +4521,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
                 if (!self.config.extraDisallowedTools?.some((name) => String(name).trim() === "WebFetch")) {
                   route = resolveWebfetchRoute({
                     rules: await fetchPermissionRules(self.getOpencodeAgent(options), affinity),
-                    layers: configLayers,
+                    layers: [...configLayers, opencodeSystemConfig()],
                   })
                   nativeWebfetch = route.by === "claude" ? "on" : "off"
                 }

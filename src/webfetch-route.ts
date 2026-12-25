@@ -82,18 +82,21 @@ const LIMITING_POLICY_ACTIONS: ReadonlySet<unknown> = new Set(["tool.use", "expe
  * fits that counts, a wider pattern such as `*` included.
  */
 export function policiesLimitWebfetch(layers: readonly Record<string, unknown>[]): boolean {
-  return layers.some(
-    ({ policies }) =>
-      Array.isArray(policies) &&
-      policies.some((policy: unknown) => {
-        if (typeof policy !== "object" || policy === null) return false
-        const { action, resource, effect } = policy as Record<string, unknown>
-        if (effect !== "deny" || !LIMITING_POLICY_ACTIONS.has(action)) return false
-        if (typeof resource !== "string") return true
-        const literal = resource.split(/[*?]/, 1)[0]
-        return `${WEBFETCH_ACTION}:`.startsWith(literal) || literal.startsWith(`${WEBFETCH_ACTION}:`)
-      }),
+  return layers.some(({ policies, experimental }) =>
+    // `experimental.policies` is the older place, which opencode still reads.
+    [policies, (experimental as { policies?: unknown } | null | undefined)?.policies].some(
+      (list) => Array.isArray(list) && list.some(limitsWebfetch),
+    ),
   )
+}
+
+function limitsWebfetch(policy: unknown): boolean {
+  if (typeof policy !== "object" || policy === null) return false
+  const { action, resource, effect } = policy as Record<string, unknown>
+  if (effect !== "deny" || !LIMITING_POLICY_ACTIONS.has(action)) return false
+  if (typeof resource !== "string") return true
+  const literal = resource.split(/[*?]/, 1)[0]
+  return `${WEBFETCH_ACTION}:`.startsWith(literal) || literal.startsWith(`${WEBFETCH_ACTION}:`)
 }
 
 /** Why neither tool opens pages, as the kebab token a log line can carry. */
