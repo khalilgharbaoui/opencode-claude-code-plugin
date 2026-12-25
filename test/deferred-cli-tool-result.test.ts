@@ -33,7 +33,7 @@ const PROXY_TOOL_ID = "toolu_proxied_bash"
  * quiet, exactly as the real CLI does: no `tool_result` for its own call and
  * no terminal `result`, because it is waiting for opencode's answer.
  */
-function createFakeCli(closeBlock: boolean, refuseEarly = false) {
+function createFakeCli(closeBlock: boolean, refuseEarly = false, cliToolInput = '{"query":"probe"}') {
   const cwd = mkdtempSync(join(tmpdir(), "opencode-deferred-cli-result-"))
   const cliPath = join(cwd, "fake-claude.cjs")
   const source = `#!/usr/bin/env node
@@ -93,7 +93,7 @@ rl.on("line", () => {
   event({
     type: "content_block_delta",
     index: 0,
-    delta: { type: "input_json_delta", partial_json: '{"query":"probe"}' },
+    delta: { type: "input_json_delta", partial_json: ${JSON.stringify(cliToolInput)} },
   })
   // Left open when \`closeBlock\` is false: the CLI starts the block, runs the
   // tool, and emits \`content_block_stop\` only with the assistant frame that
@@ -157,9 +157,9 @@ rl.on("line", () => {
   return { cliPath, cwd }
 }
 
-async function streamOneStep(closeBlock: boolean, refuseEarly = false) {
-  const fake = createFakeCli(closeBlock, refuseEarly)
-  const modelId = `claude-test-deferred-cli-result-${closeBlock ? "closed" : "open"}${refuseEarly ? "-refused" : ""}`
+async function streamOneStep(closeBlock: boolean, refuseEarly = false, cliToolInput?: string) {
+  const fake = createFakeCli(closeBlock, refuseEarly, cliToolInput)
+  const modelId = `claude-test-deferred-cli-result-${closeBlock ? "closed" : "open"}${refuseEarly ? "-refused" : ""}${cliToolInput === undefined ? "" : "-cut"}`
   const sk = sessionKey(fake.cwd, `${modelId}::tools::default::context=["claude-code",null]`)
   try {
     const model = createClaudeCode({
@@ -191,8 +191,8 @@ async function streamOneStep(closeBlock: boolean, refuseEarly = false) {
   }
 }
 
-async function assertStepAnswersItsCliCall(closeBlock: boolean) {
-  const parts = await streamOneStep(closeBlock)
+async function assertStepAnswersItsCliCall(closeBlock: boolean, cliToolInput?: string) {
+  const parts = await streamOneStep(closeBlock, false, cliToolInput)
 
   const finish = parts.find((part) => part.type === "finish")
   assert.ok(finish, "the step must finish")
@@ -250,6 +250,7 @@ async function assertStepAnswersItsCliCall(closeBlock: boolean) {
     1,
     "the placeholder must not be emitted twice",
   )
+  return cliCall
 }
 
 test("a closed CLI-executed block that has no result yet is answered", {
@@ -261,8 +262,23 @@ test("a closed CLI-executed block that has no result yet is answered", {
 test("a CLI-executed block still open when the step ends is answered", {
   timeout: 30_000,
 }, async () => {
-  await assertStepAnswersItsCliCall(false)
+  const cliCall = await assertStepAnswersItsCliCall(false)
+  assert.equal(cliCall.input, '{"query":"probe"}', "input that is whole is sent as it is")
 })
+
+// The CLI runs a proxied call while the rest of the reply is still streaming,
+// so the step can end in the middle of another tool's input. opencode 2 takes
+// a provider-executed call's input as JSON or fails the step: "Invalid JSON
+// input for aisdk tool call" (`aisdk.ts`, 2.6.7; h #g367).
+for (const cut of ['{"query":"pro', '{"query":"probe"', '{"query":"a\\', " "]) {
+  test(`a CLI-executed block whose input is cut at ${JSON.stringify(cut)} is sent with an empty input`, {
+    timeout: 30_000,
+  }, async () => {
+    const cliCall = await assertStepAnswersItsCliCall(false, cut)
+    assert.equal(cliCall.input, "{}")
+    assert.equal(cliCall.providerExecuted, true)
+  })
+}
 
 test("a result that already went out is not answered again at the step's end", {
   timeout: 30_000,

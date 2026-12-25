@@ -621,13 +621,21 @@ export function createTurnState(init: TurnStateInit): TurnState {
 
 /**
  * The JSON input accumulated for a CLI-executed call that is still streaming,
- * as a string, or `"{}"` when the block is gone or empty. The entry is keyed
- * by content-block index and deleted when the block closes (h #g76), so this
- * is a scan over the few blocks of one assistant message.
+ * as a string, or `"{}"` when the block is gone or empty, or its input is cut
+ * off in the middle: opencode 2 fails the whole step on a provider-executed
+ * call whose input is not JSON (h #g367). The entry is keyed by content-block
+ * index and deleted when the block closes (h #g76), so this is a scan over the
+ * few blocks of one assistant message.
  */
 export function cliToolCallInputJson(state: TurnState, id: string): string {
   for (const entry of state.toolCallMap.values()) {
-    if (entry.id === id) return entry.inputJson || "{}"
+    if (entry.id !== id) continue
+    try {
+      JSON.parse(entry.inputJson)
+      return entry.inputJson
+    } catch {
+      return "{}"
+    }
   }
   return "{}"
 }
