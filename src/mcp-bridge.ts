@@ -503,7 +503,29 @@ function mergeConfigLayer(
       servers: { ...extractMcpBlock(target), ...extractMcpBlock(source) },
     }
   }
+  // opencode adds up the policies of every file. The last list alone would
+  // hide a deny written in the other file (h #g366).
+  if (Array.isArray(target.policies) && Array.isArray(source.policies)) {
+    merged.policies = [...target.policies, ...source.policies]
+  }
   return merged
+}
+
+/** Where an administrator puts opencode's config: its `systemDirectory`. */
+function systemConfigDir(): string {
+  if (process.platform === "darwin") return "/Library/Application Support/opencode"
+  if (process.platform === "win32") return path.join(process.env.ProgramData ?? "C:\\ProgramData", "opencode")
+  return "/etc/opencode"
+}
+
+/**
+ * An administrator's config for the whole machine. Not one of
+ * `opencodeConfigLayers`, whose readers never had it: only its `policies`
+ * matter here, which opencode's own answers about an agent leave out
+ * (h #g366).
+ */
+export function opencodeSystemConfig(dir = systemConfigDir()): Record<string, unknown> {
+  return loadProjectFilesInDir(dir, "v2")
 }
 
 /**

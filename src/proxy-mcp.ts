@@ -1110,16 +1110,54 @@ export const SHELL_BACKGROUND_PROPERTY = {
 } as const
 
 /**
+ * The `persistent` field beside it, on an opencode whose `shell` takes one
+ * (h #g366). There a subagent's report is held until its background commands
+ * have ended, except the ones started with this, so a dev server left running
+ * without it means the report never arrives. The wording follows opencode's
+ * own (`shell-persistent.ts` at `dev` 16cf4bee), which puts the second
+ * sentence in the tool's description.
+ */
+export const SHELL_PERSISTENT_PROPERTY = {
+  type: "boolean",
+  description:
+    "Run the command in the background and leave it running after you finish." +
+    " Set it ONLY when someone will use the process after your task is done (a" +
+    " dev server the user asked for); a process started only to help you" +
+    " complete the task is `background`, not this. Returns at once and ignores" +
+    " `timeout`. Before your final message, stop every other background process" +
+    " you started that nobody needs: a subagent's report is held until they end.",
+} as const
+
+/**
+ * Whether this opencode's `shell` takes `persistent`, read off its own schema,
+ * never the version: 2.6.7 has the field only with its `subagent_join` flag
+ * on, `dev` always. The turn's tool list carries the schema; full Code Mode
+ * leaves `shell` out of that list and still runs the proxied call, so there
+ * the registry's field names answer.
+ */
+export function shellTakesPersistent(
+  modelTools: readonly ModelToolEntry[] | undefined,
+  items: readonly OpencodeToolListEntry[] | undefined,
+): boolean {
+  const schema = modelTools?.find((tool) => tool.name === "shell")?.inputSchema
+  const properties = (schema as { properties?: unknown } | undefined)?.properties
+  if (typeof properties === "object" && properties !== null) return Object.hasOwn(properties, "persistent")
+  return items?.find((item) => item.id === "shell")?.inputFields?.includes("persistent") ?? false
+}
+
+/**
  * The proxied `bash` def as this host can run it: on opencode 2 it gains
  * `SHELL_BACKGROUND_PROPERTY`, on opencode 1 (whose `bash` has no such field,
  * 1.19.4) the list comes back as it went in. Keyed on the dialect rather than
  * the live schema, as `liveTaskSupportsBackground` answers V2: the V1 client
- * shim reports `parameters: {}` for every V2 tool. Returns new objects for the
- * changed def and leaves the shared defs untouched.
+ * shim reports `parameters: {}` for every V2 tool. `persistent` adds the field
+ * for a host that has it. Returns new objects for the changed def and leaves
+ * the shared defs untouched.
  */
 export function applyShellBackgroundSupport(
   tools: ProxyToolDef[],
   dialect: "v1" | "v2",
+  persistent = false,
 ): ProxyToolDef[] {
   if (dialect !== "v2" || !tools.some((tool) => tool.name === "bash")) return tools
   return tools.map((tool) => {
@@ -1129,7 +1167,11 @@ export function applyShellBackgroundSupport(
       ...tool,
       inputSchema: {
         ...tool.inputSchema,
-        properties: { ...properties, background: SHELL_BACKGROUND_PROPERTY },
+        properties: {
+          ...properties,
+          background: SHELL_BACKGROUND_PROPERTY,
+          ...(persistent ? { persistent: SHELL_PERSISTENT_PROPERTY } : {}),
+        },
       },
     }
   })
@@ -2225,6 +2267,8 @@ export interface OpencodeToolListEntry {
   id: string
   description?: string
   parameters?: unknown
+  /** opencode 2: the input's field names, where `parameters` says nothing. */
+  inputFields?: string[]
 }
 
 /**

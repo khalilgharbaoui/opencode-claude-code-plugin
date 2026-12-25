@@ -41,6 +41,12 @@ type OpencodeClient = {
       query?: { directory?: string }
     }) => Promise<{ data?: unknown; error?: unknown }>
   }
+  app?: {
+    /** `GET /agent`: every agent, with the `permission` rules it resolves to. */
+    agents?: (options?: {
+      query?: { directory?: string }
+    }) => Promise<{ data?: unknown; error?: unknown }>
+  }
 }
 
 let opencodeClient: OpencodeClient | null = null
@@ -211,6 +217,74 @@ export async function fetchSessionParentId(
   }
 }
 
+export type PermissionEffect = "allow" | "ask" | "deny"
+
+/** One opencode permission rule, under opencode 2's names for its fields. */
+export interface PermissionRule {
+  action: string
+  resource: string
+  effect: PermissionEffect
+}
+
+/** V1's `{ permission, pattern, action }` rules, or undefined when one is not that. */
+function readPermissionRules(value: unknown): PermissionRule[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const rules: PermissionRule[] = []
+  for (const entry of value as unknown[]) {
+    const { permission, pattern, action } = (entry ?? {}) as Record<string, unknown>
+    if (typeof permission !== "string" || typeof pattern !== "string") return undefined
+    if (action !== "allow" && action !== "ask" && action !== "deny") return undefined
+    rules.push({ action: permission, resource: pattern, effect: action })
+  }
+  return rules
+}
+
+/**
+ * The permission rules one session's agent runs under, in the order opencode
+ * evaluates them: the agent's own list, which opencode has already resolved
+ * from its defaults, every config file and the agent's file, then the
+ * session's. Asked of opencode rather than re-read from the config files, which
+ * hold neither an agent file's rules nor a session's.
+ *
+ * Undefined when any part of the answer is missing (no client, an unknown
+ * agent, a failed lookup, a rule of another shape). A caller deciding what may
+ * run must read that as "not known", never as "no rules".
+ */
+export async function fetchPermissionRules(
+  agent: string | undefined,
+  sessionID: string,
+): Promise<PermissionRule[] | undefined> {
+  const client = opencodeClient
+  if (!agent || !client?.app?.agents) return undefined
+  try {
+    let directory: string | undefined
+    let sessionRules: PermissionRule[] = []
+    if (sessionID && sessionID !== "default") {
+      if (!client.session?.get) return undefined
+      const session = (await client.session.get({ path: { id: sessionID } })).data
+      if (!session || typeof session !== "object") return undefined
+      const info = session as { directory?: unknown; permission?: unknown }
+      if (isUsableDirectory(info.directory)) directory = info.directory
+      if (info.permission !== undefined && info.permission !== null) {
+        const rules = readPermissionRules(info.permission)
+        if (!rules) return undefined
+        sessionRules = rules
+      }
+    }
+    const { data } = await client.app.agents(directory ? { query: { directory } } : undefined)
+    if (!Array.isArray(data)) return undefined
+    const found = (data as Array<{ name?: unknown; permission?: unknown } | null>).find(
+      (entry) => entry?.name === agent,
+    )
+    const agentRules = readPermissionRules(found?.permission)
+    return agentRules && [...agentRules, ...sessionRules]
+  } catch (err) {
+    log.debug("failed to fetch opencode permission rules", {
+      error: err instanceof Error ? err.message : String(err),
+    })
+    return undefined
+  }
+}
 /** Whether a session is a subagent's, per session id; a parent never changes. */
 const childSessionAnswers = new Map<string, boolean>()
 const MAX_CHILD_SESSION_ANSWERS = 256
@@ -540,6 +614,8 @@ export interface OpencodeToolListItem {
   id: string
   description: string
   parameters: Record<string, unknown>
+  /** opencode 2 only, from the V1 client shim: the input's field names. */
+  inputFields?: string[]
 }
 
 /**
@@ -575,7 +651,8 @@ export async function fetchOpencodeToolList(
           ? (e.parameters as Record<string, unknown>)
           : {}
       if (!id) continue
-      out.push({ id, description, parameters })
+      const inputFields = Array.isArray(e.inputFields) ? { inputFields: e.inputFields.map(String) } : {}
+      out.push({ id, description, parameters, ...inputFields })
     }
     return out
   } catch (err) {

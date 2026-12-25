@@ -151,12 +151,20 @@ import {
 import {
   detectWorktree,
   opencodeConfigLayers,
+  opencodeSystemConfig,
   RuntimeMcpStatus,
 } from "./mcp-bridge.js"
 import { recordReadRuleMapping, resolveReadRuleMapping, splitReadDenies } from "./read-rules.js"
 import {
+  hostLacksWebfetch,
+  noteWebfetchRoute,
+  resolveWebfetchRoute,
+  type WebfetchRoute,
+} from "./webfetch-route.js"
+import {
   getRuntimeMcpStatus,
   resolveMcpConnectWaitMs,
+  fetchPermissionRules,
   fetchSessionParentId,
   resolveSpawnCwdForSession,
   fetchSessionRunState,
@@ -321,6 +329,7 @@ import {
   backgroundReportForm,
   type BackgroundReportForm,
   applyShellBackgroundSupport,
+  shellTakesPersistent,
   applyTaskModelSupport,
   backgroundSubagentMode,
   liveTaskSupportsModel,
@@ -4332,6 +4341,8 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
               resolvedProxy?.some((t) => t.name === "task") ?? false
             const questionProxyEnabled =
               resolvedProxy?.some((t) => t.name === "question") ?? false
+            const webfetchProxyEnabled =
+              resolvedProxy?.some((t) => t.name === "webfetch") ?? false
             // `proxyOpencodeTools` reads its defs out of the same registry
             // snapshot, so it joins the condition instead of fetching again.
             const opencodeToolsRequested =
@@ -4341,7 +4352,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
               opencodeToolsRequested,
             })
             const liveToolInfo =
-              taskProxyEnabled || questionProxyEnabled || opencodeToolsRequested
+              taskProxyEnabled || questionProxyEnabled || webfetchProxyEnabled || opencodeToolsRequested
                 ? await loadLiveToolInfo()
                 : {
                     resolved: false,
@@ -4370,8 +4381,16 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
             // request and tells the session when it ends; 1.x's `bash` cannot
             // (h #g308). Picked with the same dialect, here, so both
             // transports serve the same def.
+            // `persistent` beside it only where that `shell` takes it (h #g366).
             if (enrichedProxy) {
-              enrichedProxy = applyShellBackgroundSupport(enrichedProxy, hostDialect)
+              enrichedProxy = applyShellBackgroundSupport(
+                enrichedProxy,
+                hostDialect,
+                shellTakesPersistent(
+                  options.tools as readonly ModelToolEntry[] | undefined,
+                  liveToolInfo.items,
+                ),
+              )
             }
             if (enrichedProxy && taskProxyEnabled) {
               enrichedProxy = overlayTaskProxyDescription(
@@ -4486,6 +4505,36 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
               })
             }
 
+            // An opencode without a `webfetch` tool (h #g366): the def goes,
+            // and Claude's own WebFetch opens pages in its place where
+            // opencode's rules for this agent would have let every page
+            // through. Anywhere else it is put on `--disallowedTools` below,
+            // because it would run without asking opencode.
+            const configLayers = opencodeConfigLayers(cwd, hostDialect)
+            let nativeWebfetch: "unchanged" | "on" | "off" = "unchanged"
+            if (enrichedProxy && webfetchProxyEnabled) {
+              const lacksWebfetch = hostLacksWebfetch(liveToolInfo.items)
+              let route: WebfetchRoute | undefined
+              if (lacksWebfetch) {
+                enrichedProxy = enrichedProxy.filter((t) => t.name !== "webfetch")
+                // Named in `extraDisallowedTools`, it is off by the operator's
+                // own word: nothing to decide and nothing to report.
+                if (!self.config.extraDisallowedTools?.some((name) => String(name).trim() === "WebFetch")) {
+                  route = resolveWebfetchRoute({
+                    rules: await fetchPermissionRules(self.getOpencodeAgent(options), affinity),
+                    layers: [...configLayers, opencodeSystemConfig()],
+                  })
+                  nativeWebfetch = route.by === "claude" ? "on" : "off"
+                }
+              }
+              noteWebfetchRoute(route)
+              log.info("webfetch gate", {
+                opencodeHasWebfetch: !lacksWebfetch,
+                registryResolved: liveToolInfo.resolved,
+                nativeWebfetch,
+              })
+            }
+
             // Combine the static proxy defs with any MCP-bridged proxy
             // tools. Guard against the empty case: a version gate can
             // drop every configured def (e.g. `proxyTools: ["Question"]`
@@ -4562,8 +4611,8 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
             // untouched: the interactive spawn takes `wiring.allDisallowed`
             // and `wiring.settingsDenies`, the headless one the same arrays.
             const readRules = resolveReadRuleMapping({
-              layers: opencodeConfigLayers(cwd, self.config.hostApi === "v2" ? "v2" : "v1"),
-              hostApi: self.config.hostApi === "v2" ? "v2" : "v1",
+              layers: configLayers,
+              hostApi: hostDialect,
               enabled: self.config.mapReadRules !== false,
               worktree: detectWorktree(cwd),
               cwd,
@@ -4571,7 +4620,10 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
             const readDenies = splitReadDenies(readRules.deny)
             const allDisallowed = resolveDisallowedTools({
               proxyTools: enrichedProxy,
-              extraDisallowedTools: self.config.extraDisallowedTools,
+              extraDisallowedTools:
+                nativeWebfetch === "off"
+                  ? [...(self.config.extraDisallowedTools ?? []), "WebFetch"]
+                  : self.config.extraDisallowedTools,
               disableWebSearch: self.config.webSearch === "disabled",
               readRules: readDenies.flag,
             })
@@ -4588,6 +4640,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
               pluginCompressEnabled,
               allDisallowed,
               settingsDenies: readDenies.settings,
+              nativeWebfetch,
             }
           }
 
@@ -4628,16 +4681,22 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
               // the built-in tool list is overridable via interactiveAllowTools.
               // A tool the proxy serves is disallowed natively below, so its
               // entry here is inert rather than a second way in.
+              const allowedBuiltIns = self.config.interactiveAllowTools ?? [
+                "Bash",
+                "Edit",
+                "Write",
+                "Read",
+                "WebFetch",
+              ]
               const allow = [
                 ...mcp.allEnabledServerNames.map((n) => `mcp__${n}__*`),
                 "mcp__opencode_proxy__*",
-                ...(self.config.interactiveAllowTools ?? [
-                  "Bash",
-                  "Edit",
-                  "Write",
-                  "Read",
-                  "WebFetch",
-                ]),
+                ...allowedBuiltIns,
+                // Standing in for the proxied tool, which the wildcard above
+                // allowed whatever the operator's own list says (h #g366).
+                ...(wiring.nativeWebfetch === "on" && !allowedBuiltIns.includes("WebFetch")
+                  ? ["WebFetch"]
+                  : []),
               ]
               // Opt-in: what the operator wrote, recovered from the forwarded
               // prompt by provenance; opencode's own text stays out (h #g212).

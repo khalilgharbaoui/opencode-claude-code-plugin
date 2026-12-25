@@ -211,6 +211,8 @@ export const PLUGIN_LOG_MESSAGES: ReadonlySet<string> = new Set([
   "the plugin build chosen for this turn could not take it; running it on this one",
   "the terminal claude conversation this session continues could not be read",
   "this fast-mode model id is retired: Anthropic removed the model's fast mode, so it runs at standard speed and standard price. Pick the replacement id to keep fast mode.",
+  "this opencode has no webfetch tool, and Claude's own WebFetch stays off because opencode's webfetch permission could not be read (/claude-code-doctor has the detail)",
+  "this opencode has no webfetch tool, and Claude's own WebFetch stays off because opencode's webfetch permission is not a plain allow (/claude-code-doctor has the detail)",
   "this opencode process is running an older plugin build than the one on disk",
   "this opencode session continues a terminal claude conversation",
   "this session's claude turn is running in another opencode process; not starting a second one",

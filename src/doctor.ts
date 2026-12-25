@@ -99,6 +99,7 @@ import {
 } from "./startup-diagnostics.js"
 import { checkClaudeSettings, type ClaudeSettingsFinding } from "./claude-settings-check.js"
 import { snapshotOhMyOpencodeTask, type OhMyOpencodeTask } from "./oh-my-opencode-check.js"
+import { snapshotWebfetchRoute, type WebfetchOffReason, type WebfetchRoute } from "./webfetch-route.js"
 
 /**
  * `/claude-code-doctor`: what the plugin thinks is happening, in the chat,
@@ -261,6 +262,11 @@ export interface DoctorReport {
    * opencode's (h #g361). Optional so a hand-built report needs none.
    */
   ohMyOpencode?: OhMyOpencodeTask
+  /**
+   * Who opens web pages, set when the last spawn found an opencode without a
+   * `webfetch` tool (h #g366). Optional so a hand-built report needs none.
+   */
+  webfetchRoute?: WebfetchRoute
   /** The CLI's own plan-usage report, only when `usage` was asked for. */
   planUsage: PlanUsage
   /**
@@ -599,6 +605,12 @@ export function formatDoctorReport(report: DoctorReport): string {
     lines.push("")
     lines.push(...formatOhMyOpencodeTask(report.ohMyOpencode))
   }
+  if (report.webfetchRoute) {
+    lines.push("")
+    lines.push("**Web pages without opencode's `webfetch`**")
+    lines.push("")
+    lines.push(...formatWebfetchRoute(report.webfetchRoute))
+  }
 
   lines.push("")
   lines.push("**opencode read rules on Claude's own Read**")
@@ -762,6 +774,33 @@ export function formatClaudeSettingsFindings(findings: readonly ClaudeSettingsFi
     )
   }
   return lines
+}
+
+const WEBFETCH_OFF_REASONS: Record<WebfetchOffReason, string> = {
+  denied: "opencode's `webfetch` permission is `deny` for the agent of the last spawn",
+  asks: "opencode's `webfetch` permission is `ask` for the agent of the last spawn",
+  "some-urls":
+    "opencode's `webfetch` permission treats some pages differently for the agent of the last spawn. Its patterns " +
+    "match whole URLs and Claude's rules match hosts, so they are not carried over",
+  policy: "a `policies` entry in opencode's config limits `webfetch`",
+  unreadable: "opencode did not say what its `webfetch` permission is for the agent of the last spawn",
+}
+
+/** What an opencode without a `webfetch` tool leaves Claude with (h #g366). */
+export function formatWebfetchRoute(route: WebfetchRoute): string[] {
+  if (route.by === "claude") {
+    return [
+      "This opencode has no `webfetch` tool, so Claude opens pages with its own WebFetch. That tool does not ask " +
+        "opencode; it is on because opencode's `webfetch` permission is a plain `allow` for the agent of the last spawn.",
+    ]
+  }
+  return [
+    "This opencode has no `webfetch` tool, and Claude's own WebFetch, which does not ask opencode, stays off " +
+      `because ${WEBFETCH_OFF_REASONS[route.reason]}.`,
+    "",
+    "Make `webfetch` a plain `allow` for that agent to have Claude's own tool, or set " +
+      '`proxyOpencodeTools: ["execute"]`: the `fetch` in opencode\'s Code Mode asks the `webfetch` permission itself.',
+  ]
 }
 
 /** What does not work while oh-my-opencode's `task` runs Claude's subagents (h #g361). */
@@ -1614,6 +1653,7 @@ export async function gatherDoctorReport(
       }
     })(),
     ohMyOpencode: snapshotOhMyOpencodeTask(),
+    webfetchRoute: snapshotWebfetchRoute(),
     planUsage,
     accountUsage: snapshotAccountUsage(),
     loginExpiry: snapshotLoginExpiries(),

@@ -13,7 +13,9 @@
  *  - on V1 the served def is byte-identical to the shared default;
  *  - the shared `DEFAULT_PROXY_TOOLS` is never mutated;
  *  - a `background: true` call reaches opencode 2 as `shell` with
- *    `background: true`.
+ *    `background: true`;
+ *  - `persistent` is offered beside it only by an opencode whose own `shell`
+ *    schema has the field, and a call carries it there (h #g366).
  *
  * The last two are read where they land: the `tools/list` a fake `claude`
  * receives from a real `doStream`, and the tool-call part that stream emits.
@@ -32,7 +34,9 @@ import { createClaudeCode } from "../src/index.js"
 import {
   DEFAULT_PROXY_TOOLS,
   SHELL_BACKGROUND_PROPERTY,
+  SHELL_PERSISTENT_PROPERTY,
   applyShellBackgroundSupport,
+  shellTakesPersistent,
 } from "../src/proxy-mcp.js"
 import { resolvePendingProxyCallById, snapshotPendingProxyCalls } from "../src/proxy-broker.js"
 import { setOpencodeClient } from "../src/runtime-status.js"
@@ -81,6 +85,48 @@ test("the field says what comes back at once, what arrives later, and not to pol
   assert.ok(description.length < 600, `${description.length} characters`)
 })
 
+const shellTool = (...fields: string[]) => ({
+  type: "function",
+  name: "shell",
+  inputSchema: { type: "object", properties: Object.fromEntries(fields.map((field) => [field, {}])) },
+})
+/** The fields of 2.6.7's `shell`, and of `dev` 16cf4bee's. */
+const SHELL_267 = ["command", "workdir", "timeout", "background"]
+const SHELL_DEV = [...SHELL_267, "persistent"]
+
+test("persistent is read off the host's own shell schema, wherever this turn can see it", () => {
+  assert.equal(shellTakesPersistent([shellTool(...SHELL_DEV)], undefined), true)
+  assert.equal(shellTakesPersistent([shellTool(...SHELL_267)], undefined), false)
+  // Full Code Mode leaves `shell` out of the turn's list; the registry has it.
+  const execute = [{ name: "execute", inputSchema: { type: "object", properties: { code: {} } } }]
+  assert.equal(shellTakesPersistent(execute, [{ id: "shell", inputFields: SHELL_DEV }]), true)
+  assert.equal(shellTakesPersistent(execute, [{ id: "shell", inputFields: SHELL_267 }]), false)
+  // Nothing readable is no field: opencode 1, a failed lookup, a bare schema.
+  assert.equal(shellTakesPersistent([{ name: "bash", inputSchema: {} }], [{ id: "bash", parameters: {} }]), false)
+  assert.equal(shellTakesPersistent(undefined, undefined), false)
+  assert.equal(shellTakesPersistent([{ name: "shell", inputSchema: { properties: null } }], []), false)
+})
+
+test("persistent joins background on V2 only, and leaves the rest of the def alone", () => {
+  const served = applyShellBackgroundSupport(DEFAULT_PROXY_TOOLS, "v2", true)
+  assert.deepEqual(bashProperties(served), ["command", "description", "timeout", "background", "persistent"])
+  assert.deepEqual(bashOf(served)?.inputSchema.properties.persistent, SHELL_PERSISTENT_PROPERTY)
+  assert.deepEqual(bashOf(served)?.inputSchema.required, ["command"])
+  assert.equal(applyShellBackgroundSupport(DEFAULT_PROXY_TOOLS, "v1", true), DEFAULT_PROXY_TOOLS)
+  assert.deepEqual(
+    applyShellBackgroundSupport(DEFAULT_PROXY_TOOLS, "v2", false),
+    applyShellBackgroundSupport(DEFAULT_PROXY_TOOLS, "v2"),
+    "a host without the field gets the def it always got",
+  )
+})
+
+test("the persistent field says when to set it and what to stop before finishing", () => {
+  const { type, description } = SHELL_PERSISTENT_PROPERTY
+  assert.equal(type, "boolean")
+  assert.match(description, /ONLY when someone will use the process after your task is done/)
+  assert.match(description, /Before your final message, stop every other background process/)
+  assert.ok(description.length < 600, `${description.length} characters`)
+})
 /**
  * One fake `claude` for the whole file. On its first stdin line it records
  * the `tools/list` its proxy answers into its cwd, then streams one
@@ -153,7 +199,7 @@ after(() => {
 const POSIX_ONLY = { skip: process.platform === "win32", timeout: 60_000 }
 
 /** One step of a real `doStream` on a model built for `hostApi`. */
-async function runStep(hostApi: "v1" | "v2", call: Record<string, unknown>) {
+async function runStep(hostApi: "v1" | "v2", call: Record<string, unknown>, shellFields: string[] = []) {
   const cwd = mkdtempSync(join(tmpdir(), "opencode-shell-background-turn-"))
   writeFileSync(join(cwd, "call.json"), JSON.stringify(call))
   try {
@@ -171,7 +217,9 @@ async function runStep(hostApi: "v1" | "v2", call: Record<string, unknown>) {
     const { stream } = await model.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "start the dev server" }] }],
       tools: [
-        { type: "function", name: hostApi === "v2" ? "shell" : "bash", description: "Run", inputSchema: { type: "object" } },
+        hostApi === "v2" && shellFields.length > 0
+          ? { ...shellTool(...shellFields), description: "Run" }
+          : { type: "function", name: hostApi === "v2" ? "shell" : "bash", description: "Run", inputSchema: { type: "object" } },
       ],
       abortSignal: AbortSignal.timeout(60_000),
     } as any)
@@ -206,6 +254,15 @@ test("a V2 model serves background on bash, and the call reaches opencode as she
   })
 })
 
+test("an opencode whose shell takes persistent serves it, and the call carries it there", POSIX_ONLY, async () => {
+  const step = await runStep("v2", { command: "npm run dev", persistent: true }, SHELL_DEV)
+  assert.deepEqual(bashProperties(step.tools), ["command", "description", "timeout", "background", "persistent"])
+  assert.equal(step.toolCalls[0]?.toolName, "shell")
+  assert.deepEqual(JSON.parse(step.toolCalls[0].input), { command: "npm run dev", persistent: true })
+
+  const without = await runStep("v2", { command: "echo hi" }, SHELL_267)
+  assert.deepEqual(bashProperties(without.tools), ["command", "description", "timeout", "background"])
+})
 test("a V1 model serves the bash def it always did", POSIX_ONLY, async () => {
   const step = await runStep("v1", { command: "echo hi" })
   const served = bashOf(step.tools)

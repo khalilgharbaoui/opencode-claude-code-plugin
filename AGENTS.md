@@ -18,7 +18,7 @@ The rules for working on this repository, each in one or two sentences. Every ru
 | Scratch files, spawning on Windows (`tmp.ts`, `windows-spawn.ts`, `cleanup-stale.ts`) | `docs/agents/scratch-and-windows.md` |
 | Models, prices, effort, fast mode, fallbacks, spawn env, compaction model, skill bridge (`models.ts`, `agent-models.ts`, `cli-version.ts`, `cli-model-catalog.ts`, `live-switch.ts`, `skill-bridge.ts`, `compaction-fork.ts`) | `docs/agents/models-and-spawning.md` |
 | What Claude is sent, resume, fork, rewind, replay, notes in the transcript, terminal conversations (`message-builder.ts`, `session-fork.ts`, `conversation-gap.ts`, `session-resume-store.ts`, `claude-commands.ts`, `native-memory.ts`, `terminal-sessions.ts`) | `docs/agents/prompt-and-transcript.md` |
-| Questions, plan mode, permission presets, read rules, `compress` (`plan-mode-question.ts`, `permission-presets.ts`, `read-rules.ts`, `compression-store.ts`) | `docs/agents/questions-and-permissions.md` |
+| Questions, plan mode, permission presets, read rules, who opens web pages, `compress` (`plan-mode-question.ts`, `permission-presets.ts`, `read-rules.ts`, `webfetch-route.ts`, `compression-store.ts`) | `docs/agents/questions-and-permissions.md` |
 | Accounts, limits, failover, account groups, usage, extra usage, API credit (`account*.ts`, `extra-usage-*.ts`, `api-credit*.ts`, `carry-marks.ts`, `quota-source.ts`) | `docs/agents/accounts.md` |
 | opencode's types or a new opencode or Claude Code version | `docs/agents/versions.md` |
 | Anything that runs on opencode 2 (`v2*.ts`, `host-tools.ts`, `plugin-copies.ts`) | `docs/agents/opencode-2.md`, `V2.md` |
@@ -103,7 +103,8 @@ An npm package that gives opencode a provider by wrapping the Claude Code CLI (`
 - Hand calls to opencode as the CLI sends them, one step per call. Never run a reply's later calls early: the CLI may still refuse them, and opencode runs one step's calls at once.
 - Only a tool that changes nothing may be served with `readOnlyHint` (`webfetch` today); it also lets plan mode run it.
 - `bash`, `edit` and `write` are always loaded. Keep `task` and `task_batch` out of that default together, and never set `ENABLE_TOOL_SEARCH=0`.
-- opencode 2's `bash` offers `background`; opencode 1's definition stays byte-identical.
+- opencode 2's `bash` offers `background`, and `persistent` only where the host's own `shell` schema has it; opencode 1's definition stays byte-identical.
+- `webfetch` is served only while opencode's tool registry has it. Read the registry, never the version and never the model's own tool list, which leaves out a denied tool too.
 - With `proxyOpencodeMcpTools`, each server is proxied, withheld or bridged per spawn by `decideMcpServerRoute`; a server that is not `connected` is never stranded. `--mcp-config` is variadic: one flag, then every path.
 - A late or undelivered result survives a respawn and is delivered once. A result the model has provably answered leaves the store.
 
@@ -178,6 +179,7 @@ An npm package that gives opencode a provider by wrapping the Claude Code CLI (`
 - `mapReadRules` carries only opencode's `read` denies to Claude's own Read, Glob and Grep; an `ask` is reported, never turned into a deny. A pattern with a comma, a space or a parenthesis goes in `--settings`, never on `--disallowedTools`, which can cut it in two.
 - A Claude hook matcher for `Bash` does not fire on the proxied bash (`mcp__opencode_proxy__bash` does); the doctor names each one.
 - Compute `--disallowedTools` from the proxied list after filtering, never before it.
+- Claude's own WebFetch never asks opencode: it stands in for a missing `webfetch` only while the agent's effective `webfetch` rules are a plain allow. An ask, a deny, a rule for some URLs, a policy or an unreadable answer keeps it off, with one WARN.
 - `compress` is opt-in, and its summary must survive the session it replaces. Never await a notification in a before-hook.
 
 ### Accounts
