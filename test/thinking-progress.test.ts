@@ -183,6 +183,31 @@ for (const [name, frame] of [
   })
 }
 
+test("an estimate in a message that started after a proxied result proves the result was answered (h #g324)", () => {
+  const completions = new Map<string, any>([
+    ["call-1", { call: { toolCallId: "call-1" }, result: "ok", recoveryRequired: false }],
+  ])
+  const state = bareState({ activeProcess: { initSeen: true, pendingProxyCompletions: completions } })
+  const onLine = createLineHandler(state, CONTEXT)
+  const messageStart = {
+    type: "stream_event",
+    event: { type: "message_start", message: { id: "msg_011CiYgYKb18XNZB7whNfkfZ", model: "claude-sonnet-5-6" } },
+    session_id: SESSION,
+    parent_tool_use_id: null,
+  }
+  try {
+    onLine(JSON.stringify(EMPTY_THINKING_DELTA))
+    assert.equal(completions.size, 1, "no message has started since the result was handed over")
+    onLine(JSON.stringify(messageStart))
+    onLine(JSON.stringify(THINKING_TOKENS))
+    assert.equal(completions.size, 1, "the system line names no thread, so it proves nothing here")
+    onLine(JSON.stringify(EMPTY_THINKING_DELTA))
+    assert.equal(completions.size, 0, "the model is answering the request that carried the result")
+  } finally {
+    disarm(state)
+  }
+})
+
 test("a child that stops in the middle of a thought is still closed, by the inactivity watchdog", async () => {
   let closed = 0
   const state = bareState({
