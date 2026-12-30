@@ -35,6 +35,8 @@ afterEach(() => {
 
 type Step =
   | { text: string }
+  | { thinking: number }
+  | { thought: string }
   | { retry: number }
   | { compacting: true }
   | { compacted: "success" | "failed" }
@@ -46,7 +48,11 @@ type Step =
  * A `claude` that plays `steps` on its first message: text deltas, `api_retry`
  * frames shaped as 2.1.322 writes them, an automatic compaction's frames
  * shaped as 2.1.340 writes them (`compacting`, the closing `status`, the
- * boundary), waits, and a `result`. A script with no `result` goes silent for
+ * boundary), a second of thinking shaped as 2.1.358 writes it under
+ * `--thinking-display summarized` (`thinking`: a `thinking_tokens` frame and a
+ * `thinking_delta` with that many estimated tokens and no text) and the one
+ * delta that carries the summary when the block ends (`thought`), waits, and
+ * a `result`. A script with no `result` goes silent for
  * good. It records every stdin line and every spawn, so a test can see an
  * interrupt or a respawn.
  */
@@ -70,12 +76,19 @@ const emit = (message) => process.stdout.write(JSON.stringify({ session_id: "fak
 emit({ type: "system", subtype: "init", tools: ["Read"] })
 const STEPS = ${JSON.stringify(steps)}
 let answered = false
+let thought = 0
 readline.createInterface({ input: process.stdin }).on("line", async (line) => {
   fs.appendFileSync(${JSON.stringify(record)}, line + "\\n")
   if (answered) return
   answered = true
   for (const step of STEPS) {
     if ("text" in step) emit({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: step.text } } })
+    if ("thinking" in step) {
+      thought += step.thinking
+      emit({ type: "system", subtype: "thinking_tokens", estimated_tokens: thought, estimated_tokens_delta: step.thinking })
+      emit({ type: "stream_event", parent_tool_use_id: null, thinking_display: "summarized", event: { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "", estimated_tokens: step.thinking } } })
+    }
+    if ("thought" in step) emit({ type: "stream_event", parent_tool_use_id: null, thinking_display: "summarized", event: { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: step.thought } } })
     if ("retry" in step) emit({ type: "system", subtype: "api_retry", attempt: 1, max_retries: 10, retry_delay_ms: step.retry, error_status: 529, error: "overloaded" })
     if ("compacting" in step) emit({ type: "system", subtype: "status", status: "compacting", compact_output_chars: 0 })
     if ("compacted" in step) emit({ type: "system", subtype: "status", status: null, compact_result: step.compacted })
@@ -310,6 +323,59 @@ test("after a compaction the start watchdog has its ordinary delay again", POSIX
     assert.equal(fake.spawnCount(), 2, "respawned once")
     const error = turn.parts.find((part) => part.type === "error")
     assert.match(String(error?.error), /start watchdog timeout/)
+  } finally {
+    if (key) deleteActiveProcess(key)
+    rmSync(fake.cwd, { recursive: true, force: true })
+  }
+})
+
+test("a model that thinks for longer than the start watchdog is not respawned", POSIX, async () => {
+  // No text yet, so only the start watchdog is armed: 1.5 s after the
+  // envelope. The model thinks for 3.5 s, and all the CLI writes meanwhile is
+  // a token estimate every 700 ms; the thought's text and the answer follow.
+  // Without the estimates counting, the child is respawned at 1.5 s, thinks
+  // the same thought again, and the second fire ends the turn.
+  const fake = createFakeCli([
+    { thinking: 50 },
+    { wait: 700 },
+    { thinking: 200 },
+    { wait: 700 },
+    { thinking: 150 },
+    { wait: 700 },
+    { thinking: 150 },
+    { wait: 700 },
+    { thinking: 100 },
+    { wait: 700 },
+    { thought: "a long thought, summarised" },
+    { text: "the answer" },
+    { result: true },
+  ])
+  let key = ""
+  try {
+    const turn = await runTurn(fake, 60_000, undefined, 1_500)
+    key = turn.key
+    assert.match(body(turn.parts), /the answer/)
+    assert.equal(fake.spawnCount(), 1, "the child was never respawned")
+    assert.equal(turn.parts.find((part) => part.type === "error"), undefined)
+  } finally {
+    if (key) deleteActiveProcess(key)
+    rmSync(fake.cwd, { recursive: true, force: true })
+  }
+})
+
+test("a thought that stops is closed by the inactivity watchdog, with no respawn", POSIX, async () => {
+  // Two estimates, then nothing. The start watchdog (1 s) stood down at the
+  // first one, so the child is not respawned; the inactivity watchdog (1.5 s
+  // after the last line) closes the turn and says so.
+  const fake = createFakeCli([{ thinking: 50 }, { wait: 300 }, { thinking: 200 }])
+  let key = ""
+  try {
+    const turn = await runTurn(fake, 1_500, undefined, 1_000)
+    key = turn.key
+    assert.ok(body(turn.parts).includes(STREAM_TIMEOUT_MARKER))
+    assert.equal(fake.spawnCount(), 1, "the child was never respawned")
+    const error = turn.parts.find((part) => part.type === "error")
+    assert.match(String(error?.error), /went silent/)
   } finally {
     if (key) deleteActiveProcess(key)
     rmSync(fake.cwd, { recursive: true, force: true })

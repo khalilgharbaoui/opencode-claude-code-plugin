@@ -85,7 +85,7 @@ An npm package that gives opencode a provider by wrapping the Claude Code CLI (`
 - User messages opencode promoted beside a tool result must be forwarded to Claude before the calls are resolved, once per boundary, or they are lost.
 - An abort sends the CLI an `interrupt`, or the turn runs on and bills. In-flight is set at every stdin write and cleared at the terminal `result` in the session manager's own reader.
 - The inactivity watchdog (90 s) counts wall-clock time: a fire that comes late re-arms, a fire that closes interrupts the CLI. A request the API never answered is resent once on the same process; a reply that had started is never resent.
-- The start watchdog respawns a silent child once with `--resume`, then ends the turn. Before the child's first `init` it waits `MCP_TIMEOUT` plus 30 s.
+- The start watchdog respawns a silent child once with `--resume`, then ends the turn. Before the child's first `init` it waits `MCP_TIMEOUT` plus 30 s. A thinking model is not silent: its token estimates (`thinking_tokens`, a `thinking_delta` with `estimated_tokens` and no text) count as progress, because the summarized thought's text arrives only when the block ends.
 - Both watchdogs wait out a retry the CLI announces, and up to 10 minutes of its own compaction.
 - Eviction never takes a process that is mid-turn (cap 16), and idle eviction is off unless `idleProcessTimeoutMs` is set.
 - `cacheKeepalive` is off by default, for 1-hour caches only, and must never ping a cache that has already expired.

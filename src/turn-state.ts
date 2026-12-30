@@ -215,7 +215,11 @@ export interface TurnState {
 
   /** The operator has seen text. Gates the inactivity watchdog and the abort grace. */
   hasReceivedContent: boolean
-  /** The model did something, text or a tool block. Disarms the start watchdog. */
+  /**
+   * The model did something: text, a tool block, or thinking, which the CLI
+   * may show only as a token estimate until the block ends. Disarms the start
+   * watchdog.
+   */
   hasReceivedProgress: boolean
   /** A `stream_event` envelope was seen, so the whole `assistant` frame is a duplicate. */
   gotPartialEvents: boolean

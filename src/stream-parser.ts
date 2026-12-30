@@ -252,6 +252,60 @@ function adoptOpenCliToolCall(
   return undefined
 }
 
+function positive(value: unknown): boolean {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+}
+
+/**
+ * Whether a frame, already unwrapped from its `stream_event` envelope, shows
+ * the model itself at work: an `assistant` message with content, a tool block
+ * opening, a text delta, or a thinking delta. It disarms the start watchdog
+ * and arms the inactivity watchdog, which every later line then resets.
+ *
+ * A thinking delta counts by its text OR by its token estimate. Measured on
+ * 2.1.358 (Sonnet 5.6, `--thinking enabled --thinking-display summarized`,
+ * the request's `thinking.type` being `adaptive`): while the model thinks, the
+ * CLI writes about once a second a `system`/`thinking_tokens` frame and a
+ * `thinking_delta` whose `thinking` is `""` and whose `estimated_tokens` is
+ * the growth since the last one. The summary's text comes in ONE delta when
+ * the block ends (3,928 and 4,039 characters, 30 s and 28 s after the block
+ * opened). Counting only a delta with text, a model that thought for longer
+ * than the start watchdog's 90 s was taken for a child that wrote nothing,
+ * although it wrote two lines a second: the child was killed in the middle of
+ * its answer, the respawn's `--resume` thought the same thought again, and the
+ * second fire ended the turn with the start-watchdog error. On 2026-12-30 that
+ * ended four subagent turns in fifteen minutes; in three days of transcripts
+ * the slowest first block that survived was a thinking block of 14,443
+ * characters, complete 74 s after its request.
+ *
+ * An empty delta with no estimate stays what it was, nothing: a thinking
+ * block that opens and streams no text must not start a reasoning part, and
+ * proves no work either.
+ */
+export function isModelProgress(msg: ClaudeStreamMessage): boolean {
+  if (msg.type === "assistant") return !!msg.message?.content?.length
+  if (msg.type === "content_block_start") return msg.content_block?.type === "tool_use"
+  if (msg.type !== "content_block_delta") return false
+  if (msg.delta?.type === "text_delta") return !!msg.delta.text
+  if (msg.delta?.type !== "thinking_delta") return false
+  return !!msg.delta.thinking || positive((msg.delta as { estimated_tokens?: unknown }).estimated_tokens)
+}
+
+/**
+ * The `system`/`thinking_tokens` frame that precedes each of those deltas:
+ * `estimated_tokens` so far and `estimated_tokens_delta` since the last one.
+ * Read for liveness only, never for a tally: the CLI's schema calls it an
+ * approximate figure for spinners, and the billed number is the usage's own
+ * `output_tokens_details.thinking_tokens` (h #g191). It carries no
+ * `parent_tool_use_id`, so it holds the watchdogs like the delta it comes
+ * with but is no proof that a proxied result was answered (h #g324).
+ */
+export function isThinkingEstimate(msg: ClaudeStreamMessage): boolean {
+  if (msg.type !== "system" || msg.subtype !== "thinking_tokens") return false
+  const frame = msg as { estimated_tokens?: unknown; estimated_tokens_delta?: unknown }
+  return positive(frame.estimated_tokens_delta) || positive(frame.estimated_tokens)
+}
+
 export function createLineHandler(
   state: TurnState,
   ctx: StreamParserContext,
@@ -274,13 +328,8 @@ export function createLineHandler(
           ? { ...outer.event, session_id: outer.session_id }
           : outer
 
-      const modelProgress =
-        (msg.type === "assistant" && !!msg.message?.content?.length) ||
-        (msg.type === "content_block_start" && msg.content_block?.type === "tool_use") ||
-        (msg.type === "content_block_delta" &&
-          ((msg.delta?.type === "text_delta" && !!msg.delta.text) ||
-           (msg.delta?.type === "thinking_delta" && !!msg.delta.thinking)))
-      if (modelProgress) {
+      const modelProgress = isModelProgress(msg)
+      if (modelProgress || isThinkingEstimate(msg)) {
         state.hasReceivedProgress = true
         clearStartWatchdog(state)
         startResultFallback(state)
